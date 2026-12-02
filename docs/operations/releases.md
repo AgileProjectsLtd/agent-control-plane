@@ -20,8 +20,10 @@ Agent Control Plane uses **build once, validate, promote**:
    | `release-manifest.json` | version, source commit, build run, artifact SHA-256 and sizes, schema versions, runtime, SBOM reference, upgrade range, provenance method |
    | `SHA256SUMS` | checksums of every file, including the manifest |
 
-   The workflow then creates a GitHub artifact attestation (build provenance) and uploads the candidate as a workflow
-   artifact. It does **not** publish anything and holds no cloud credentials.
+   The workflow then creates a GitHub artifact attestation (build provenance) for **every** file, including
+   `release-manifest.json` and `SHA256SUMS`, with signer workflow `.github/workflows/build-candidate.yml`, and uploads
+   the candidate as **one** workflow artifact named `release-candidate` whose root contains `release-manifest.json`,
+   `SHA256SUMS` and every listed artifact. It does **not** publish anything and holds no cloud credentials.
 2. **Independent validation (maintainers).** The maintainers verify the candidate's digests and provenance, deploy that
    exact candidate into an isolated AWS account, run the integration and security tests, test upgrade from the previous
    supported release and uninstall/cleanup, and record the results bound to the manifest's SHA-256.
@@ -34,7 +36,9 @@ Agent Control Plane uses **build once, validate, promote**:
 ```bash
 pnpm ac verify-release --dir ./agent-control-plane-0.1.0 --expect-version 0.1.0 --expect-commit <40-hex-sha>
 cd ./agent-control-plane-0.1.0 && sha256sum -c SHA256SUMS
-gh attestation verify lambda-bundles.tar.gz --repo <owner>/agent-control-plane   # provenance (GitHub-built candidates)
+gh run download <run-id> --repo <owner>/agent-control-plane --name release-candidate --dir ./agent-control-plane-0.1.0
+gh attestation verify ./agent-control-plane-0.1.0/release-manifest.json --repo <owner>/agent-control-plane \
+  --signer-workflow <owner>/agent-control-plane/.github/workflows/build-candidate.yml   # provenance
 ```
 
 `verify-release` checks the manifest structure, safe paths, every artifact's size and SHA-256, that no unlisted files are

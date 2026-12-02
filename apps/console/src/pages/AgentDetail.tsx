@@ -493,6 +493,14 @@ function VersionsTab({ agent, versions, reload }: { agent: AgentDetail; versions
               v.deployment ? (
                 <span className="acp-small">
                   {v.deployment.verified ? <Badge tone="ok">verified</Badge> : <Badge tone="danger">not verified</Badge>}
+                  {v.deployment.verificationMethod === 'simulated' ? (
+                    <>
+                      {' '}
+                      <Badge tone="warn" title="Observed by a simulated verifier in a demo or local installation; not evidence of an AWS deployment">
+                        simulated, not AWS evidence
+                      </Badge>
+                    </>
+                  ) : null}
                   <br />
                   {v.deployment.functionArn.split(':').pop()}:{v.deployment.functionVersion}
                   {v.deployment.verificationErrors.length ? (

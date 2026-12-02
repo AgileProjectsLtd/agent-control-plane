@@ -4,6 +4,7 @@
 // gsi1 (gsi1pk/gsi1sk) and gsi2 (gsi2pk/gsi2sk). Base-table reads are strongly consistent.
 import { DynamoDBClient, type DynamoDBClientConfig } from '@aws-sdk/client-dynamodb';
 import {
+  BatchWriteCommand,
   DeleteCommand,
   DynamoDBDocumentClient,
   GetCommand,
@@ -121,15 +122,22 @@ export interface DynamoDbTableStoreOptions {
   tablePrefix: string;
   client?: DocumentClientLike;
   clientConfig?: DynamoDBClientConfig;
+  /** Retry policy for BatchWriteItem UnprocessedItems (bounded). */
+  batchRetry?: { attempts: number; baseDelayMs: number };
 }
+
+/** BatchWriteItem accepts at most 25 put/delete requests per call. */
+export const BATCH_WRITE_MAX = 25;
 
 export class DynamoDbTableStore implements TableStore {
   private readonly client: DocumentClientLike;
   private readonly prefix: string;
+  private readonly batchRetry: { attempts: number; baseDelayMs: number };
 
   constructor(opts: DynamoDbTableStoreOptions) {
     if (!/^[A-Za-z0-9_.-]{1,200}$/.test(opts.tablePrefix)) throw new Error('invalid table prefix');
     this.prefix = opts.tablePrefix;
+    this.batchRetry = opts.batchRetry ?? { attempts: 8, baseDelayMs: 50 };
     this.client =
       opts.client ??
       (DynamoDBDocumentClient.from(new DynamoDBClient(opts.clientConfig ?? {}), {
@@ -186,6 +194,26 @@ export class DynamoDbTableStore implements TableStore {
         }),
       ),
     );
+  }
+
+  /**
+   * Unconditional bulk write via BatchWriteItem (25 items per call). UnprocessedItems are
+   * retried with exponential backoff up to a bounded number of attempts; if items remain
+   * unprocessed the call fails closed with StoreUnavailableError. Not atomic.
+   */
+  async putMany(table: TableName, items: Item[]): Promise<void> {
+    const name = this.tableName(table);
+    for (let i = 0; i < items.length; i += BATCH_WRITE_MAX) {
+      let pending: Array<Record<string, unknown>> = items.slice(i, i + BATCH_WRITE_MAX).map((Item) => ({ PutRequest: { Item } }));
+      for (let attempt = 0; pending.length > 0; attempt++) {
+        if (attempt >= this.batchRetry.attempts) throw new StoreUnavailableError(new Error(`${pending.length} items remained unprocessed after ${attempt} attempts`));
+        if (attempt > 0) await new Promise((r) => setTimeout(r, Math.min(2000, this.batchRetry.baseDelayMs * 2 ** (attempt - 1)) * (0.5 + Math.random() / 2)));
+        const requests = pending;
+        const out = await this.run(() => this.client.send(new BatchWriteCommand({ RequestItems: { [name]: requests } })));
+        const unprocessed = (out.UnprocessedItems as Record<string, Array<Record<string, unknown>>> | undefined)?.[name] ?? [];
+        pending = unprocessed;
+      }
+    }
   }
 
   async delete(table: TableName, pk: string, sk: string, condition?: Condition): Promise<void> {

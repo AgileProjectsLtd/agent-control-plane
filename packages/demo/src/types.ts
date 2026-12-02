@@ -26,7 +26,7 @@ export interface DemoAppOptions {
   blobs: BlobStore;
   log: Logger;
   release: { version: string; sourceCommit: string | null };
-  /** Exact allowed browser origins for mutations (CSRF defence in depth). Empty = same-origin only (Origin must be absent or match Host). */
+  /** Exact allowed browser origins for mutations (CSRF defence in depth). Empty = every browser mutation is refused (fail closed). */
   allowedOrigins: string[];
   /** Mark cookies Secure (true in AWS; false only for http://localhost development). */
   secureCookies: boolean;

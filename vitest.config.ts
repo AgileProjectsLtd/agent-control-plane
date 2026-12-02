@@ -16,5 +16,13 @@ export default defineConfig({
     ],
     environment: 'node',
     testTimeout: 30000,
+    coverage: {
+      provider: 'v8',
+      reporter: ['text-summary', 'json-summary'],
+      reportsDirectory: 'coverage',
+      // Product source only (tests, generated types, scripts and examples are excluded).
+      include: ['packages/*/src/**/*.ts', 'services/*/src/**/*.ts'],
+      exclude: ['packages/contracts/src/generated/**', '**/*.d.ts'],
+    },
   },
 });

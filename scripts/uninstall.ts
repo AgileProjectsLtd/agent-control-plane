@@ -34,15 +34,21 @@ async function purgeBucket(aws: AwsClients, bucket: string): Promise<void> {
   await aws.s3.send(new DeleteBucketCommand({ Bucket: bucket }));
 }
 
-export async function uninstall(deps: Deps, aws: AwsClients, opts: { name: string; region: string; profile?: string; purge: boolean }): Promise<{ purged: boolean; retained: string[] }> {
+/**
+ * Interactive by default (typed confirmations). Non-interactive use for disposable test
+ * installations requires BOTH --yes and --confirm-name <name>; purge is never implied by --yes alone.
+ */
+export async function uninstall(deps: Deps, aws: AwsClients, opts: { name: string; region: string; profile?: string; purge: boolean; yes?: boolean; confirmName?: string }): Promise<{ purged: boolean; retained: string[] }> {
   const { io } = deps;
   const outputs = mergedOutputs(await installationStacks(aws, opts.name));
   io.log(`Uninstalling "${opts.name}" from ${opts.region}. Agents you deployed separately are not affected; their ACP-mediated calls will fail closed.`);
-  if (!(await confirmTyped(io, 'This destroys the ACP stacks.', opts.name))) throw new CliError('uninstall cancelled', 2);
+  const unattended = opts.yes === true;
+  if (unattended && opts.confirmName !== opts.name) throw new CliError('non-interactive uninstall requires --confirm-name matching --name', 2);
+  if (!unattended && !(await confirmTyped(io, 'This destroys the ACP stacks.', opts.name))) throw new CliError('uninstall cancelled', 2);
   let purgeConfirmed = false;
   if (opts.purge) {
     io.warn('--purge permanently deletes ALL state tables (registry, runs, approvals, ledger, AUDIT) and the configuration bucket. This cannot be undone. Take a backup first (pnpm ac backup).');
-    purgeConfirmed = await confirmTyped(io, 'Second confirmation required for destructive purge.', `PURGE ${opts.name}`);
+    purgeConfirmed = unattended ? opts.confirmName === opts.name : await confirmTyped(io, 'Second confirmation required for destructive purge.', `PURGE ${opts.name}`);
     if (!purgeConfirmed) throw new CliError('purge not confirmed; nothing was changed', 2);
   }
   const r = await io.exec('pnpm', cdkArgs('destroy', { name: opts.name, region: opts.region, profile: opts.profile, yes: true }), { cwd: deps.repoRoot });
@@ -70,5 +76,5 @@ export async function uninstall(deps: Deps, aws: AwsClients, opts: { name: strin
 
 export async function runUninstall(deps: Deps, p: ParsedCommand): Promise<void> {
   const region = requireRegion(p);
-  await uninstall(deps, deps.aws(region, p.common.profile), { name: p.common.name, region, profile: p.common.profile, purge: p.values.purge === true });
+  await uninstall(deps, deps.aws(region, p.common.profile), { name: p.common.name, region, profile: p.common.profile, purge: p.values.purge === true, yes: p.common.yes, confirmName: p.values['confirm-name'] as string | undefined });
 }

@@ -4,12 +4,15 @@
 // identity switcher that sends `x-acp-dev-user` (not authentication).
 
 export interface RuntimeConfig {
-  mode: 'cognito' | 'local';
+  /** cognito: production sign-in. local: local demo server. demo: anonymous interactive demo installation. */
+  mode: 'cognito' | 'local' | 'demo';
   apiUrl: string;
   cognitoDomain?: string;
   clientId?: string;
   redirectUri?: string;
   localLabel?: string;
+  installUrl?: string;
+  sourceUrl?: string;
 }
 
 export interface DemoUser {
@@ -21,6 +24,11 @@ export interface DemoUser {
 let accessToken: string | null = null;
 let devUser: string | null = null;
 let config: RuntimeConfig | null = null;
+/** Interactive demo CSRF token (memory only; the session itself is an HttpOnly cookie). */
+let demoCsrf: string | null = null;
+export const setDemoCsrf = (t: string | null) => {
+  demoCsrf = t;
+};
 
 const VERIFIER_KEY = 'acp.pkce.verifier';
 const STATE_KEY = 'acp.pkce.state';
@@ -40,7 +48,8 @@ export function setDevUser(userId: string | null) {
   }
 }
 
-export function authHeaders(): Record<string, string> {
+export function authHeaders(method = 'GET'): Record<string, string> {
+  if (config?.mode === 'demo') return method !== 'GET' && demoCsrf ? { 'x-acp-csrf': demoCsrf } : {};
   if (config?.mode === 'local') return devUser ? { 'x-acp-dev-user': devUser } : {};
   return accessToken ? { authorization: `Bearer ${accessToken}` } : {};
 }
@@ -85,6 +94,10 @@ export async function loadRuntimeConfig(): Promise<RuntimeConfig> {
   const res = await fetch('/config.json', { cache: 'no-store' });
   if (!res.ok) throw new Error('console configuration (/config.json) is unavailable');
   const c = (await res.json()) as Partial<RuntimeConfig>;
+  if (c.mode === 'demo') {
+    config = { mode: 'demo', apiUrl: (c.apiUrl ?? '').replace(/\/$/, ''), installUrl: c.installUrl, sourceUrl: c.sourceUrl };
+    return config;
+  }
   if (!c.cognitoDomain || !c.clientId) throw new Error('console configuration is incomplete');
   config = {
     mode: 'cognito',

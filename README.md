@@ -1,4 +1,17 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/logo-horizontal-dark.svg">
+    <img alt="Agent Control Plane" src="brand/logo-horizontal.svg" width="440">
+  </picture>
+</p>
+
 # Agent Control Plane
+
+[![CI](https://github.com/AgileProjectsLtd/agent-control-plane/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/AgileProjectsLtd/agent-control-plane/actions/workflows/ci.yml)
+[![Security scan](https://github.com/AgileProjectsLtd/agent-control-plane/actions/workflows/security-scan.yml/badge.svg?branch=main)](https://github.com/AgileProjectsLtd/agent-control-plane/actions/workflows/security-scan.yml)
+[![Coverage](https://agileprojectsltd.github.io/agent-control-plane/coverage.svg)](https://github.com/AgileProjectsLtd/agent-control-plane/actions/workflows/badges.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/AgileProjectsLtd/agent-control-plane/badge)](https://scorecard.dev/viewer/?uri=github.com/AgileProjectsLtd/agent-control-plane)
+[![Licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue.svg)](LICENSE)
 
 **The open-source enterprise control plane for AI agents.**
 Know every registered agent. Control what it can do. Measure what it delivers.
@@ -105,8 +118,8 @@ No compliance certification is claimed.
 
 ## Licence
 
-Apache License 2.0. Free for personal and commercial use, including forks and hosted offerings. The copyright holder
-will be confirmed before the first publication (see [`NOTICE`](NOTICE)). Project names are covered by
+Apache License 2.0, copyright Agile Projects Limited. Free for personal and commercial use, including forks and hosted
+offerings (see [`NOTICE`](NOTICE)). Project names are covered by
 [`TRADEMARKS.md`](TRADEMARKS.md); third-party licences are listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). See [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).
 You pay AWS directly for the resources you deploy; there is no Agent Control Plane subscription, licence server or
 phone-home telemetry.

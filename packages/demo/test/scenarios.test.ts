@@ -281,3 +281,13 @@ describe('§11 isolation, lifecycle and integrity', () => {
     expect((await b.post('/demo/v1/session')).status).toBe(503);
   });
 });
+
+describe('origin policy fails closed', () => {
+  it('refuses browser mutations when no allowed origins are configured', async () => {
+    const { InMemoryBlobStore, InMemoryTableStore, silentLogger } = await import('@acp/core');
+    const { createDemoApp } = await import('../src/index');
+    const app = createDemoApp({ store: new InMemoryTableStore(), blobs: new InMemoryBlobStore(), log: silentLogger, content: content(), release: { version: 't', sourceCommit: null }, allowedOrigins: [], secureCookies: true });
+    const res = await app.handle({ method: 'POST', path: '/demo/v1/session', query: {}, headers: { origin: 'https://demo.example.org' }, rawBody: '{}' });
+    expect(res.status).toBe(403);
+  });
+});

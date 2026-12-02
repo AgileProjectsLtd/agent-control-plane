@@ -8,7 +8,8 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfigDirectory } from '@acp/config';
-import { LAMBDA_ENTRIES } from '../infra/cdk/lib/lambda-entries';
+import { DEMO_LAMBDA_ENTRIES, LAMBDA_ENTRIES } from '../infra/cdk/lib/lambda-entries';
+import { loadDemoContent } from '@acp/demo';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const outRoot = join(root, 'dist', 'lambdas');
@@ -24,7 +25,9 @@ async function main() {
   rmSync(outRoot, { recursive: true, force: true });
   const manifest: Record<string, { sha256: string; bytes: number }> = {};
   const defaults = JSON.stringify(bundledDefaults(), null, 2);
-  for (const e of LAMBDA_ENTRIES) {
+  // Demo content (config/demo) is validated and embedded only into the demo bundle.
+  const demoContent = JSON.stringify(loadDemoContent(join(root, 'config', 'demo')));
+  for (const e of [...LAMBDA_ENTRIES, ...DEMO_LAMBDA_ENTRIES]) {
     if (only.length && !only.includes(e.name)) continue;
     const outdir = join(outRoot, e.name);
     mkdirSync(outdir, { recursive: true });
@@ -42,6 +45,7 @@ async function main() {
       banner: { js: "import { createRequire as __acpCreateRequire } from 'node:module';\nconst require = __acpCreateRequire(import.meta.url);" },
     });
     if (e.embedDefaults) writeFileSync(join(outdir, 'defaults.json'), defaults);
+    if ('embedDemoContent' in e && e.embedDemoContent) writeFileSync(join(outdir, 'demo-content.json'), demoContent);
     const code = readFileSync(join(outdir, 'index.mjs'));
     manifest[e.name] = { sha256: createHash('sha256').update(code).digest('hex'), bytes: code.length };
     console.log(`built ${e.name} (${Math.round(code.length / 1024)} KiB)`);

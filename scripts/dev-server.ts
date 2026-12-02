@@ -2,6 +2,7 @@
 // `pnpm dev` — starts the LOCAL DEMO server (in-memory, simulated AWS). Not for production.
 //   pnpm dev                 fresh installation (empty states)
 //   pnpm dev -- --demo       seeds clearly labelled demo data
+//   pnpm dev -- --interactive-demo   anonymous interactive demo (per-visitor workspaces, simulated agents)
 //   pnpm dev -- --port 9000
 import { startDevServer } from './local/dev-server';
 
@@ -13,10 +14,15 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
   process.exit(2);
 }
 const demo = args.includes('--demo');
+const interactiveDemo = args.includes('--interactive-demo');
+if (demo && interactiveDemo) {
+  console.error('--demo and --interactive-demo are mutually exclusive');
+  process.exit(2);
+}
 const hostIdx = args.indexOf('--host');
 const host = hostIdx >= 0 ? args[hostIdx + 1] : undefined;
 
-startDevServer({ port, demo, host }).catch((e) => {
+startDevServer({ port, demo, host, interactiveDemo }).catch((e) => {
   console.error('[acp-local] failed to start:', e);
   process.exit(1);
 });

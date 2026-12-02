@@ -3,10 +3,12 @@
 // simulated AWS adapters. Human identity is taken from the `x-acp-dev-user` header and
 // workload identity from `x-acp-dev-role-arn`; this is NOT authentication and is never
 // deployed. AWS deployments take identity exclusively from API Gateway authorizers.
+import { execFileSync } from 'node:child_process';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, normalize, resolve } from 'node:path';
-import { reportingService, type HttpRequest } from '@acp/core';
+import { InMemoryBlobStore, InMemoryTableStore, consoleLogger, reportingService, type HttpRequest } from '@acp/core';
+import { createDemoApp, loadDemoContent, type DemoApp } from '@acp/demo';
 import { createHarness, DEMO_USERS, REPO_ROOT, workloadFromRoleArn, type Harness } from './harness';
 import { agentCardMarkdown, expectStatus, externalAgentRun, governedReleaseScenario } from './scenario';
 
@@ -30,6 +32,8 @@ const CSP =
 export interface DevServerOptions {
   port: number;
   demo: boolean;
+  /** Anonymous interactive demo (per-visitor workspaces). Mutually exclusive with `demo`. */
+  interactiveDemo?: boolean;
   host?: string;
   quiet?: boolean;
 }
@@ -171,7 +175,82 @@ export async function seedDemo(h: Harness): Promise<void> {
   await reportingService.runAggregation(h.ctx);
 }
 
+export const INTERACTIVE_LABEL = 'LOCAL INTERACTIVE DEMO — in-memory store, fictional company, simulated agents and costs; plain HTTP for localhost only. Never use in production.';
+
+function releaseInfo(): { version: string; sourceCommit: string | null } {
+  const version = (JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')) as { version: string }).version;
+  try {
+    return { version, sourceCommit: execFileSync('git', ['-C', REPO_ROOT, 'rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null };
+  } catch {
+    return { version, sourceCommit: null };
+  }
+}
+
+/** Local interactive demo: the same demo entry point a demo installation deploys, on in-memory storage. */
+async function startInteractiveDemo(opts: DevServerOptions) {
+  const host = opts.host ?? '127.0.0.1';
+  const app: DemoApp = createDemoApp({
+    store: new InMemoryTableStore(),
+    blobs: new InMemoryBlobStore(),
+    log: opts.quiet ? { info: () => undefined, warn: () => undefined, error: () => undefined } : consoleLogger,
+    content: loadDemoContent(join(REPO_ROOT, 'config', 'demo')),
+    release: releaseInfo(),
+    allowedOrigins: [`http://127.0.0.1:${opts.port}`, `http://localhost:${opts.port}`],
+    secureCookies: false,
+  });
+  await app.baseline(); // warm up: build the fictional company once
+  const server = createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url ?? '/', 'http://localhost');
+      const path = url.pathname;
+      if (path === '/config.json') {
+        json(res, 200, { mode: 'demo', apiUrl: '' });
+        return;
+      }
+      if (path === '/local/info') {
+        json(res, 200, { data: { local: false } }); // not the single-tenant local server
+        return;
+      }
+      if (path.startsWith('/local/') || path.startsWith('/agent/') || path.startsWith('/deploy/')) {
+        json(res, 404, { error: { code: 'not_found', message: 'route not found', retryable: false } });
+        return;
+      }
+      if (path.startsWith('/api/') || path.startsWith('/demo/')) {
+        const rawBody = req.method === 'GET' || req.method === 'HEAD' ? undefined : await readBody(req, 64 * 1024);
+        const out = await app.handle({
+          method: req.method ?? 'GET',
+          path,
+          query: Object.fromEntries(url.searchParams),
+          headers: {
+            cookie: req.headers.cookie,
+            origin: typeof req.headers.origin === 'string' ? req.headers.origin : undefined,
+            'x-acp-csrf': typeof req.headers['x-acp-csrf'] === 'string' ? req.headers['x-acp-csrf'] : undefined,
+          },
+          rawBody: rawBody || undefined,
+        });
+        res.writeHead(out.status, { ...out.headers, 'x-acp-local-demo': 'interactive', ...(out.cookies.length ? { 'set-cookie': out.cookies } : {}) });
+        res.end(out.body);
+        return;
+      }
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        json(res, 405, { error: { code: 'not_found', message: 'method not allowed' } });
+        return;
+      }
+      serveStatic(res, path);
+    } catch (e) {
+      json(res, 500, { error: { code: 'internal_error', message: e instanceof Error ? e.message : 'error', retryable: false } });
+    }
+  });
+  await new Promise<void>((r) => server.listen(opts.port, host, r));
+  if (!opts.quiet) {
+    console.log(`[acp-local] ${INTERACTIVE_LABEL}`);
+    console.log(`[acp-local] listening on http://${host}:${opts.port} (interactive demo)`);
+  }
+  return { server, app, close: () => new Promise<void>((r) => server.close(() => r())) };
+}
+
 export async function startDevServer(opts: DevServerOptions) {
+  if (opts.interactiveDemo) return startInteractiveDemo(opts);
   const h = await createHarness();
   if (opts.demo) await seedDemo(h);
   const log = (msg: string) => {

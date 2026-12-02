@@ -4,10 +4,7 @@
 Please **do not** open a public issue, discussion or pull request for a security problem.
 
 - Use GitHub private vulnerability reporting for this repository ("Security" tab → "Report a vulnerability"), or
-- email the security contact: **[SECURITY CONTACT — to be confirmed by the project owner]**.
-
-<!-- LAUNCH BLOCKER: replace the placeholder with a monitored security contact and enable private
-     vulnerability reporting before publication. -->
+- email **security@agentcontrolplane.app**.
 
 Include the affected version or commit, reproduction steps and impact. We aim to acknowledge reports within five business
 days and to agree a disclosure timeline with you. Vulnerability details stay private until a fix is available; regression

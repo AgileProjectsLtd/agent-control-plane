@@ -6,6 +6,7 @@ import { Alert, Button, ErrorState, Field, Spinner } from '@acp/ui';
 import { api } from './api';
 import { completeSignIn, getConfig, getDevUser, listDemoUsers, loadRuntimeConfig, setDevUser, signIn, signOut, type DemoUser } from './auth';
 import { makeSession, SessionContext, type Session } from './session';
+import { DemoBar, DemoGate, EventFeed, Tour, useDemo } from './demo';
 import { OverviewPage } from './pages/Overview';
 import { AgentsPage } from './pages/Agents';
 import { AgentDetailPage } from './pages/AgentDetail';
@@ -45,7 +46,7 @@ function LocalIdentityPicker({ onPick }: { onPick: (u: string) => void }) {
   }, []);
   return (
     <main className="signin acp-card" id="main">
-      <h1>Agent Control Plane</h1>
+      <h1 className="brand-title"><img src="/logo-mark.svg" alt="" width={44} height={44} /> Agent Control Plane</h1>
       <Alert tone="warn">
         <p>
           <strong>Local demo identity — not authentication.</strong> This console is connected to the local demo server ({getConfig()?.localLabel}). Choose a demo identity to explore role-based views.
@@ -94,7 +95,7 @@ function IdentitySwitcher() {
 }
 
 export function App() {
-  const [phase, setPhase] = useState<'loading' | 'signin' | 'pick' | 'ready' | 'error'>('loading');
+  const [phase, setPhase] = useState<'loading' | 'signin' | 'pick' | 'ready' | 'error' | 'demo'>('loading');
   const [error, setError] = useState<unknown>();
   const [me, setMe] = useState<MeResponse>();
 
@@ -117,6 +118,7 @@ export function App() {
     (async () => {
       try {
         const cfg = await loadRuntimeConfig();
+        if (cfg.mode === 'demo') return setPhase('demo');
         if (cfg.mode === 'local') {
           if (!getDevUser()) return setPhase('pick');
         } else if (!(await completeSignIn())) return setPhase('signin');
@@ -128,6 +130,17 @@ export function App() {
     })();
   }, [loadMe]);
 
+  if (phase === 'demo')
+    return (
+      <DemoGate
+        onSession={async () => {
+          const r = await api.get<MeResponse>('/api/v1/me');
+          setMe(r.data);
+        }}
+      >
+        {me ? <Shell me={me} reload={loadMe} /> : <Spinner label="Loading" />}
+      </DemoGate>
+    );
   if (phase === 'loading')
     return (
       <main className="signin" id="main">
@@ -137,7 +150,7 @@ export function App() {
   if (phase === 'error')
     return (
       <main className="signin" id="main">
-        <h1>Agent Control Plane</h1>
+        <h1 className="brand-title"><img src="/logo-mark.svg" alt="" width={44} height={44} /> Agent Control Plane</h1>
         <ErrorState error={error} onRetry={() => window.location.reload()} />
       </main>
     );
@@ -154,7 +167,7 @@ export function App() {
   if (phase === 'signin' || !me)
     return (
       <main className="signin acp-card" id="main">
-        <h1>Agent Control Plane</h1>
+        <h1 className="brand-title"><img src="/logo-mark.svg" alt="" width={44} height={44} /> Agent Control Plane</h1>
         <p className="acp-muted">Sign in with your organisation account. Accounts are created by an administrator; there is no self-registration.</p>
         <Button variant="primary" onClick={() => signIn()}>
           Sign in
@@ -162,7 +175,14 @@ export function App() {
       </main>
     );
 
-  const session = makeSession(me, loadMe, getConfig()?.mode === 'local');
+  return <Shell me={me} reload={loadMe} />;
+}
+
+function Shell({ me, reload }: { me: MeResponse; reload: () => void }) {
+  const demo = useDemo();
+  const [feedOpen, setFeedOpen] = useState(false);
+  const [tourOpen, setTourOpen] = useState(false);
+  const session = makeSession(me, reload, getConfig()?.mode === 'local');
   const nav = NAV.filter((n) => n.allowed(session));
   const inst = me.installation;
   const firstDashboard = DASHBOARD_PERMS.some((p) => session.can(p));
@@ -175,7 +195,7 @@ export function App() {
       <div className="app">
         <aside className="app__side">
           <a className="app__brand" href="/overview">
-            <img src="/favicon.svg" alt="" /> Agent Control Plane
+            <img src="/logo-mark.svg" alt="" /> Agent Control Plane
           </a>
           <nav aria-label="Primary" className="app__nav">
             {nav.map((n) => (
@@ -190,7 +210,8 @@ export function App() {
           </div>
         </aside>
         <div className="app__main">
-          {inst.demoMode ? (
+          {demo ? <DemoBar onTour={() => setTourOpen(true)} onFeed={() => setFeedOpen((o) => !o)} feedOpen={feedOpen} /> : null}
+          {inst.demoMode && !demo ? (
             <div className="app__banner" role="status" data-testid="demo-banner">
               Demo mode — records shown include clearly labelled synthetic demo data. Not live customer metrics.
             </div>
@@ -204,15 +225,17 @@ export function App() {
             <div className="acp-row">
               {session.local ? <IdentitySwitcher /> : null}
               <span className="acp-small" data-testid="current-user">
-                {me.email ?? me.userId} · {me.roles.join(', ') || 'no roles'}
+                {demo ? `${demo.session.actor.displayName} (fictional ${demo.session.roleLabel})` : (me.email ?? me.userId)} · {me.roles.join(', ') || 'no roles'}
               </span>
-              <Button size="small" onClick={() => signOut()}>
-                Sign out
-              </Button>
+              {demo ? null : (
+                <Button size="small" onClick={() => signOut()}>
+                  Sign out
+                </Button>
+              )}
             </div>
           </header>
           <main className="app__content" id="main" tabIndex={-1}>
-            <Routes>
+            <Routes key={me.userId}>
               <Route path="/" element={<Navigate to="/overview" replace />} />
               <Route path="/overview" element={<OverviewPage hasDashboards={firstDashboard} />} />
               <Route path="/agents" element={<AgentsPage />} />
@@ -231,6 +254,8 @@ export function App() {
           </main>
         </div>
       </div>
+      {demo ? <EventFeed open={feedOpen} onClose={() => setFeedOpen(false)} /> : null}
+      {demo ? <Tour open={tourOpen} onClose={() => setTourOpen(false)} /> : null}
     </SessionContext.Provider>
   );
 }

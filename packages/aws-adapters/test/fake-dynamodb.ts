@@ -7,6 +7,8 @@ export class FakeDocumentClient {
   tables = new Map<string, Map<string, Item>>();
   calls: string[] = [];
   failNext?: { name: string; reasons?: Array<{ Code: string }> };
+  /** Test hook: number of BatchWrite calls that leave the last request unprocessed. */
+  unprocessedRounds = 0;
 
   private table(name: string) {
     let t = this.tables.get(name);
@@ -45,6 +47,19 @@ export class FakeDocumentClient {
     }
     const i = command.input;
     switch (name) {
+      case 'BatchWriteCommand': {
+        const out: Record<string, Array<Record<string, any>>> = {};
+        for (const [table, reqs] of Object.entries(i.RequestItems as Record<string, Array<{ PutRequest: { Item: Item } }>>)) {
+          if (reqs.length > 25) throw new Error('BatchWriteItem accepts at most 25 requests');
+          const process = this.unprocessedRounds > 0 ? reqs.slice(0, -1) : reqs;
+          for (const r of process) this.table(table).set(FakeDocumentClient.key(r.PutRequest.Item), structuredClone(r.PutRequest.Item));
+          if (this.unprocessedRounds > 0) {
+            this.unprocessedRounds--;
+            out[table] = reqs.slice(-1);
+          }
+        }
+        return { UnprocessedItems: out };
+      }
       case 'GetCommand': {
         if (i.ConsistentRead !== true) throw new Error('get must be consistent');
         const it = this.table(i.TableName).get(FakeDocumentClient.key(i.Key));

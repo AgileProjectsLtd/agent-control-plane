@@ -15,7 +15,8 @@ const history = args.includes('--history');
 // Placeholder values that are deliberately fake and safe to publish.
 const ALLOWED_ACCOUNTS = new Set(['111111111111', '123456789012', '000000000000', '999999999999', '222222222222', '333333333333', '444444444444', '555555555555', '000000000001']);
 // Synthetic test domains (x.org, y.org, b.co) are used only in unit-test fixtures.
-const ALLOWED_EMAIL = /@(example\.(org|com|net)|anthropic\.com|users\.noreply\.github\.com|x\.org|y\.org|b\.co)$/i;
+const DCO_TRAILER = /^Signed-off-by: [^<>\n]+ <[^<>\s]+@[^<>\s]+>$/;
+const ALLOWED_EMAIL = /@(agentcontrolplane\.app|example\.(org|com|net)|anthropic\.com|users\.noreply\.github\.com|x\.org|y\.org|b\.co)$/i;
 
 const RULES = [
   { id: 'aws-access-key-id', severity: 'high', re: /\b(AKIA|ASIA|AGPA|AIDA|AROA|AIPA|ANPA|ANVA)[A-Z0-9]{16}\b/g, allow: (m) => /^AROA(SIM|EXAMPLE|ABCDEFGHIJKLMNOP|DIFFERENT|OTHER)/.test(m) },
@@ -27,7 +28,7 @@ const RULES = [
   { id: 'aws-account-id', severity: 'medium', re: /(?<![\d.])\d{12}(?![\d.])/g, allow: (m) => ALLOWED_ACCOUNTS.has(m), context: /(arn:aws|account|::\d{12}:|:\d{12}:)/i },
   { id: 'email-address', severity: 'medium', re: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, allow: (m) => ALLOWED_EMAIL.test(m) || /@(sha256|vitest|types|acp|aws-sdk|smithy|astrojs|vitejs|eslint|playwright|aws-crypto|cyclonedx|aws-cdk)\b/i.test(m) || /\.(png|svg|js|ts|mjs)$/i.test(m) },
   // The public repository owner in GitHub URLs is expected; anything else naming the organisation or people is flagged.
-  { id: 'internal-organisation-reference', severity: 'medium', re: /(?<!github\.com\/)agileprojects(?!ltd\/agent-control-plane\b)|charles\.allen/gi },
+  { id: 'internal-organisation-reference', severity: 'medium', re: /(?<!github\.com\/)agileprojects(?!ltd(?:\/|\.github\.io\/)agent-control-plane\b)|charles\.allen/gi },
   { id: 'ai-session-link', severity: 'low', re: /claude\.ai\/code\/session_[A-Za-z0-9]+/g },
   { id: 'obsolete-branding', severity: 'medium', re: /agentcontrol\.tools|agent-control\.tools|agentcontrolplane\.(?!app\b)[a-z]{2,}/gi },
 ];
@@ -68,9 +69,16 @@ for (const f of files) {
 }
 if (history) {
   const log = execFileSync('git', ['-C', root, 'log', '--all', '-p', '--format=COMMIT %H%n%an <%ae>%n%B', '--', '.', ':(exclude)pnpm-lock.yaml', ':(exclude)scripts/security/secret-scan.mjs'], { encoding: 'utf8', maxBuffer: 1 << 30 });
+  // DCO sign-off trailers in commit messages are public by design (CONTRIBUTING.md); diff lines never match (prefix).
+  // An author identity is accepted only when that exact identity has signed off somewhere in the history.
+  const lines = log.split('\n');
+  const signedOff = new Set(lines.filter((l) => DCO_TRAILER.test(l)).map((l) => l.slice('Signed-off-by: '.length)));
   let commit = '';
-  for (const line of log.split('\n')) {
-    if (line.startsWith('COMMIT ')) commit = line.slice(7, 19);
+  let authorLine = false;
+  for (const line of lines) {
+    if (line.startsWith('COMMIT ')) { commit = line.slice(7, 19); authorLine = true; scanText(line, `history:${commit}`, findings); continue; }
+    if (authorLine) { authorLine = false; if (signedOff.has(line)) continue; }
+    if (DCO_TRAILER.test(line)) continue;
     scanText(line, `history:${commit}`, findings);
   }
 }

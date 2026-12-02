@@ -22,11 +22,13 @@ export interface Envelope<T> {
 }
 
 const base = () => getConfig()?.apiUrl ?? '';
+/** Demo sessions use an HttpOnly cookie; other modes never send cookies. */
+export const credentialsMode = (): RequestCredentials => (getConfig()?.mode === 'demo' ? (base() ? 'include' : 'same-origin') : 'omit');
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<Envelope<T>> {
-  const headers: Record<string, string> = { accept: 'application/json', ...authHeaders() };
+  const headers: Record<string, string> = { accept: 'application/json', ...authHeaders(method) };
   if (body !== undefined) headers['content-type'] = 'application/json';
-  const res = await fetch(`${base()}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), credentials: 'omit' });
+  const res = await fetch(`${base()}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), credentials: credentialsMode() });
   const text = await res.text();
   let parsed: unknown;
   try {
@@ -52,7 +54,7 @@ export const api = {
 
 /** Downloads an authenticated export (CSV / Markdown) via an object URL. */
 export async function download(path: string, fallbackName: string): Promise<void> {
-  const res = await fetch(`${base()}${path}`, { headers: authHeaders(), credentials: 'omit' });
+  const res = await fetch(`${base()}${path}`, { headers: authHeaders(), credentials: credentialsMode() });
   if (!res.ok) {
     let msg = `export failed (${res.status})`;
     try {

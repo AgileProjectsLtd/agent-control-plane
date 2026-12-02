@@ -225,7 +225,7 @@ export async function buildBaseline(content: DemoContent, release: { version: st
   }
   // Pending approvals produced by real gateway requests (external email waiting for Compliance).
   const agents = simAgents(content);
-  const log = new EventLog(ctx, () => new Date(), new Map());
+  const log = new EventLog(ctx, () => new Date(), new Map(content.cards.map((c) => [c.card.id, c.card.name])));
   for (const [i, agentId] of content.seed.pendingApprovals.agentIds.entries()) {
     const agent = agents.get(agentId);
     if (!agent) continue;

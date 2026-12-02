@@ -25,3 +25,11 @@ export const LAMBDA_ENTRIES: LambdaEntry[] = [
   { name: 'aggregates', entry: 'services/aggregates/src/index.ts', description: 'Daily rollup aggregation (scheduled)' },
   { name: 'iam-controller', entry: 'services/iam-controller/src/index.ts', description: 'Scoped IAM controller (only IAM writer)' },
 ];
+
+/**
+ * Bundles for the OPT-IN interactive demo stack only (infra/cdk/bin/demo.ts). The customer
+ * application stack never iterates this list, so no demo code or endpoint is deployed by default.
+ */
+export const DEMO_LAMBDA_ENTRIES: Array<LambdaEntry & { embedDemoContent: true }> = [
+  { name: 'demo-api', entry: 'services/demo-api/src/index.ts', description: 'Interactive demo: session-scoped product API and synthetic scenario ticks (demo installations only)', embedDemoContent: true },
+];

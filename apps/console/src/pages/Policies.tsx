@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ConfigDocumentMeta } from '@acp/contracts';
 import { Alert, Badge, Button, EmptyState, ErrorState, Field, Spinner, Table, useAsync } from '@acp/ui';
 import { api, download, issuesOf } from '../api';
@@ -38,8 +38,16 @@ function Editor({ docId, onActivated }: { docId: string; onActivated: () => void
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string>();
+  // Load the active text, but never overwrite unsaved edits when data refreshes in the background.
+  const loaded = useRef<{ hash?: string; text: string }>({ text: '' });
   useEffect(() => {
-    if (active.data) setMarkdown(active.data.markdown);
+    if (!active.data) return;
+    const hash = active.data.meta.hash;
+    if (loaded.current.hash === hash) return;
+    const previous = loaded.current.text;
+    const next = active.data.markdown;
+    setMarkdown((current) => (current === previous ? next : current));
+    loaded.current = { hash, text: next };
   }, [active.data]);
   const step = async (fn: () => Promise<void>) => {
     setBusy(true);

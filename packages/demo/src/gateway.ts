@@ -182,7 +182,8 @@ export function createDemoApp(opts: DemoAppOptions & { content: DemoContent }): 
       try {
         const method = req.method.toUpperCase();
         const origin = req.headers.origin;
-        if (MUTATING.has(method) && origin && opts.allowedOrigins.length > 0 && !opts.allowedOrigins.includes(origin)) {
+        // Fail closed: with no configured origins, no browser-originated mutation is accepted.
+        if (MUTATING.has(method) && origin && !opts.allowedOrigins.includes(origin)) {
           return fail(new AcpError('forbidden', 'cross-origin request refused', { status: 403 }), requestId);
         }
         if (await opts.killSwitch?.()) {

@@ -28,6 +28,11 @@ describe('public GitHub workflows', () => {
       for (const job of Object.values<any>(w.doc.jobs)) expect(job.permissions ?? { contents: 'read' }, w.file).toEqual({ contents: 'read' });
     }
   });
+  it('workflows holding publishing permissions (OIDC, pages, code scanning) never run on pull requests', () => {
+    for (const w of workflows.filter((x) => /id-token:\s*write|pages:\s*write|security-events:\s*write/.test(x.text))) {
+      expect(Object.keys(triggers(w.doc)), w.file).not.toContain('pull_request');
+    }
+  });
   it('never interpolate workflow inputs directly inside run scripts', () => {
     for (const w of workflows) for (const job of Object.values<any>(w.doc.jobs)) for (const step of job.steps ?? []) {
       if (typeof step.run === 'string') expect(step.run, `${w.file}: ${step.name ?? step.run}`).not.toMatch(/\$\{\{\s*(inputs|github\.event)\./);

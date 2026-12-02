@@ -7,7 +7,8 @@
   "scripts": {
     "synth": "cdk synth --quiet --no-notices",
     "cdk": "cdk",
-    "diff": "cdk diff"
+    "diff": "cdk diff",
+    "synth:demo": "cdk synth --quiet --app \"npx tsx bin/demo.ts\" --output cdk.out/demo"
   },
   "dependencies": {
     "@acp/config": "workspace:*",

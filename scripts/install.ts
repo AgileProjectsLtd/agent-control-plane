@@ -3,7 +3,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { OUTPUTS, STACKS, stackName, tablePrefix } from '@acp/contracts';
-import { requireOption, requireRegion, type ParsedCommand } from './lib/args';
+import { requireOption, requireRegion, type ParsedCommand, tagsFrom } from './lib/args';
 import { assertNotRoot, callerIdentity, describeStack, installationStacks, invokeOps, mergedOutputs, type AwsClients } from './lib/aws';
 import { CliError, confirm } from './lib/io';
 import { stateDir, type Deps } from './lib/context';
@@ -56,6 +56,8 @@ export interface InstallInput {
   skipBuild: boolean;
   dryRun: boolean;
   context: Record<string, string>;
+  /** Tags applied to every stack (e.g. acp:test-run=<id> for disposable validation installs). */
+  tags?: Record<string, string>;
 }
 
 export function installInputFrom(p: ParsedCommand): InstallInput {
@@ -81,6 +83,7 @@ export function installInputFrom(p: ParsedCommand): InstallInput {
     skipBuild: v['skip-build'] === true,
     dryRun: v['dry-run'] === true,
     context,
+    tags: tagsFrom(p),
   };
 }
 
@@ -136,11 +139,12 @@ ${outs || '| (none recorded) | |'}
 `;
 }
 
-export function cdkArgs(command: 'deploy' | 'diff' | 'destroy', input: { name: string; region: string; profile?: string; yes: boolean; context?: Record<string, string>; adminEmail?: string }): string[] {
+export function cdkArgs(command: 'deploy' | 'diff' | 'destroy', input: { name: string; region: string; profile?: string; yes: boolean; context?: Record<string, string>; adminEmail?: string; tags?: Record<string, string> }): string[] {
   const args = ['--filter', '@acp/infra-cdk', 'exec', 'cdk', command, '--all'];
   const ctx: Record<string, string> = { installationName: input.name, region: input.region, ...(input.adminEmail ? { adminEmail: input.adminEmail } : {}), ...(input.context ?? {}) };
   for (const [k, v] of Object.entries(ctx)) args.push('-c', `${k}=${v}`);
   args.push('--region', input.region);
+  if (command !== 'destroy') for (const [k, v] of Object.entries(input.tags ?? {})) args.push('--tags', `${k}=${v}`);
   if (input.profile) args.push('--profile', input.profile);
   if (command === 'deploy') args.push('--require-approval', input.yes ? 'never' : 'broadening', '--outputs-file', join('..', '..', '.acp', input.name, 'cdk-outputs.json'));
   if (command === 'destroy') args.push('--force');

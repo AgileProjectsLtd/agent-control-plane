@@ -384,6 +384,24 @@ export function LineChart({ title, description, categories, series, format = Str
 }
 
 /** Simple async state hook. */
+/**
+ * Background data refresh signal. Emitting asks every mounted `useAsync` to refetch quietly
+ * (keeping current data on screen). Used by the interactive demo after simulation ticks.
+ * Refreshes are skipped while the user is typing in a form field so edits are never lost.
+ */
+const refreshListeners = new Set<() => void>();
+export const dataRefresh = {
+  emit(): void {
+    const el = typeof document !== 'undefined' ? document.activeElement : null;
+    if (el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && (el as HTMLInputElement).type !== 'checkbox'))) return;
+    refreshListeners.forEach((l) => l());
+  },
+  subscribe(l: () => void): () => void {
+    refreshListeners.add(l);
+    return () => refreshListeners.delete(l);
+  },
+};
+
 export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]): { data: T | undefined; error: unknown; loading: boolean; reload: () => void } {
   const [state, setState] = useState<{ data?: T; error?: unknown; loading: boolean }>({ loading: true });
   const [tick, setTick] = useState(0);
@@ -399,6 +417,19 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]): { data: T | 
       alive = false;
     };
   }, [run, tick]);
+  useEffect(() => {
+    let alive = true;
+    const unsubscribe = dataRefresh.subscribe(() => {
+      run().then(
+        (data) => alive && setState({ data, loading: false }),
+        () => undefined, // keep showing the last good data on a failed background refresh
+      );
+    });
+    return () => {
+      alive = false;
+      unsubscribe();
+    };
+  }, [run]);
   const reload = useCallback(() => setTick((t) => t + 1), []);
   return { data: state.data, error: state.error, loading: state.loading, reload };
 }

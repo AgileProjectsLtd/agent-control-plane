@@ -25,5 +25,5 @@ requirement or licence fee.
 This document changes through a pull request approved by the maintainers.
 
 ## Maintainers
-<!-- LAUNCH BLOCKER: list confirmed maintainers (name and GitHub handle) before publication. -->
-- To be confirmed by the project owner.
+The project is maintained by Agile Projects Limited. Individual maintainers (name and GitHub handle) are listed here as
+they are appointed. Contact: hello@agentcontrolplane.app.
