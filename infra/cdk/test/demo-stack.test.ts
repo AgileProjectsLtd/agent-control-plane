@@ -7,7 +7,7 @@ import { Match, Template } from 'aws-cdk-lib/assertions';
 import { ROUTES, TABLE_NAMES } from '@acp/contracts';
 import { buildStacks } from '../lib/app';
 import { buildDemoStack } from '../lib/demo-app';
-import { DEMO_DENIED_ACTIONS } from '../lib/demo-stack';
+import { CONSOLE_BASE_PLACEHOLDER, DEMO_DENIED_ACTIONS, demoConsoleConfig, rewriteConsoleBase } from '../lib/demo-stack';
 import { LAMBDA_ENTRIES } from '../lib/lambda-entries';
 
 type Statement = { Effect: string; Action: string | string[]; Resource?: unknown };
@@ -91,6 +91,49 @@ describe('opt-in demo stack', () => {
       expect(b.AllowedMethods).toEqual(expect.arrayContaining(['POST', 'PUT', 'DELETE']));
     }
     expect(dist.CustomErrorResponses).toBeUndefined(); // API errors are never rewritten to index.html
+  });
+});
+
+describe('path-prefix hosting (publicBasePath)', () => {
+  const synthDemo = (extra: Record<string, unknown>, indexHtml = `<!doctype html><html><head>${CONSOLE_BASE_PLACEHOLDER}<script src="./assets/x.js"></script></head></html>`) => {
+    const dir = mkdtempSync(join(tmpdir(), 'acp-demo-prefix-'));
+    mkdirSync(join(dir, 'demo-api'));
+    writeFileSync(join(dir, 'demo-api', 'index.mjs'), 'export const handler = async () => ({});\n');
+    writeFileSync(join(dir, 'demo-api', 'demo-content.json'), '{}');
+    mkdirSync(join(dir, 'console'));
+    writeFileSync(join(dir, 'console', 'index.html'), indexHtml);
+    const app = new App({ context: { 'aws:cdk:bundling-stacks': [] } });
+    return Template.fromStack(
+      buildDemoStack(app, {
+        installationName: 'acp', version: '0.1.0', sourceCommit: 'b'.repeat(40), lambdaDir: dir, consoleAssetDir: join(dir, 'console'),
+        allowedOrigins: ['https://site.example.org'], reservedConcurrency: 20, throttle: { rateLimit: 50, burstLimit: 100 }, ...extra,
+      }),
+    );
+  };
+
+  it('scopes the session cookie to the prefix and publishes the public URL and the origin domain', () => {
+    const t = synthDemo({ publicBasePath: '/demo', publicOrigin: 'https://site.example.org' });
+    t.hasResourceProperties('AWS::Lambda::Function', { Environment: { Variables: Match.objectLike({ ACP_DEMO_COOKIE_PATH: '/demo', ACP_DEMO_ALLOWED_ORIGINS: 'https://site.example.org' }) } });
+    const outputs = t.toJSON().Outputs as Record<string, { Value: unknown }>;
+    expect(outputs.DemoUrl!.Value).toBe('https://site.example.org/demo/');
+    expect(outputs.DemoOriginDomainName).toBeDefined();
+    // config.json and the rewritten index.html are deployed as inline data sources alongside the asset.
+    const deployment = Object.values(t.findResources('Custom::CDKBucketDeployment'))[0]!.Properties as { SourceObjectKeys: unknown[] };
+    expect(deployment.SourceObjectKeys).toHaveLength(3);
+    expect(demoConsoleConfig('0.1.0', undefined, '/demo')).toEqual({ mode: 'demo', apiUrl: '/demo', release: { version: '0.1.0', sourceCommit: null } });
+    expect(demoConsoleConfig('0.1.0', undefined)).not.toHaveProperty('apiUrl');
+  });
+
+  it('defaults the cookie path to / without a prefix', () => {
+    synthDemo({}).hasResourceProperties('AWS::Lambda::Function', { Environment: { Variables: Match.objectLike({ ACP_DEMO_COOKIE_PATH: '/' }) } });
+  });
+
+  it('rewrites only the console base placeholder and refuses builds without it', () => {
+    expect(rewriteConsoleBase(`<head>${CONSOLE_BASE_PLACEHOLDER}</head>`, '/demo')).toBe('<head><base href="/demo/" /></head>');
+    expect(() => synthDemo({ publicBasePath: '/demo' }, '<html><head></head></html>')).toThrow(/base href/);
+    expect(() => rewriteConsoleBase(CONSOLE_BASE_PLACEHOLDER, '/demo/')).toThrow(/publicBasePath/);
+    expect(() => synthDemo({ publicBasePath: 'demo' })).toThrow(/publicBasePath/);
+    expect(() => synthDemo({ publicBasePath: '/demo', publicOrigin: 'https://other.example.org' })).toThrow(/allowedOrigins/);
   });
 });
 

@@ -38,6 +38,13 @@ const json = (status: number, body: unknown, cookies: string[] = []): DemoHttpRe
 const fromCore = (r: HttpResponse, cookies: string[] = []): DemoHttpResponse => ({ status: r.status, headers: { ...r.headers, 'cache-control': 'no-store' }, cookies, body: r.body });
 const fail = (e: AcpError, requestId: string) => fromCore(errorResponse(e, requestId));
 
+/** Cookie path for path-prefix hosting (e.g. '/demo'); '/' by default. Rejects anything that could inject attributes. */
+export function normaliseCookiePath(path: string | undefined): string {
+  if (path === undefined || path === '') return '/';
+  if (!/^\/[A-Za-z0-9/_-]*$/.test(path)) throw new Error('cookiePath must match ^/[A-Za-z0-9/_-]*$');
+  return path;
+}
+
 export function createDemoApp(opts: DemoAppOptions & { content: DemoContent }): DemoApp {
   const limits = { ...DEMO_LIMITS, ...opts.limits };
   const now = opts.now ?? (() => new Date());
@@ -45,10 +52,11 @@ export function createDemoApp(opts: DemoAppOptions & { content: DemoContent }): 
   let baselinePromise: Promise<Baseline> | undefined;
   const baseline = () => (baselinePromise ??= buildBaseline(opts.content, opts.release));
   const people = opts.content.people;
+  const cookiePath = normaliseCookiePath(opts.cookiePath);
 
   const cookie = (token: string, maxAgeSeconds: number) =>
-    `${DEMO_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${Math.max(0, Math.floor(maxAgeSeconds))}${opts.secureCookies ? '; Secure' : ''}`;
-  const clearCookie = () => `${DEMO_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${opts.secureCookies ? '; Secure' : ''}`;
+    `${DEMO_COOKIE}=${token}; Path=${cookiePath}; HttpOnly; SameSite=Strict; Max-Age=${Math.max(0, Math.floor(maxAgeSeconds))}${opts.secureCookies ? '; Secure' : ''}`;
+  const clearCookie = () => `${DEMO_COOKIE}=; Path=${cookiePath}; HttpOnly; SameSite=Strict; Max-Age=0${opts.secureCookies ? '; Secure' : ''}`;
 
   async function wsContext(ws: WorkspaceRecord): Promise<WorkspaceContext> {
     const prefix = scopePrefix(ws.workspaceId, ws.generation);

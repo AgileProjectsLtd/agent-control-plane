@@ -1,6 +1,7 @@
 # OpenSSF Scorecard: supply-chain security checks with a public badge.
-# Publishing results requires a public repository; while the repository is private, run it manually
-# with publish_results disabled (the job still produces a SARIF report).
+# Scorecard needs a public repository: on a private repository the default token cannot run its
+# GraphQL queries and code-scanning upload needs GitHub Advanced Security. While private, the job is
+# skipped on push/schedule (run it manually to try it); it publishes results once the repository is public.
 name: scorecard
 on:
   push:
@@ -14,11 +15,15 @@ permissions:
 
 jobs:
   analysis:
+    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
       actions: read
+      checks: read
+      issues: read
+      pull-requests: read
       security-events: write   # upload SARIF to code scanning
       id-token: write          # sign and publish results to the OpenSSF API
     steps:
@@ -37,6 +42,7 @@ jobs:
           path: results.sarif
           retention-days: 14
       - name: Upload to code scanning
+        if: github.event.repository.private == false
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: results.sarif

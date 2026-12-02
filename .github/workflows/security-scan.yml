@@ -1,6 +1,8 @@
 # Scheduled and on-demand security checks. Read-only; no secrets or cloud credentials.
 name: security-scan
 on:
+  push:
+    branches: [main]
   schedule:
     - cron: '17 4 * * 1'
   workflow_dispatch:

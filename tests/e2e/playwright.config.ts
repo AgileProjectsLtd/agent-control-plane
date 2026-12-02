@@ -9,6 +9,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..', '..');
 const port = Number(process.env.ACP_E2E_PORT ?? 8788);
 const demoPort = Number(process.env.ACP_E2E_DEMO_PORT ?? 8789);
+const prefixPort = Number(process.env.ACP_E2E_PREFIX_PORT ?? 8790);
 
 export default defineConfig({
   testDir: here,
@@ -28,9 +29,11 @@ export default defineConfig({
   },
   projects: [
     // Product console against the single-tenant local demo server (header identities).
-    { name: 'chromium', testIgnore: '**/interactive-demo.spec.ts', use: { browserName: 'chromium' } },
+    { name: 'chromium', testIgnore: ['**/interactive-demo.spec.ts', '**/interactive-demo-prefix.spec.ts'], use: { browserName: 'chromium' } },
     // Anonymous interactive demo: same console build, demo entry point, per-visitor workspaces.
     { name: 'interactive-demo', testMatch: '**/interactive-demo.spec.ts', use: { browserName: 'chromium', baseURL: `http://127.0.0.1:${demoPort}` } },
+    // Same build served under /demo/ the way the website distribution serves the public demo (prefix stripped).
+    { name: 'interactive-demo-prefix', testMatch: '**/interactive-demo-prefix.spec.ts', use: { browserName: 'chromium', baseURL: `http://127.0.0.1:${prefixPort}` } },
   ],
   webServer: [
     {
@@ -47,6 +50,15 @@ export default defineConfig({
       command: `npx tsx scripts/dev-server.ts --interactive-demo --port ${demoPort}`,
       cwd: root,
       url: `http://127.0.0.1:${demoPort}/config.json`,
+      reuseExistingServer: false,
+      timeout: 120_000,
+      stdout: 'ignore',
+      stderr: 'pipe',
+    },
+    {
+      command: `npx tsx scripts/dev-server.ts --interactive-demo --base-path /demo --port ${prefixPort}`,
+      cwd: root,
+      url: `http://127.0.0.1:${prefixPort}/demo/config.json`,
       reuseExistingServer: false,
       timeout: 120_000,
       stdout: 'ignore',

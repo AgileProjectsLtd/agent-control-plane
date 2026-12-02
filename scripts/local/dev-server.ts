@@ -27,13 +27,19 @@ const MIME: Record<string, string> = {
   '.txt': 'text/plain; charset=utf-8',
 };
 const CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'";
+  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'";
 
 export interface DevServerOptions {
   port: number;
   demo: boolean;
   /** Anonymous interactive demo (per-visitor workspaces). Mutually exclusive with `demo`. */
   interactiveDemo?: boolean;
+  /**
+   * Interactive demo only: emulate path-prefix hosting (e.g. '/demo') the way the outer website
+   * distribution does it: requests outside the prefix are 404, the prefix is stripped, and the
+   * console's <base href>, API base and cookie path use the prefix.
+   */
+  basePath?: string;
   host?: string;
   quiet?: boolean;
 }
@@ -65,7 +71,7 @@ function json(res: ServerResponse, status: number, value: unknown) {
   send(res, status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }, JSON.stringify(value));
 }
 
-function serveStatic(res: ServerResponse, urlPath: string) {
+function serveStatic(res: ServerResponse, urlPath: string, basePath = '') {
   if (!existsSync(STATIC_ROOT)) {
     send(res, 200, { 'content-type': 'text/plain; charset=utf-8' }, `${LOCAL_LABEL}\n\nConsole not built. Run: pnpm --filter @acp/console build\n`);
     return;
@@ -94,7 +100,8 @@ function serveStatic(res: ServerResponse, urlPath: string) {
     'content-security-policy': CSP,
     'cache-control': isIndex ? 'no-store' : 'public, max-age=3600',
   };
-  send(res, 200, headers, readFileSync(file));
+  const body = readFileSync(file);
+  send(res, 200, headers, isIndex && basePath ? body.toString('utf8').replace('<base href="/" />', `<base href="${basePath}/" />`) : body);
 }
 
 /** Seeds clearly labelled demo data through the public API, exactly as external actors would. */
@@ -189,6 +196,8 @@ function releaseInfo(): { version: string; sourceCommit: string | null } {
 /** Local interactive demo: the same demo entry point a demo installation deploys, on in-memory storage. */
 async function startInteractiveDemo(opts: DevServerOptions) {
   const host = opts.host ?? '127.0.0.1';
+  const basePath = opts.basePath ?? '';
+  if (basePath && !/^\/[a-z0-9-]+$/.test(basePath)) throw new Error('--base-path must match ^/[a-z0-9-]+$ (for example /demo)');
   const app: DemoApp = createDemoApp({
     store: new InMemoryTableStore(),
     blobs: new InMemoryBlobStore(),
@@ -197,14 +206,28 @@ async function startInteractiveDemo(opts: DevServerOptions) {
     release: releaseInfo(),
     allowedOrigins: [`http://127.0.0.1:${opts.port}`, `http://localhost:${opts.port}`],
     secureCookies: false,
+    cookiePath: basePath || '/',
   });
   await app.baseline(); // warm up: build the fictional company once
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? '/', 'http://localhost');
-      const path = url.pathname;
+      let path = url.pathname;
+      if (basePath) {
+        // Like the outer CloudFront function: /demo -> /demo/, strip the prefix, 404 elsewhere.
+        if (path === basePath) {
+          res.writeHead(301, { location: `${basePath}/` });
+          res.end();
+          return;
+        }
+        if (!path.startsWith(`${basePath}/`)) {
+          json(res, 404, { error: { code: 'not_found', message: 'outside the demo base path', retryable: false } });
+          return;
+        }
+        path = path.slice(basePath.length);
+      }
       if (path === '/config.json') {
-        json(res, 200, { mode: 'demo', apiUrl: '' });
+        json(res, 200, { mode: 'demo', apiUrl: basePath });
         return;
       }
       if (path === '/local/info') {
@@ -236,7 +259,7 @@ async function startInteractiveDemo(opts: DevServerOptions) {
         json(res, 405, { error: { code: 'not_found', message: 'method not allowed' } });
         return;
       }
-      serveStatic(res, path);
+      serveStatic(res, path, basePath);
     } catch (e) {
       json(res, 500, { error: { code: 'internal_error', message: e instanceof Error ? e.message : 'error', retryable: false } });
     }
@@ -244,7 +267,7 @@ async function startInteractiveDemo(opts: DevServerOptions) {
   await new Promise<void>((r) => server.listen(opts.port, host, r));
   if (!opts.quiet) {
     console.log(`[acp-local] ${INTERACTIVE_LABEL}`);
-    console.log(`[acp-local] listening on http://${host}:${opts.port} (interactive demo)`);
+    console.log(`[acp-local] listening on http://${host}:${opts.port}${basePath}/ (interactive demo)`);
   }
   return { server, app, close: () => new Promise<void>((r) => server.close(() => r())) };
 }

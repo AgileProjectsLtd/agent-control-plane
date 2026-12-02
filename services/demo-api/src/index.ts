@@ -14,6 +14,7 @@ export const DEMO_ENV = {
   limits: 'ACP_DEMO_LIMITS',
   version: 'ACP_VERSION',
   sourceCommit: 'ACP_SOURCE_COMMIT',
+  cookiePath: 'ACP_DEMO_COOKIE_PATH',
 } as const;
 
 let app: DemoApp | undefined;
@@ -37,6 +38,7 @@ function build(): DemoApp {
     release: { version: env[DEMO_ENV.version] ?? '0.0.0', sourceCommit: env[DEMO_ENV.sourceCommit] ?? null },
     allowedOrigins: (env[DEMO_ENV.allowedOrigins] ?? '').split(',').map((s) => s.trim()).filter(Boolean),
     secureCookies: true,
+    cookiePath: env[DEMO_ENV.cookiePath] || '/',
     killSwitch,
     limits: env[DEMO_ENV.limits] ? (JSON.parse(env[DEMO_ENV.limits]!) as Record<string, number>) : undefined,
   });

@@ -2,6 +2,7 @@
 // Authentication. Production: Cognito Hosted UI, OAuth 2.0 authorization code + PKCE,
 // no client secret, access token kept in memory only. Local demo server: a labelled
 // identity switcher that sends `x-acp-dev-user` (not authentication).
+import { withBase } from './base';
 
 export interface RuntimeConfig {
   /** cognito: production sign-in. local: local demo server. demo: anonymous interactive demo installation. */
@@ -75,7 +76,7 @@ async function challenge(verifier: string): Promise<string> {
 /** Loads runtime configuration: local demo server first, then /config.json published by the CDK stack. */
 export async function loadRuntimeConfig(): Promise<RuntimeConfig> {
   try {
-    const info = await fetch('/local/info', { headers: { accept: 'application/json' } });
+    const info = await fetch(withBase('/local/info'), { headers: { accept: 'application/json' } });
     if (info.ok && (info.headers.get('content-type') ?? '').includes('json')) {
       const body = (await info.json()) as { data?: { local?: boolean; label?: string } };
       if (body.data?.local) {
@@ -91,7 +92,7 @@ export async function loadRuntimeConfig(): Promise<RuntimeConfig> {
   } catch {
     // not the local server
   }
-  const res = await fetch('/config.json', { cache: 'no-store' });
+  const res = await fetch(withBase('/config.json'), { cache: 'no-store' });
   if (!res.ok) throw new Error('console configuration (/config.json) is unavailable');
   const c = (await res.json()) as Partial<RuntimeConfig>;
   if (c.mode === 'demo') {
@@ -104,7 +105,7 @@ export async function loadRuntimeConfig(): Promise<RuntimeConfig> {
     apiUrl: (c.apiUrl ?? '').replace(/\/$/, ''),
     cognitoDomain: c.cognitoDomain.replace(/^https?:\/\//, '').replace(/\/$/, ''),
     clientId: c.clientId,
-    redirectUri: c.redirectUri ?? `${window.location.origin}/`,
+    redirectUri: c.redirectUri ?? `${window.location.origin}${withBase('/')}`,
   };
   return config;
 }
@@ -155,7 +156,7 @@ export function signOut(): void {
   accessToken = null;
   if (config?.mode === 'local') {
     setDevUser(null);
-    window.location.assign('/');
+    window.location.assign(withBase('/'));
     return;
   }
   if (config?.cognitoDomain) {
@@ -165,7 +166,7 @@ export function signOut(): void {
 }
 
 export async function listDemoUsers(): Promise<DemoUser[]> {
-  const res = await fetch('/local/users');
+  const res = await fetch(withBase('/local/users'));
   if (!res.ok) return [];
   return ((await res.json()) as { data: DemoUser[] }).data;
 }
