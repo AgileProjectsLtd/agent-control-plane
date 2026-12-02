@@ -572,7 +572,7 @@ export interface RolesDocument {
     id: "ceo" | "cfo" | "cto" | "compliance" | "agent_owner" | "approver" | "administrator";
     description?: string;
     /**
-     * @maxItems 28
+     * @maxItems 29
      */
     permissions: (
       | "agents.read"
@@ -589,6 +589,7 @@ export interface RolesDocument {
       | "config.activate"
       | "config.activate.policy"
       | "config.activate.budget"
+      | "config.activate.models"
       | "approvals.read"
       | "approvals.decide"
       | "runs.read"
@@ -633,7 +634,7 @@ export interface ToolCatalogueDocument {
   tools: {
     id: string;
     name: string;
-    adapter: "fixture-read" | "draft-outbox" | "simulated-email" | "ses-email";
+    adapter: "fixture-read" | "draft-outbox" | "simulated-email" | "ses-email" | "synthetic-read" | "synthetic-write";
     adapterVersion: number;
     capability: "read_only" | "draft_write" | "external_email" | "system_of_record_write";
     inputSchemaRef: string;
@@ -816,5 +817,87 @@ export interface ReleaseDocument {
    * @maxItems 50
    */
   evaluationRefs?: string[];
+}
+
+export interface ScenarioProfileDocument {
+  kind: "ScenarioProfile";
+  schemaVersion: 1;
+  id: string;
+  agentId: string;
+  description?: string;
+  seed: number;
+  stage: "sandbox" | "production";
+  cadence: {
+    runsPerHour: number;
+    /**
+     * @minItems 2
+     * @maxItems 2
+     */
+    activeHoursUtc?: number[];
+  };
+  model: {
+    primary: string;
+    fallback?: string | null;
+    allowFallback: boolean;
+  };
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  modelCallsPerRun: number[];
+  tokens: {
+    /**
+     * @minItems 2
+     * @maxItems 2
+     */
+    input: number[];
+    /**
+     * @minItems 2
+     * @maxItems 2
+     */
+    output: number[];
+  };
+  operatingCostMicroUsdPerRun?: number;
+  /**
+   * @maxItems 10
+   */
+  steps: {
+    toolId: string;
+    onDeny: "fail" | "escalate" | "skip";
+  }[];
+  probabilities: {
+    technical: number;
+    functional: number;
+    business: number;
+  };
+  outcome: {
+    type: string;
+    benefitType:
+      | "realised_cost_saving"
+      | "capacity_released"
+      | "revenue_uplift"
+      | "avoided_cost"
+      | "working_capital"
+      | "quality"
+      | "risk";
+    unit: string;
+    valuePerSuccessMicroUsd?: number;
+    marginPercent?: number;
+    hoursPerSuccess?: number;
+    attribution: string;
+  };
+  humanReviewDelayMinutes?: number;
+  /**
+   * @maxItems 10
+   */
+  dependencies?: string[];
+  history: {
+    days: number;
+    /**
+     * @minItems 2
+     * @maxItems 2
+     */
+    runsPerDay: number[];
+  };
 }
 

@@ -7,7 +7,7 @@ Built-in roles: `ceo`, `cfo`, `cto`, `compliance`, `agent_owner`, `approver`, `a
 
 Permissions: `agents.read`, `agents.write`, `agents.suspend`, `agents.retire`, `releases.submit`,
 `releases.approve`, `releases.activate`, `permissions.read`, `permissions.apply`, `config.read`, `config.write`,
-`config.activate`, `config.activate.policy`, `config.activate.budget`, `approvals.read`, `approvals.decide`,
+`config.activate`, `config.activate.policy`, `config.activate.budget`, `config.activate.models`, `approvals.read`, `approvals.decide`,
 `runs.read`, `models.manage`, `benefits.write`, `benefits.validate`, `audit.read`, `dashboards.ceo`,
 `dashboards.cfo`, `dashboards.cto`, `dashboards.compliance`, `users.admin`, `setup.admin`, `health.read`.
 

@@ -102,6 +102,7 @@ export const ROUTES: RouteDef[] = [
   h('POST', '/api/v1/agents/{id}/benefits', 'reporting-api', 'Enter benefit evidence', 'benefits.write', [201, 401, 403, 409, 422]),
   h('GET', '/api/v1/benefits', 'reporting-api', 'Benefit review queue', 'benefits.validate'),
   h('POST', '/api/v1/benefits/{id}/validate', 'reporting-api', 'Finance validation', 'benefits.validate', [200, 401, 403, 404, 409, 422]),
+  h('POST', '/api/v1/benefits/{id}/realise', 'reporting-api', 'Finance confirms a validated benefit was realised', 'benefits.validate', [200, 401, 403, 404, 409]),
   h('GET', '/api/v1/audit', 'reporting-api', 'Scoped filter and paginated events', 'audit.read'),
   h('GET', '/api/v1/audit-export', 'reporting-api', 'Scoped CSV export of audit events', 'audit.read'),
 

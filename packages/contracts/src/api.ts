@@ -43,6 +43,10 @@ export interface MeResponse {
 
 export interface InstallationStatus {
   installationName: string;
+  /** Exact source commit of the running build, when known. */
+  sourceCommit?: string;
+  /** True only for an explicitly enabled synthetic demo installation. */
+  demo?: boolean;
   region: string;
   stageLabel: string;
   inferenceMode: 'demo' | 'live';
@@ -140,6 +144,8 @@ export interface DeploymentEvidence {
   observedCodeSha256?: string;
   observedRoleArn?: string;
   verified: boolean;
+  /** How the deployment was observed. `simulated` is only possible in demo installations and is never AWS evidence. */
+  verificationMethod?: 'aws-lambda-getfunction' | 'simulated';
   verificationErrors: string[];
   submittedAt: string;
   verifiedAt?: string;
@@ -283,6 +289,10 @@ export interface BenefitRecord {
   createdAt: string;
   validation?: { by: string; at: string; decision: 'approve' | 'reject' | 'request_correction'; comment?: string; convertedAmountMicroUsd?: number | null };
   supersedes?: string;
+  /** Revenue uplift is recorded margin-adjusted: amount = gross × marginPercent / 100. */
+  marginPercent?: number;
+  grossAmountMicroUsd?: number | null;
+  realisation?: { by: string; at: string; comment?: string };
 }
 
 export interface AuditEvent {

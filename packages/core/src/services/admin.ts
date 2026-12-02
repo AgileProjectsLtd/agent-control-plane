@@ -106,6 +106,8 @@ export async function installationStatus(ctx: AppContext): Promise<InstallationS
     setupComplete: setup.complete,
     degraded,
     version: ctx.installation.version,
+    sourceCommit: ctx.installation.sourceCommit,
+    demo: ctx.installation.demo === true,
   };
 }
 

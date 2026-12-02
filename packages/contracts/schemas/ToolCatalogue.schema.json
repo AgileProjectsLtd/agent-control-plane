@@ -32,7 +32,9 @@
               "fixture-read",
               "draft-outbox",
               "simulated-email",
-              "ses-email"
+              "ses-email",
+              "synthetic-read",
+              "synthetic-write"
             ]
           },
           "adapterVersion": {

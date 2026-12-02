@@ -93,6 +93,21 @@ export async function executeTool(
         result: { simulated: true, delivered: false, recipient: input.recipient, subject: input.subject, note: 'Simulated adapter: no email was sent.' },
         realSideEffect: false,
       };
+    case 'synthetic-read':
+    case 'synthetic-write': {
+      // Workspace-local mock records only; never an external system. Demo installations only.
+      if (!ctx.installation.demo && !ctx.installation.local) throw new AcpError('tool_not_approved', 'synthetic adapters are only available in demo installations', { status: 403 });
+      const recordType = String(input.recordType);
+      const recordId = typeof input.recordId === 'string' ? input.recordId : 'latest';
+      const key = { pk: `MOCK#${tool.id}#${recordType}`, sk: recordId };
+      if (tool.adapter === 'synthetic-read') {
+        const existing = await ctx.store.get('runs', key.pk, key.sk);
+        return { result: { synthetic: true, recordType, recordId, record: existing?.fields ?? { note: 'fictional record' } }, realSideEffect: false };
+      }
+      const fields = (input.fields ?? {}) as Record<string, unknown>;
+      await ctx.store.put('runs', { ...key, fields, updatedAt: ctx.clock.now().toISOString(), synthetic: true });
+      return { result: { synthetic: true, written: true, recordType, recordId, note: 'Workspace-local mock record; no external system was changed.' }, realSideEffect: false };
+    }
     case 'ses-email': {
       if (meta.stage !== 'production') throw new AcpError('sandbox_real_side_effect', 'real email is never available in sandbox', { status: 403 });
       if (!meta.sesEnabled || !ctx.email) throw new AcpError('tool_not_approved', 'SES email is not enabled for this installation', { status: 403 });

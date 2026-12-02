@@ -137,6 +137,10 @@ export interface InstallationInfo {
   version: string;
   /** True only for the local demo server; never true in AWS. */
   local: boolean;
+  /** True only for an explicitly enabled synthetic demo installation (never a customer installation). */
+  demo?: boolean;
+  /** Exact source commit of this build, when known (ACP_SOURCE_COMMIT). */
+  sourceCommit?: string;
 }
 
 export interface AppContext {

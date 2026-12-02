@@ -309,7 +309,7 @@ export async function submitDeploymentEvidence(ctx: AppContext, p: WorkloadPrinc
       else if (sameRole(observed.roleArn, binding.roleArn) === false) errors.push('Lambda execution role is not the bound production workload role');
       if (observed.version !== req.functionVersion) errors.push('observed version differs from reported version');
     }
-    if (ctx.deployments.simulated) errors.push(ctx.installation.local ? '' : 'simulated verifier cannot verify AWS deployments');
+    if (ctx.deployments.simulated) errors.push(ctx.installation.local || ctx.installation.demo ? '' : 'simulated verifier cannot verify AWS deployments');
   }
   const realErrors = errors.filter(Boolean);
   const evidence: DeploymentEvidence = {
@@ -319,6 +319,7 @@ export async function submitDeploymentEvidence(ctx: AppContext, p: WorkloadPrinc
     observedCodeSha256: observed?.codeSha256,
     observedRoleArn: observed?.roleArn,
     verified: realErrors.length === 0,
+    verificationMethod: ctx.deployments?.simulated ? 'simulated' : 'aws-lambda-getfunction',
     verificationErrors: realErrors,
     submittedAt: ctx.clock.now().toISOString(),
     verifiedAt: realErrors.length === 0 ? ctx.clock.now().toISOString() : undefined,

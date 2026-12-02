@@ -91,7 +91,10 @@ export type ModelProvider = (typeof MODEL_PROVIDERS)[number];
 export const WEIGHT_AVAILABILITY = ['open', 'closed', 'unknown'] as const;
 
 /** Fixed tool adapter types shipped in V1. No arbitrary HTTP or code adapters. */
-export const TOOL_ADAPTERS = ['fixture-read', 'draft-outbox', 'simulated-email', 'ses-email'] as const;
+/** Fixed tool adapter types shipped in V1. `synthetic-*` adapters operate only on workspace-local mock
+ * records and are accepted only in installations with `demoMode: true`. */
+export const TOOL_ADAPTERS = ['fixture-read', 'draft-outbox', 'simulated-email', 'ses-email', 'synthetic-read', 'synthetic-write'] as const;
+export const DEMO_ONLY_ADAPTERS: readonly string[] = ['synthetic-read', 'synthetic-write'];
 export type ToolAdapterType = (typeof TOOL_ADAPTERS)[number];
 
 export const BENEFIT_TYPES = [
@@ -105,7 +108,8 @@ export const BENEFIT_TYPES = [
 ] as const;
 export type BenefitType = (typeof BENEFIT_TYPES)[number];
 
-export const BENEFIT_STATES = ['claimed', 'validated', 'rejected', 'correction_requested', 'superseded'] as const;
+/** `realised` = validated benefit that Finance has confirmed was actually realised (e.g. booked). */
+export const BENEFIT_STATES = ['claimed', 'validated', 'realised', 'rejected', 'correction_requested', 'superseded'] as const;
 export type BenefitState = (typeof BENEFIT_STATES)[number];
 
 /** Closed set of application permissions. Roles map groups to these; never to IAM JSON. */
@@ -124,6 +128,7 @@ export const PERMISSIONS = [
   'config.activate',
   'config.activate.policy',
   'config.activate.budget',
+  'config.activate.models',
   'approvals.read',
   'approvals.decide',
   'runs.read',
@@ -240,6 +245,7 @@ export const CONFIG_KINDS = [
   'AgentPermissions',
   'DeploymentSettings',
   'Release',
+  'ScenarioProfile',
 ] as const;
 export type ConfigKind = (typeof CONFIG_KINDS)[number];
 
@@ -269,6 +275,7 @@ export const KIND_DOC_PREFIX: Record<ConfigKind, string> = {
   EvaluationTemplate: 'evaluation',
   Dashboard: 'dashboard',
   Release: 'release',
+  ScenarioProfile: 'scenario',
 };
 
 /** Policy match fields. Every value is derived by trusted server code. */

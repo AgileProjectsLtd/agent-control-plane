@@ -26,7 +26,15 @@ export async function createBenefit(ctx: AppContext, agentId: string, body: Reco
   for (const f of ['evidence', 'assumptions']) if (typeof body[f] !== 'string' || (body[f] as string).length < 3 || (body[f] as string).length > 4000) throw invalid(`${f} must be 3-4000 characters`);
   if (typeof body.attributionRef !== 'string' || !/^[A-Za-z0-9._:-]{3,100}$/.test(body.attributionRef)) throw invalid('attributionRef must be a unique reference (3-100 characters)');
   const nonCash = type === 'capacity_released' || type === 'quality' || type === 'risk';
-  const amount = nonCash || unitValue === null ? null : Math.round((body.quantity as number) * (unitValue as number));
+  let marginPercent: number | undefined;
+  if (body.marginPercent !== undefined) {
+    if (type !== 'revenue_uplift') throw invalid('marginPercent applies only to revenue_uplift');
+    if (!Number.isInteger(body.marginPercent) || (body.marginPercent as number) < 0 || (body.marginPercent as number) > 100) throw invalid('marginPercent must be an integer 0-100');
+    marginPercent = body.marginPercent as number;
+  }
+  if (type === 'revenue_uplift' && unitValue !== null && marginPercent === undefined) throw invalid('revenue_uplift requires marginPercent: benefit is recorded margin-adjusted, not as gross revenue');
+  const gross = nonCash || unitValue === null ? null : Math.round((body.quantity as number) * (unitValue as number));
+  const amount = gross === null ? null : marginPercent !== undefined ? Math.round((gross * marginPercent) / 100) : gross;
   const supersedes = typeof body.supersedes === 'string' ? body.supersedes : undefined;
   let version = 1;
   let prior: Item | undefined;
@@ -59,6 +67,7 @@ export async function createBenefit(ctx: AppContext, agentId: string, body: Reco
     createdBy: actor,
     createdAt: now,
     supersedes: supersedes ? `${supersedes}#v${version - 1}` : undefined,
+    ...(marginPercent !== undefined ? { marginPercent, grossAmountMicroUsd: gross } : {}),
   };
   const ops: Parameters<typeof ctx.store.transact>[0] = [
     { type: 'put', table: 'registry', item: { pk: `AGENT#${agentId}`, sk: `BENEFIT#${benefitId}#v${String(version).padStart(4, '0')}`, gsi1pk: 'BENEFITS', gsi1sk: `${now}#${benefitId}`, ...record, revision: 1 }, condition: notExists },
@@ -111,6 +120,26 @@ export async function validateBenefit(ctx: AppContext, p: HumanPrincipal, benefi
     throw e;
   }
   await audit(ctx, { actor: { type: 'human', id: p.userId }, action: 'benefit.validate', target: { type: 'benefit', id: benefitId }, outcome: 'success', reason: body.decision, agentId: current.agentId as string });
+  const s = stripKeys(next) as Record<string, unknown>;
+  delete s.revision;
+  return s as unknown as BenefitRecord;
+}
+
+/** Finance confirms that a validated benefit was actually realised. Independent of the author. */
+export async function realiseBenefit(ctx: AppContext, p: HumanPrincipal, benefitId: string, body: { comment?: string }, scopeCheck: (b: BenefitRecord) => boolean): Promise<BenefitRecord> {
+  const all = (await queryAll(ctx.store, 'registry', { index: 'gsi1', pk: 'BENEFITS' }, 5000)).filter((i) => i.benefitId === benefitId);
+  const current = all.sort((a, b) => (b.version as number) - (a.version as number))[0];
+  if (!current || !scopeCheck(current as unknown as BenefitRecord)) throw notFound('benefit');
+  if (current.state !== 'validated') throw conflict(`benefit is ${current.state as string}; only validated benefits can be marked realised`);
+  if (current.createdBy === p.userId) throw new AcpError('self_approval_forbidden', 'benefits must be confirmed by someone other than the author', { status: 403 });
+  const next = { ...current, state: 'realised', realisation: { by: p.userId, at: ctx.clock.now().toISOString(), comment: typeof body?.comment === 'string' ? body.comment.slice(0, 2000) : undefined }, revision: (current.revision as number) + 1 };
+  try {
+    await ctx.store.put('registry', next, revisionIs(current.revision as number));
+  } catch (e) {
+    if (e instanceof ConditionFailedError) throw conflict('benefit changed concurrently');
+    throw e;
+  }
+  await audit(ctx, { actor: { type: 'human', id: p.userId }, action: 'benefit.realise', target: { type: 'benefit', id: benefitId }, outcome: 'success', agentId: current.agentId as string });
   const s = stripKeys(next) as Record<string, unknown>;
   delete s.revision;
   return s as unknown as BenefitRecord;

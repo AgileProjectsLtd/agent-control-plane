@@ -8,6 +8,7 @@ import { AcpError, invalid, notFound } from '../errors';
 import { utcDay, utcMonth } from '../ids';
 import { queryAll } from '../store';
 import { loadActiveConfig } from './config';
+import type { DailySummaryImport } from './imports';
 import { budgetSnapshot } from './budgets';
 import { listBenefits } from './benefits';
 import { computeCoverage, listAgentItems, type AgentItem } from './registry';
@@ -50,6 +51,28 @@ export async function computeDay(ctx: AppContext, day: string): Promise<DailyRol
       if (status === 'expired') r.approvals_expired++;
       if (status === 'failed' || status === 'outcome_unknown') r.gateway_failures++;
       runsWithActions.set(i.runId as string, { intervention: i.decision === 'require_approval' });
+    } else if (sk.startsWith('IMPORT#')) {
+      // Imported historical summaries (labelled source); usage comes from the ledger below.
+      const r = get(i.agentId as string, i.businessUnitId as string, i.stage as Stage);
+      const runs = i.runs as DailySummaryImport['runs'];
+      r.runs_started += runs.started;
+      r.runs_succeeded += runs.succeeded;
+      r.runs_failed += runs.failed;
+      r.runs_cancelled += runs.cancelled;
+      r.runs_blocked += runs.blocked;
+      r.runs_with_intervention += runs.withIntervention;
+      const f = i.functional as DailySummaryImport['functional'];
+      r.functional_evaluated += f.evaluated;
+      r.functional_passed += f.passed;
+      const b = i.business as DailySummaryImport['business'];
+      r.business_verified += b.verified;
+      r.business_success += b.success;
+      r.approvals_requested += i.approvalsRequested as number;
+      for (const [reason, n] of Object.entries(i.policyBlocks as Record<string, number>)) {
+        r.policy_blocks += n;
+        r.block_reasons[reason] = (r.block_reasons[reason] ?? 0) + n;
+      }
+      r.imported_days = (r.imported_days ?? 0) + 1;
     } else if (sk.startsWith('OUTCOME#')) {
       const r = get(i.agentId as string, i.businessUnitId as string, i.stage as Stage);
       r.business_verified++;
@@ -59,18 +82,19 @@ export async function computeDay(ctx: AppContext, day: string): Promise<DailyRol
   const usage = await queryAll(ctx.store, 'ledger', { index: 'gsi1', pk: `DAY#${day}` }, 100_000);
   for (const u of usage) {
     const r = get(u.agentId as string, u.businessUnitId as string, u.stage as Stage);
-    r.model_calls++;
+    const calls = typeof u.calls === 'number' ? u.calls : 1;
+    r.model_calls += calls;
     r.input_tokens += u.inputTokens as number;
     r.output_tokens += u.outputTokens as number;
     r.cache_read_tokens += u.cacheReadTokens as number;
     r.cache_write_tokens += u.cacheWriteTokens as number;
     r.model_cost_micro_usd += u.costMicroUsd as number;
     if (u.costIncomplete) r.cost_incomplete_events++;
-    if (u.tokensSource === 'synthetic') r.synthetic_calls++;
+    if (u.tokensSource === 'synthetic') r.synthetic_calls += calls;
     const b = u.latencyBucket as number;
-    if (Number.isInteger(b) && b >= 0 && b < r.latency_buckets.length) r.latency_buckets[b]!++;
+    if (Number.isInteger(b) && b >= 0 && b < r.latency_buckets.length) r.latency_buckets[b]! += calls;
     const m = (r.by_model[u.modelRef as string] ??= { calls: 0, tokens: 0, cost_micro_usd: 0 });
-    m.calls++;
+    m.calls += calls;
     m.tokens += (u.inputTokens as number) + (u.outputTokens as number) + (u.cacheReadTokens as number) + (u.cacheWriteTokens as number);
     m.cost_micro_usd += u.costMicroUsd as number;
   }
@@ -206,7 +230,8 @@ export async function buildDashboard(ctx: AppContext, dashboardId: string, query
   const costComplete = input.rollups.every((r) => r.cost_incomplete_events === 0);
   const notes: string[] = ['Costs are estimates from gateway usage × configured prices and are not an AWS bill unless reconciled.'];
   if (!costComplete) notes.push('Some usage has unknown pricing; cost totals are incomplete.');
-  if (input.rollups.some((r) => r.synthetic_calls > 0)) notes.push('Includes synthetic demo model calls (zero cost, no real inference).');
+  if (input.rollups.some((r) => r.synthetic_calls > 0)) notes.push('Includes synthetic model calls (no real inference; any costs shown are simulated).');
+  if (input.rollups.some((r) => (r.imported_days ?? 0) > 0)) notes.push('Includes imported historical daily summaries (source labelled); per-run detail is not available for imported days.');
   notes.push('Agent-reported business outcomes are self-reported unless independently verified.');
   const stale = !computedAt || ctx.clock.now().getTime() - Date.parse(computedAt) > 15 * 60_000;
   return {

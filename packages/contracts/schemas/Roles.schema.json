@@ -52,6 +52,7 @@
                 "config.activate",
                 "config.activate.policy",
                 "config.activate.budget",
+                "config.activate.models",
                 "approvals.read",
                 "approvals.decide",
                 "runs.read",
@@ -68,7 +69,7 @@
                 "health.read"
               ]
             },
-            "maxItems": 28,
+            "maxItems": 29,
             "uniqueItems": true
           },
           "ownedAgentsOnly": {

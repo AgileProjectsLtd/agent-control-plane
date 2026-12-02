@@ -36,7 +36,7 @@ widgets:
     groupBy: business_unit
     title: Spend by business unit
   - type: table
-    metrics: [claimed_benefit_usd, verified_gross_benefit_usd, capacity_released_hours]
+    metrics: [claimed_benefit_usd, verified_gross_benefit_usd, realised_benefit_usd, capacity_released_hours]
     groupBy: agent
     title: Benefits pipeline
 ---

@@ -39,11 +39,17 @@ test('approver reviews the exact action and approves it', async ({ page }) => {
   await expect(page.getByRole('status').filter({ hasText: 'Decision recorded' })).toContainText(/dispatched|approved/);
 });
 
-test('compliance users can view but not decide approvals designated for approvers', async ({ page }) => {
+test('compliance users can decide approvals (compliance is bound to the approver role by default)', async ({ page }) => {
   await signInAs(page, 'compliance');
   await page.goto('/approvals');
   const link = page.getByRole('link', { name: /simulated-email/ }).first();
   await link.click();
+  await expect(page.getByRole('button', { name: 'Approve exact action' })).toHaveCount(1);
+});
+
+test('CEO has no approval decision rights', async ({ page }) => {
+  await signInAs(page, 'ceo');
+  await page.goto('/approvals');
   await expect(page.getByRole('button', { name: 'Approve exact action' })).toHaveCount(0);
 });
 

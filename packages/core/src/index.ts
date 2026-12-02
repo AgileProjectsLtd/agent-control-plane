@@ -22,3 +22,4 @@ export * as adminService from './services/admin';
 export { audit, listAudit } from './services/audit';
 export * from './adapters/local';
 export * from './local-context';
+export * as importService from './services/imports';

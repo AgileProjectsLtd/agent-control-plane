@@ -381,6 +381,10 @@ export const handlers: Record<string, RouteHandler> = {
     const p = human(rc);
     return ok(await benefits.validateBenefit(rc.ctx, p, rc.params.id!, rc.body as never, (b) => can(p, 'benefits.validate', { businessUnitId: b.businessUnitId })));
   },
+  'POST /api/v1/benefits/{id}/realise': async (rc) => {
+    const p = human(rc);
+    return ok(await benefits.realiseBenefit(rc.ctx, p, rc.params.id!, rc.body as never, (b) => can(p, 'benefits.validate', { businessUnitId: b.businessUnitId })));
+  },
   'GET /api/v1/audit': async (rc) => {
     const p = human(rc);
     const { limit, cursor } = pageParams(rc.req.query);

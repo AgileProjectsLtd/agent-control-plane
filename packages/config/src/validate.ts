@@ -3,6 +3,7 @@ import { Ajv2020, type ErrorObject, type ValidateFunction } from 'ajv/dist/2020.
 import {
   CONFIG_KINDS,
   KIND_DOC_PREFIX,
+  DEMO_ONLY_ADAPTERS,
   MATCH_FIELDS,
   METRIC_IDS,
   SINGLETON_KINDS,
@@ -160,6 +161,8 @@ function semanticIssues(kind: ConfigKind, fm: Record<string, unknown>): Validati
           'draft-outbox': ['draft_write', 'system_of_record_write'],
           'simulated-email': ['external_email'],
           'ses-email': ['external_email'],
+          'synthetic-read': ['read_only'],
+          'synthetic-write': ['draft_write', 'system_of_record_write'],
         };
         if (!expected[t.adapter]!.includes(t.capability)) err(`${p}/capability`, `adapter ${t.adapter} must be classified as ${expected[t.adapter]!.join(' or ')}`);
         if (t.adapter === 'ses-email') {
@@ -222,6 +225,15 @@ function semanticIssues(kind: ConfigKind, fm: Record<string, unknown>): Validati
           if (service !== expected) err(`/grants/${i}/resources/${j}`, `${g.capability} requires ${expected} resource ARNs`);
         });
       });
+      break;
+    }
+    case 'ScenarioProfile': {
+      const d = fm as unknown as { id: string; agentId: string; tokens: { input: number[]; output: number[] }; modelCallsPerRun: number[]; history: { runsPerDay: number[] }; cadence: { activeHoursUtc?: number[] }; model: { fallback?: string | null; allowFallback: boolean } };
+      if (d.id !== d.agentId) err('/id', 'scenario profile id must equal agentId');
+      for (const [path, pair] of [['/tokens/input', d.tokens.input], ['/tokens/output', d.tokens.output], ['/modelCallsPerRun', d.modelCallsPerRun], ['/history/runsPerDay', d.history.runsPerDay]] as const) {
+        if (pair[0]! > pair[1]!) err(path, 'range minimum exceeds maximum');
+      }
+      if (d.model.allowFallback && !d.model.fallback) err('/model/fallback', 'allowFallback requires an explicitly configured fallback model');
       break;
     }
     case 'PermissionsBoundary': {
@@ -327,6 +339,20 @@ export function validateSnapshot(documents: Map<string, ValidatedDocument>, agen
         if (boundary && !boundary.allowedCapabilities.includes(g.capability)) err(`${docId}/grants/${i}/capability`, `capability ${g.capability} exceeds the permissions boundary`);
       });
     }
+  }
+  const demoMode = (documents.get('deployment')?.data as { demoMode?: boolean } | undefined)?.demoMode === true;
+  for (const [docId, doc] of documents) {
+    if (doc.kind === 'ScenarioProfile') {
+      if (!demoMode) err(docId, 'scenario profiles are only allowed in demo installations (deployment.demoMode: true)');
+      const sp = doc.data as unknown as { steps: Array<{ toolId: string }>; model: { primary: string; fallback?: string | null } };
+      sp.steps.forEach((st, i) => !toolIds.has(st.toolId) && err(`${docId}/steps/${i}/toolId`, `dangling tool reference "${st.toolId}"`));
+      for (const m of [sp.model.primary, sp.model.fallback]) if (m && !modelIds.has(m)) err(`${docId}/model`, `dangling model reference "${m}"`);
+    }
+  }
+  if (!demoMode) {
+    tools?.tools.forEach((t, i) => {
+      if (DEMO_ONLY_ADAPTERS.includes(t.adapter)) err(`tools/tools/${i}/adapter`, `adapter ${t.adapter} is only allowed in demo installations (deployment.demoMode: true)`);
+    });
   }
   for (const card of agentCards) {
     const p = `agent-card.${card.id}`;

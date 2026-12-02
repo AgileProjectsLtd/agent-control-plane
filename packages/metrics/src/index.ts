@@ -36,6 +36,8 @@ export interface DailyRollup {
   gateway_failures: number;
   latency_buckets: number[];
   by_model: Record<string, { calls: number; tokens: number; cost_micro_usd: number }>;
+  /** Number of imported daily summaries included (labelled history). */
+  imported_days?: number;
 }
 
 export function emptyRollup(day: string, agentId: string, businessUnitId: string, stage: Stage): DailyRollup {
@@ -168,7 +170,7 @@ const mv = (metric: string, value: number | null, complete = true, extra: Partia
   ...extra,
 });
 
-const monetaryValidated = (b: BenefitRecord) => b.state === 'validated' && b.monetary && b.validation?.decision === 'approve';
+const monetaryValidated = (b: BenefitRecord) => (b.state === 'validated' || b.state === 'realised') && b.monetary && b.validation?.decision === 'approve';
 const validatedAmount = (b: BenefitRecord): number => b.validation?.convertedAmountMicroUsd ?? b.amountMicroUsd ?? 0;
 
 export function computeMetric(metric: string, input: MetricInputs): MetricValue {
@@ -249,12 +251,16 @@ export function computeMetric(metric: string, input: MetricInputs): MetricValue 
       });
     case 'claimed_benefit_usd':
       return mv(metric, input.benefits.filter((b) => b.state === 'claimed' && b.monetary).reduce((a, b) => a + (b.amountMicroUsd ?? 0), 0));
+    case 'realised_benefit_usd': {
+      const realised = input.benefits.filter((b) => b.state === 'realised' && b.monetary);
+      return mv(metric, realised.length ? realised.reduce((a, b) => a + validatedAmount(b), 0) : null, true, realised.length ? {} : { note: 'no benefit confirmed as realised' });
+    }
     case 'verified_gross_benefit_usd':
       return mv(metric, validated.length ? gross : null, true, validated.length ? {} : { note: 'no validated monetary benefit' });
     case 'capacity_released_hours':
       return mv(
         metric,
-        input.benefits.filter((b) => b.state === 'validated' && b.type === 'capacity_released').reduce((a, b) => a + b.quantity, 0),
+        input.benefits.filter((b) => (b.state === 'validated' || b.state === 'realised') && b.type === 'capacity_released').reduce((a, b) => a + b.quantity, 0),
       );
     case 'net_operating_benefit_usd':
       if (!validated.length || !costComplete) return mv(metric, null, costComplete, { note: 'requires validated benefit and complete cost' });

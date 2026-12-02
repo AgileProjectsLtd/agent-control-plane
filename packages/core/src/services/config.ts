@@ -393,9 +393,10 @@ export async function exportActive(ctx: AppContext): Promise<Array<{ docId: stri
   return out;
 }
 
-export function activationPermissionFor(docId: string): 'config.activate.policy' | 'config.activate.budget' | null {
+export function activationPermissionFor(docId: string): 'config.activate.policy' | 'config.activate.budget' | 'config.activate.models' | null {
   const kind = kindForDocId(docId);
   if (kind === 'PolicySet') return 'config.activate.policy';
   if (kind === 'Budgets') return 'config.activate.budget';
+  if (kind === 'ModelCatalogue') return 'config.activate.models';
   return null;
 }

@@ -479,6 +479,52 @@ export const schemas: Record<string, Schema> = {
     },
     ['kind', 'schemaVersion', 'agentId', 'version', 'artifactDigest', 'sourceCommit'],
   ),
+
+  ScenarioProfile: obj(
+    {
+      ...header('ScenarioProfile'),
+      id,
+      agentId: id,
+      description: text,
+      seed: { type: 'integer', minimum: 1, maximum: 2147483647 },
+      stage: enumOf(STAGES),
+      cadence: obj({ runsPerHour: { type: 'integer', minimum: 0, maximum: 120 }, activeHoursUtc: arrayOf({ type: 'integer', minimum: 0, maximum: 23 }, 2, { minItems: 2 }) }, ['runsPerHour']),
+      model: obj({ primary: id, fallback: { oneOf: [id, { type: 'null' }] }, allowFallback: { type: 'boolean' } }, ['primary', 'allowFallback']),
+      modelCallsPerRun: arrayOf({ type: 'integer', minimum: 0, maximum: 10 }, 2, { minItems: 2 }),
+      tokens: obj(
+        {
+          input: arrayOf({ type: 'integer', minimum: 1, maximum: 200000 }, 2, { minItems: 2 }),
+          output: arrayOf({ type: 'integer', minimum: 1, maximum: 8192 }, 2, { minItems: 2 }),
+        },
+        ['input', 'output'],
+      ),
+      operatingCostMicroUsdPerRun: { type: 'integer', minimum: 0, maximum: 1000000000 },
+      steps: arrayOf(obj({ toolId: id, onDeny: enumOf(['fail', 'escalate', 'skip']) }, ['toolId', 'onDeny']), 10),
+      probabilities: obj({ technical: { type: 'integer', minimum: 0, maximum: 100 }, functional: { type: 'integer', minimum: 0, maximum: 100 }, business: { type: 'integer', minimum: 0, maximum: 100 } }, ['technical', 'functional', 'business']),
+      outcome: obj(
+        {
+          type: { type: 'string', pattern: '^[a-z][a-z0-9_]{0,62}$' },
+          benefitType: enumOf(BENEFIT_TYPES),
+          unit: { type: 'string', minLength: 1, maxLength: 30 },
+          valuePerSuccessMicroUsd: { type: 'integer', minimum: 0, maximum: 1000000000000 },
+          marginPercent: { type: 'integer', minimum: 0, maximum: 100 },
+          hoursPerSuccess: { type: 'number', minimum: 0, maximum: 1000 },
+          attribution: { type: 'string', maxLength: 200 },
+        },
+        ['type', 'benefitType', 'unit', 'attribution'],
+      ),
+      humanReviewDelayMinutes: { type: 'integer', minimum: 0, maximum: 10080 },
+      dependencies: arrayOf(id, 10, { uniqueItems: true }),
+      history: obj(
+        {
+          days: { type: 'integer', minimum: 0, maximum: 90 },
+          runsPerDay: arrayOf({ type: 'integer', minimum: 0, maximum: 2000 }, 2, { minItems: 2 }),
+        },
+        ['days', 'runsPerDay'],
+      ),
+    },
+    ['kind', 'schemaVersion', 'id', 'agentId', 'seed', 'stage', 'cadence', 'model', 'modelCallsPerRun', 'tokens', 'steps', 'probabilities', 'outcome', 'history'],
+  ),
 };
 
 /** JSON Schemas for tool inputs referenced by ToolCatalogue.inputSchemaRef. */
@@ -504,6 +550,14 @@ export const toolInputSchemas: Record<string, Schema> = {
       body: { type: 'string', minLength: 1, maxLength: 20000 },
     },
     ['recipient', 'subject', 'body'],
+  ),
+  'synthetic-record-input': obj(
+    {
+      recordType: { type: 'string', pattern: '^[a-z][a-z0-9_]{0,40}$' },
+      recordId: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$' },
+      fields: { type: 'object', maxProperties: 20, additionalProperties: { type: ['string', 'number', 'boolean', 'null'] } },
+    },
+    ['recordType'],
   ),
   'record-write-input': obj(
     {
