@@ -1,0 +1,154 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentcontrolplane.app/schemas/v1/AgentCard.schema.json",
+  "title": "AgentCard",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "const": "AgentCard"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,62}$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "businessUnitId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,62}$"
+    },
+    "businessOwnerUserId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9@._+-]+$"
+    },
+    "technicalOwnerUserId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9@._+-]+$"
+    },
+    "risk": {
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high",
+        "critical"
+      ]
+    },
+    "purpose": {
+      "type": "string",
+      "maxLength": 2000
+    },
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "const": "aws"
+        },
+        "service": {
+          "type": "string",
+          "enum": [
+            "lambda",
+            "ecs",
+            "agentcore",
+            "other"
+          ]
+        },
+        "managedByACP": {
+          "const": false
+        }
+      },
+      "required": [
+        "provider",
+        "service",
+        "managedByACP"
+      ]
+    },
+    "accessProfile": {
+      "type": "string",
+      "enum": [
+        "registered",
+        "iam-managed",
+        "restricted-network"
+      ]
+    },
+    "permissionsRef": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,62}$"
+    },
+    "modelRefs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]{0,62}$"
+      },
+      "maxItems": 20,
+      "uniqueItems": true
+    },
+    "toolRefs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]{0,62}$"
+      },
+      "maxItems": 50,
+      "uniqueItems": true
+    },
+    "budgetRef": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,62}$"
+    },
+    "evaluationRef": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,62}$"
+    },
+    "successMetric": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,62}$"
+    },
+    "benefitMethod": {
+      "type": "string",
+      "enum": [
+        "realised_cost_saving",
+        "capacity_released",
+        "revenue_uplift",
+        "avoided_cost",
+        "working_capital",
+        "quality",
+        "risk"
+      ]
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9:_-]{0,62}$"
+      },
+      "maxItems": 20
+    }
+  },
+  "required": [
+    "kind",
+    "schemaVersion",
+    "id",
+    "name",
+    "businessUnitId",
+    "risk",
+    "purpose",
+    "runtime",
+    "accessProfile",
+    "modelRefs",
+    "toolRefs"
+  ]
+}

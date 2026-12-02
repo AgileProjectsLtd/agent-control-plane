@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentcontrolplane.app/schemas/v1/Organisation.schema.json",
+  "title": "Organisation",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "const": "Organisation"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "id": {
+      "const": "default"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "currency": {
+      "const": "USD"
+    },
+    "timezone": {
+      "type": "string",
+      "pattern": "^[A-Za-z_]+(/[A-Za-z0-9_+-]+){0,2}$|^UTC$"
+    },
+    "businessUnits": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "maxItems": 100,
+      "minItems": 1
+    },
+    "requireIndependentReleaseApprover": {
+      "type": "boolean"
+    },
+    "requireIndependentConfigApprover": {
+      "type": "boolean"
+    },
+    "requireIndependentBenefitValidator": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "kind",
+    "schemaVersion",
+    "id",
+    "name",
+    "currency",
+    "timezone",
+    "businessUnits",
+    "requireIndependentReleaseApprover"
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "name": "@acp/example-standalone-lambda-agent",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "description": "Invoice Review reference agent. Deployed independently of Agent Control Plane with its own CDK stack.",
+  "scripts": {
+    "build": "tsx scripts/build.ts",
+    "synth": "cdk synth --quiet",
+    "deploy": "cdk deploy",
+    "destroy": "cdk destroy"
+  },
+  "dependencies": {
+    "@acp/sdk-js": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/aws-lambda": "8.10.164",
+    "aws-cdk": "2.1149.0",
+    "aws-cdk-lib": "2.278.0",
+    "constructs": "10.8.1"
+  }
+}

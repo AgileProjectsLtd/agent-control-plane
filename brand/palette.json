@@ -1,0 +1,23 @@
+{
+  "$comment": "Agent Control Plane brand palette. Logo colours are the source; UI colours are derived for WCAG AA text contrast.",
+  "logo": { "navy": "#072b45", "teal": "#0fada6", "slate": "#5a89a7" },
+  "light": {
+    "background": "#f5f8fa", "surface": "#ffffff", "border": "#d6e0e8",
+    "text": "#072b45", "textMuted": "#4a5d6b",
+    "primary": "#1b5a85", "onPrimary": "#ffffff",
+    "accent": "#0fada6", "accentText": "#0a7c77",
+    "chart": ["#1b5a85", "#0fada6", "#5a89a7", "#072b45", "#8fb5cf", "#0a7c77"]
+  },
+  "dark": {
+    "background": "#061826", "surface": "#0c2436", "border": "#1f3a50",
+    "text": "#e6eef4", "textMuted": "#9fb3c3",
+    "primary": "#6cb4e4", "onPrimary": "#061826",
+    "accent": "#2fd3cb", "accentText": "#2fd3cb",
+    "chart": ["#6cb4e4", "#2fd3cb", "#8fb5cf", "#dbe7f0", "#5a89a7", "#0fada6"]
+  },
+  "contrast": {
+    "light.text/surface": 14.58, "light.primary/surface": 7.37, "light.accentText/surface": 5.05, "light.textMuted/surface": 6.84,
+    "dark.text/background": 15.35, "dark.primary/background": 7.96, "dark.accentText/background": 9.69, "dark.textMuted/background": 8.33,
+    "graphicsOnly": "teal #0fada6 (2.78:1) and slate #5a89a7 (3.77:1) are not used for text on light backgrounds"
+  }
+}

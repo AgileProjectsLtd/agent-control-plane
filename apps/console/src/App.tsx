@@ -1,0 +1,261 @@
+// SPDX-License-Identifier: Apache-2.0
+import { useCallback, useEffect, useState } from 'react';
+import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
+import type { MeResponse, Permission } from '@acp/contracts';
+import { Alert, Button, ErrorState, Field, Spinner } from '@acp/ui';
+import { api } from './api';
+import { completeSignIn, getConfig, getDevUser, listDemoUsers, loadRuntimeConfig, setDevUser, signIn, signOut, type DemoUser } from './auth';
+import { makeSession, SessionContext, type Session } from './session';
+import { DemoBar, DemoGate, EventFeed, Tour, useDemo } from './demo';
+import { OverviewPage } from './pages/Overview';
+import { AgentsPage } from './pages/Agents';
+import { AgentDetailPage } from './pages/AgentDetail';
+import { RunDetailPage } from './pages/RunDetail';
+import { ReleasesPage } from './pages/Releases';
+import { ApprovalsPage } from './pages/Approvals';
+import { ModelsToolsPage } from './pages/ModelsTools';
+import { PoliciesPage } from './pages/Policies';
+import { FinancePage } from './pages/Finance';
+import { AuditPage } from './pages/Audit';
+import { SettingsPage } from './pages/Settings';
+
+interface NavItem {
+  to: string;
+  label: string;
+  allowed: (s: Session) => boolean;
+}
+
+const DASHBOARD_PERMS: Permission[] = ['dashboards.ceo', 'dashboards.cfo', 'dashboards.cto', 'dashboards.compliance'];
+
+export const NAV: NavItem[] = [
+  { to: '/overview', label: 'Overview', allowed: () => true },
+  { to: '/agents', label: 'Agents', allowed: (s) => s.can('agents.read') },
+  { to: '/releases', label: 'Sandbox & Releases', allowed: (s) => s.canAny('releases.submit', 'releases.approve', 'releases.activate') },
+  { to: '/approvals', label: 'Approvals', allowed: (s) => s.canAny('approvals.read', 'approvals.decide') },
+  { to: '/models', label: 'Models & Tools', allowed: (s) => s.can('config.read') },
+  { to: '/policies', label: 'Policies', allowed: (s) => s.can('config.read') },
+  { to: '/finance', label: 'Finance', allowed: (s) => s.can('benefits.validate') },
+  { to: '/audit', label: 'Audit', allowed: (s) => s.can('audit.read') },
+  { to: '/settings', label: 'Settings', allowed: (s) => s.canAny('users.admin', 'setup.admin', 'health.read') },
+];
+
+function LocalIdentityPicker({ onPick }: { onPick: (u: string) => void }) {
+  const [users, setUsers] = useState<DemoUser[]>([]);
+  useEffect(() => {
+    listDemoUsers().then(setUsers, () => setUsers([]));
+  }, []);
+  return (
+    <main className="signin acp-card" id="main">
+      <h1 className="brand-title"><img src="/logo-mark.svg" alt="" width={44} height={44} /> Agent Control Plane</h1>
+      <Alert tone="warn">
+        <p>
+          <strong>Local demo identity — not authentication.</strong> This console is connected to the local demo server ({getConfig()?.localLabel}). Choose a demo identity to explore role-based views.
+        </p>
+      </Alert>
+      <div className="acp-stack" style={{ marginTop: 16 }}>
+        {users.map((u) => (
+          <div key={u.userId} className="acp-row acp-row--between">
+            <span>
+              <strong>{u.label}</strong> <span className="acp-muted acp-small">({u.groups.join(', ')})</span>
+            </span>
+            <Button onClick={() => onPick(u.userId)} data-testid={`login-${u.userId}`}>
+              Continue as {u.label}
+            </Button>
+          </div>
+        ))}
+      </div>
+    </main>
+  );
+}
+
+function IdentitySwitcher() {
+  const [users, setUsers] = useState<DemoUser[]>([]);
+  useEffect(() => {
+    listDemoUsers().then(setUsers, () => setUsers([]));
+  }, []);
+  return (
+    <Field label="Local demo identity — not authentication" htmlFor="dev-identity">
+      <select
+        id="dev-identity"
+        className="acp-select"
+        value={getDevUser() ?? ''}
+        onChange={(e) => {
+          setDevUser(e.target.value);
+          window.location.assign('/overview');
+        }}
+      >
+        {users.map((u) => (
+          <option key={u.userId} value={u.userId}>
+            {u.label}
+          </option>
+        ))}
+      </select>
+    </Field>
+  );
+}
+
+export function App() {
+  const [phase, setPhase] = useState<'loading' | 'signin' | 'pick' | 'ready' | 'error' | 'demo'>('loading');
+  const [error, setError] = useState<unknown>();
+  const [me, setMe] = useState<MeResponse>();
+
+  const loadMe = useCallback(async () => {
+    try {
+      const r = await api.get<MeResponse>('/api/v1/me');
+      setMe(r.data);
+      setPhase('ready');
+    } catch (e) {
+      const status = (e as { status?: number }).status;
+      if (status === 401) setPhase(getConfig()?.mode === 'local' ? 'pick' : 'signin');
+      else {
+        setError(e);
+        setPhase('error');
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const cfg = await loadRuntimeConfig();
+        if (cfg.mode === 'demo') return setPhase('demo');
+        if (cfg.mode === 'local') {
+          if (!getDevUser()) return setPhase('pick');
+        } else if (!(await completeSignIn())) return setPhase('signin');
+        await loadMe();
+      } catch (e) {
+        setError(e);
+        setPhase('error');
+      }
+    })();
+  }, [loadMe]);
+
+  if (phase === 'demo')
+    return (
+      <DemoGate
+        onSession={async () => {
+          const r = await api.get<MeResponse>('/api/v1/me');
+          setMe(r.data);
+        }}
+      >
+        {me ? <Shell me={me} reload={loadMe} /> : <Spinner label="Loading" />}
+      </DemoGate>
+    );
+  if (phase === 'loading')
+    return (
+      <main className="signin" id="main">
+        <Spinner label="Loading Agent Control Plane" />
+      </main>
+    );
+  if (phase === 'error')
+    return (
+      <main className="signin" id="main">
+        <h1 className="brand-title"><img src="/logo-mark.svg" alt="" width={44} height={44} /> Agent Control Plane</h1>
+        <ErrorState error={error} onRetry={() => window.location.reload()} />
+      </main>
+    );
+  if (phase === 'pick')
+    return (
+      <LocalIdentityPicker
+        onPick={(u) => {
+          setDevUser(u);
+          setPhase('loading');
+          loadMe();
+        }}
+      />
+    );
+  if (phase === 'signin' || !me)
+    return (
+      <main className="signin acp-card" id="main">
+        <h1 className="brand-title"><img src="/logo-mark.svg" alt="" width={44} height={44} /> Agent Control Plane</h1>
+        <p className="acp-muted">Sign in with your organisation account. Accounts are created by an administrator; there is no self-registration.</p>
+        <Button variant="primary" onClick={() => signIn()}>
+          Sign in
+        </Button>
+      </main>
+    );
+
+  return <Shell me={me} reload={loadMe} />;
+}
+
+function Shell({ me, reload }: { me: MeResponse; reload: () => void }) {
+  const demo = useDemo();
+  const [feedOpen, setFeedOpen] = useState(false);
+  const [tourOpen, setTourOpen] = useState(false);
+  const session = makeSession(me, reload, getConfig()?.mode === 'local');
+  const nav = NAV.filter((n) => n.allowed(session));
+  const inst = me.installation;
+  const firstDashboard = DASHBOARD_PERMS.some((p) => session.can(p));
+
+  return (
+    <SessionContext.Provider value={session}>
+      <a href="#main" className="skip-link">
+        Skip to content
+      </a>
+      <div className="app">
+        <aside className="app__side">
+          <a className="app__brand" href="/overview">
+            <img src="/logo-mark.svg" alt="" /> Agent Control Plane
+          </a>
+          <nav aria-label="Primary" className="app__nav">
+            {nav.map((n) => (
+              <NavLink key={n.to} to={n.to} className={({ isActive }) => (isActive ? 'active' : undefined)}>
+                {n.label}
+              </NavLink>
+            ))}
+          </nav>
+          <div className="acp-small acp-muted">
+            {inst.installationName} · {inst.region} · {inst.stageLabel}
+            <br />v{inst.version} · config rev {inst.configRevision}
+          </div>
+        </aside>
+        <div className="app__main">
+          {demo ? <DemoBar onTour={() => setTourOpen(true)} onFeed={() => setFeedOpen((o) => !o)} feedOpen={feedOpen} /> : null}
+          {inst.demoMode && !demo ? (
+            <div className="app__banner" role="status" data-testid="demo-banner">
+              Demo mode — records shown include clearly labelled synthetic demo data. Not live customer metrics.
+            </div>
+          ) : null}
+          {session.local ? <div className="app__local">Local demo server: in-memory store, simulated AWS adapters, header-based identity (not authentication).</div> : null}
+          <header className="app__top">
+            <div className="acp-small acp-muted">
+              Inference: <strong>{inst.inferenceMode}</strong>
+              {inst.degraded.length ? ` · ${inst.degraded.length} degraded feature${inst.degraded.length > 1 ? 's' : ''}` : ''}
+            </div>
+            <div className="acp-row">
+              {session.local ? <IdentitySwitcher /> : null}
+              <span className="acp-small" data-testid="current-user">
+                {demo ? `${demo.session.actor.displayName} (fictional ${demo.session.roleLabel})` : (me.email ?? me.userId)} · {me.roles.join(', ') || 'no roles'}
+              </span>
+              {demo ? null : (
+                <Button size="small" onClick={() => signOut()}>
+                  Sign out
+                </Button>
+              )}
+            </div>
+          </header>
+          <main className="app__content" id="main" tabIndex={-1}>
+            <Routes key={me.userId}>
+              <Route path="/" element={<Navigate to="/overview" replace />} />
+              <Route path="/overview" element={<OverviewPage hasDashboards={firstDashboard} />} />
+              <Route path="/agents" element={<AgentsPage />} />
+              <Route path="/agents/:id" element={<AgentDetailPage />} />
+              <Route path="/runs/:id" element={<RunDetailPage />} />
+              <Route path="/releases" element={<ReleasesPage />} />
+              <Route path="/approvals" element={<ApprovalsPage />} />
+              <Route path="/approvals/:id" element={<ApprovalsPage />} />
+              <Route path="/models" element={<ModelsToolsPage />} />
+              <Route path="/policies" element={<PoliciesPage />} />
+              <Route path="/finance" element={<FinancePage />} />
+              <Route path="/audit" element={<AuditPage />} />
+              <Route path="/settings" element={<SettingsPage />} />
+              <Route path="*" element={<p>Page not found.</p>} />
+            </Routes>
+          </main>
+        </div>
+      </div>
+      {demo ? <EventFeed open={feedOpen} onClose={() => setFeedOpen(false)} /> : null}
+      {demo ? <Tour open={tourOpen} onClose={() => setTourOpen(false)} /> : null}
+    </SessionContext.Provider>
+  );
+}

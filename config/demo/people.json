@@ -1,0 +1,164 @@
+[
+  {
+    "userId": "demo-ceo",
+    "displayName": "Avery Holt",
+    "title": "Chief Executive Officer (fictional)",
+    "groups": [
+      "acp-ceo"
+    ],
+    "demoActor": true
+  },
+  {
+    "userId": "demo-cfo",
+    "displayName": "Priya Natarajan-Vale",
+    "title": "Chief Financial Officer (fictional)",
+    "groups": [
+      "acp-cfo"
+    ],
+    "demoActor": true
+  },
+  {
+    "userId": "demo-cto",
+    "displayName": "Jonas Ferreira-Lund",
+    "title": "Chief Technology Officer (fictional)",
+    "groups": [
+      "acp-cto"
+    ],
+    "demoActor": true
+  },
+  {
+    "userId": "demo-compliance",
+    "displayName": "Mireille Okafor",
+    "title": "Head of Compliance (fictional)",
+    "groups": [
+      "acp-compliance"
+    ],
+    "demoActor": true
+  },
+  {
+    "userId": "lena.brandt",
+    "displayName": "Lena Brandt",
+    "title": "Head of Sales Operations (fictional)",
+    "groups": [
+      "acp-agent-owners"
+    ],
+    "demoActor": false
+  },
+  {
+    "userId": "omar.siddiq",
+    "displayName": "Omar Siddiq",
+    "title": "Sales Engineering Lead (fictional)",
+    "groups": [
+      "acp-agent-owners"
+    ],
+    "demoActor": false
+  },
+  {
+    "userId": "grace.whitfield",
+    "displayName": "Grace Whitfield",
+    "title": "Head of Customer Experience (fictional)",
+    "groups": [
+      "acp-agent-owners"
+    ],
+    "demoActor": false
+  },
+  {
+    "userId": "tomas.reyes",
+    "displayName": "Tomas Reyes",
+    "title": "Digital Commerce Manager (fictional)",
+    "groups": [
+      "acp-agent-owners"
+    ],
+    "demoActor": false
+  },
+  {
+    "userId": "hannah.kowal",
+    "displayName": "Hannah Kowal",
+    "title": "Financial Controller (fictional)",
+    "groups": [
+      "acp-agent-owners"
+    ],
+    "demoActor": false
+  },
+  {
+    "userId": "daniel.mensah",
+    "displayName": "Daniel Mensah",
+    "title": "Finance Systems Engineer (fictional)",
+    "groups": [
+      "acp-agent-owners"
+    ],
+    "demoActor": false
+  },
+  {
+    "userId": "isla.mcrae",
+    "displayName": "Isla McRae",
+    "title": "Procurement Director (fictional)",
+    "groups": [
+      "acp-agent-owners"
+    ],
+    "demoActor": false
+  },
+  {
+    "userId": "ravi.kapoor",
+    "displayName": "Ravi Kapoor",
+    "title": "Operations Platform Engineer (fictional)",
+    "groups": [
+      "acp-agent-owners"
+    ],
+    "demoActor": false
+  },
+  {
+    "userId": "sofia.lindqvist",
+    "displayName": "Sofia Lindqvist",
+    "title": "Customer Service Manager (fictional)",
+    "groups": [
+      "acp-agent-owners"
+    ],
+    "demoActor": false
+  },
+  {
+    "userId": "noah.adeyemi",
+    "displayName": "Noah Adeyemi",
+    "title": "People Operations Lead (fictional)",
+    "groups": [
+      "acp-agent-owners"
+    ],
+    "demoActor": false
+  },
+  {
+    "userId": "chloe.marchetti",
+    "displayName": "Chloe Marchetti",
+    "title": "IT Service Manager (fictional)",
+    "groups": [
+      "acp-agent-owners"
+    ],
+    "demoActor": false
+  },
+  {
+    "userId": "felix.okonkwo",
+    "displayName": "Felix Okonkwo",
+    "title": "Engineering Manager (fictional)",
+    "groups": [
+      "acp-agent-owners"
+    ],
+    "demoActor": false
+  },
+  {
+    "userId": "mei.tanaka-ross",
+    "displayName": "Mei Tanaka-Ross",
+    "title": "Risk and Controls Manager (fictional)",
+    "groups": [
+      "acp-agent-owners"
+    ],
+    "demoActor": false
+  },
+  {
+    "userId": "arjun.desai",
+    "displayName": "Arjun Desai",
+    "title": "Legal Operations Lead (fictional)",
+    "groups": [
+      "acp-agent-owners"
+    ],
+    "demoActor": false
+  }
+]

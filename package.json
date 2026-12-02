@@ -1,0 +1,48 @@
+{
+  "name": "agent-control-plane",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Open-source, self-hosted enterprise control plane for AI agents on AWS. ACP controls agents; it never runs agents.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "ac": "tsx scripts/ac.ts",
+    "lint": "eslint .",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test --config tests/e2e/playwright.config.ts --trace off",
+    "generate": "tsx packages/contracts/scripts/generate-types.ts",
+    "build": "pnpm run build:lambdas && pnpm --filter @acp/console build",
+    "build:lambdas": "tsx scripts/build-lambdas.ts",
+    "synth": "pnpm run build:lambdas && pnpm --filter @acp/infra-cdk synth",
+    "synth:demo": "pnpm run build:lambdas && pnpm --filter @acp/infra-cdk synth:demo",
+    "dev": "tsx scripts/dev-server.ts",
+    "validate-config": "tsx scripts/ac.ts validate config/defaults",
+    "test:live": "vitest run --config tests/live/vitest.config.ts",
+    "test:coverage": "vitest run --coverage",
+    "badges": "node scripts/badges/coverage-badge.mjs coverage/coverage-summary.json dist/badges"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.63.0",
+    "@types/node": "22.20.7",
+    "@vitest/coverage-v8": "5.1.2",
+    "esbuild": "0.28.2",
+    "eslint": "10.16.0",
+    "globals": "17.15.0",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0",
+    "vitest": "5.1.2"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
+}

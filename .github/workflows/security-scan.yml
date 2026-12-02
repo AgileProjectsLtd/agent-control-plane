@@ -1,0 +1,42 @@
+# Scheduled and on-demand security checks. Read-only; no secrets or cloud credentials.
+name: security-scan
+on:
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - name: Secret, privacy and branding scan including Git history
+        run: node scripts/security/secret-scan.mjs --history --json secret-scan-history.json
+      - name: Dependency vulnerability audit
+        continue-on-error: true
+        run: pnpm audit --prod --json > audit-report.json || true
+      - name: Production dependency licence inventory
+        run: pnpm licenses list --prod --json > licences.json
+      - name: Licence policy check
+        run: node scripts/security/licence-check.mjs licences.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: security-reports
+          path: |
+            secret-scan-history.json
+            audit-report.json
+            licences.json
+          if-no-files-found: ignore

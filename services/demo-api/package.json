@@ -1,0 +1,17 @@
+{
+  "name": "@acp/service-demo-api",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "description": "Interactive demo Lambda (opt-in demo installations only). Never deployed by the customer installer.",
+  "dependencies": {
+    "@acp/contracts": "workspace:*",
+    "@acp/core": "workspace:*",
+    "@acp/demo": "workspace:*",
+    "@acp/aws-adapters": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/aws-lambda": "8.10.164"
+  }
+}

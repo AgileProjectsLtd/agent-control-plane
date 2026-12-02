@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentcontrolplane.app/schemas/v1/Dashboard.schema.json",
+  "title": "Dashboard",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "const": "Dashboard"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "enum": [
+        "ceo",
+        "cfo",
+        "cto",
+        "compliance"
+      ]
+    },
+    "requiredRole": {
+      "type": "string",
+      "enum": [
+        "ceo",
+        "cfo",
+        "cto",
+        "compliance"
+      ]
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "period": {
+      "type": "string",
+      "enum": [
+        "last_7_days",
+        "last_30_days",
+        "last_90_days",
+        "month_to_date",
+        "previous_month"
+      ]
+    },
+    "stage": {
+      "type": "string",
+      "enum": [
+        "production",
+        "sandbox",
+        "combined"
+      ]
+    },
+    "widgets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "kpi",
+              "line",
+              "bar",
+              "table"
+            ]
+          },
+          "metric": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,62}$"
+          },
+          "metrics": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,62}$"
+            },
+            "maxItems": 10,
+            "minItems": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "groupBy": {
+            "type": "string",
+            "enum": [
+              "day",
+              "month",
+              "agent",
+              "business_unit",
+              "model",
+              "stage",
+              "reason"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "maxItems": 30,
+      "minItems": 1
+    }
+  },
+  "required": [
+    "kind",
+    "schemaVersion",
+    "id",
+    "requiredRole",
+    "period",
+    "stage",
+    "widgets"
+  ]
+}

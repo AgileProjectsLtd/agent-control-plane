@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentcontrolplane.app/schemas/v1/PermissionsBoundary.schema.json",
+  "title": "PermissionsBoundary",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "const": "PermissionsBoundary"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "id": {
+      "const": "workload-boundary"
+    },
+    "allowedCapabilities": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "s3-read",
+          "dynamodb-read",
+          "sqs-consume",
+          "logs-write",
+          "xray-write",
+          "acp-agent-api"
+        ]
+      },
+      "maxItems": 20,
+      "uniqueItems": true
+    },
+    "deniedServicePrefixes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9-]+$"
+      },
+      "maxItems": 50,
+      "uniqueItems": true
+    }
+  },
+  "required": [
+    "kind",
+    "schemaVersion",
+    "id",
+    "allowedCapabilities"
+  ]
+}

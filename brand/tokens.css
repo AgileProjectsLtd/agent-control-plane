@@ -1,0 +1,40 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Agent Control Plane brand tokens (generated from brand/palette.json). */
+:root {
+  --acp-logo-navy: #072b45;
+  --acp-logo-teal: #0fada6;
+  --acp-logo-slate: #5a89a7;
+  --acp-bg: #f5f8fa;
+  --acp-surface: #ffffff;
+  --acp-border: #d6e0e8;
+  --acp-text: #072b45;
+  --acp-text-muted: #4a5d6b;
+  --acp-primary: #1b5a85;
+  --acp-on-primary: #ffffff;
+  --acp-accent: #0fada6;
+  --acp-accent-text: #0a7c77;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --acp-bg: #061826;
+    --acp-surface: #0c2436;
+    --acp-border: #1f3a50;
+    --acp-text: #e6eef4;
+    --acp-text-muted: #9fb3c3;
+    --acp-primary: #6cb4e4;
+    --acp-on-primary: #061826;
+    --acp-accent: #2fd3cb;
+    --acp-accent-text: #2fd3cb;
+  }
+}
+:root[data-theme='dark'] {
+  --acp-bg: #061826;
+  --acp-surface: #0c2436;
+  --acp-border: #1f3a50;
+  --acp-text: #e6eef4;
+  --acp-text-muted: #9fb3c3;
+  --acp-primary: #6cb4e4;
+  --acp-on-primary: #061826;
+  --acp-accent: #2fd3cb;
+  --acp-accent-text: #2fd3cb;
+}
