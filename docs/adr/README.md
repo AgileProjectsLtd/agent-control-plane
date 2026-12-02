@@ -20,3 +20,4 @@ Status values: Accepted, Superseded, Proposed.
 | [0013](0013-release-verification-lambda.md) | Release verification via Lambda version code hash and exclusive production binding | Accepted |
 | [0014](0014-package-namespace.md) | Internal package namespace `@acp/*` pending owner decision | Accepted |
 | [0015](0015-public-product-private-operations.md) | Public product repository, private project operations | Accepted |
+| [0016](0016-interactive-demo-mode.md) | Interactive demo mode (opt-in, workspace-scoped, external scenario driver) | Accepted |

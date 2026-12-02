@@ -27,6 +27,15 @@ not silently claimed as compliance.
 5. **Install paths.** The source install (§4.1) never downloads official release assets. A prebuilt-release route may
    download public immutable assets once releases exist. One-click CloudFormation launch (§4.2) remains unimplemented and
    must not be advertised until verified.
+6. **Interactive demo (addendum, P0 for public launch).** An anonymous "Try it out" experience is required (supersedes the
+   optional read-only demo of the migration instructions). It runs the real console and domain logic on per-visitor,
+   workspace-scoped data with a fictional enterprise and an external synthetic scenario driver, in a dedicated, explicitly
+   enabled demo installation. Customer installations never expose demo, anonymous or role-switching endpoints. The website's
+   primary calls to action are **Try it out** and **Deploy to AWS** (§13). Design and gap analysis:
+   [`docs/adr/0016-interactive-demo-mode.md`](docs/adr/0016-interactive-demo-mode.md).
+7. **Role defaults (§6.1).** Compliance may decide pending tool approvals (bound to the `approver` role by default) and the
+   CTO maintains the model allowlist (`config.activate.models`). Benefits distinguish claimed, validated and realised;
+   revenue uplift is recorded margin-adjusted; working-capital improvements are not P&L cash unless Finance converts them.
 
 ---
 
