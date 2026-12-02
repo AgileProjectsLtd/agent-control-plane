@@ -8,3 +8,4 @@ export type * from './generated/config-types';
 export * from './metric-definitions';
 export * from './deployment';
 export * from './release-manifest';
+export * from './demo';

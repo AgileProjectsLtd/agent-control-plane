@@ -1,0 +1,15 @@
+{
+  "name": "@acp/demo",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "description": "Opt-in interactive demo mode: workspace-scoped sessions, synthetic scenario driver (external event producer, not an agent runner) and demo HTTP entry point.",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "@acp/contracts": "workspace:*",
+    "@acp/config": "workspace:*",
+    "@acp/core": "workspace:*",
+    "@acp/metrics": "workspace:*"
+  }
+}

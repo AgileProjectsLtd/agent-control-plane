@@ -211,6 +211,21 @@ importers:
         specifier: workspace:*
         version: link:../policy
 
+  packages/demo:
+    dependencies:
+      '@acp/config':
+        specifier: workspace:*
+        version: link:../config
+      '@acp/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@acp/core':
+        specifier: workspace:*
+        version: link:../core
+      '@acp/metrics':
+        specifier: workspace:*
+        version: link:../metrics
+
   packages/iam-policy-compiler:
     dependencies:
       '@acp/contracts':

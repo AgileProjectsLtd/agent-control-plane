@@ -51,6 +51,17 @@ export interface TableStore {
   query(table: TableName, input: QueryInput): Promise<QueryResult>;
   /** All-or-nothing. Throws ConditionFailedError with the failed op index. Max 100 ops. */
   transact(ops: TransactOp[]): Promise<void>;
+  /** Optional unconditional bulk write (e.g. DynamoDB BatchWriteItem). Not atomic. */
+  putMany?(table: TableName, items: Item[]): Promise<void>;
+}
+
+/** Writes many items, using the store's bulk path when available. Not atomic. */
+export async function putAll(store: TableStore, table: TableName, items: Item[], concurrency = 25): Promise<void> {
+  if (store.putMany) {
+    for (let i = 0; i < items.length; i += 500) await store.putMany(table, items.slice(i, i + 500));
+    return;
+  }
+  for (let i = 0; i < items.length; i += concurrency) await Promise.all(items.slice(i, i + concurrency).map((it) => store.put(table, it)));
 }
 
 export function evaluateCondition(cond: Condition | undefined, item: Item | undefined): boolean {

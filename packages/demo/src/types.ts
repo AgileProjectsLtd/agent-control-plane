@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: Apache-2.0
+import type { BlobStore, Logger, TableStore } from '@acp/core';
+
+/** Transport-neutral request for the demo entry point (Lambda adapter or local server). */
+export interface DemoHttpRequest {
+  method: string;
+  path: string;
+  query: Record<string, string | undefined>;
+  /** Lower-case header names. `cookie` and `origin` are used; identity headers are ignored. */
+  headers: Record<string, string | undefined>;
+  rawBody?: string;
+  requestId?: string;
+}
+
+export interface DemoHttpResponse {
+  status: number;
+  headers: Record<string, string>;
+  /** Set-Cookie values (kept separate because several may be returned). */
+  cookies: string[];
+  body: string;
+}
+
+export interface DemoAppOptions {
+  /** Shared (unscoped) storage. All workspace data is scoped inside it. */
+  store: TableStore;
+  blobs: BlobStore;
+  log: Logger;
+  release: { version: string; sourceCommit: string | null };
+  /** Exact allowed browser origins for mutations (CSRF defence in depth). Empty = same-origin only (Origin must be absent or match Host). */
+  allowedOrigins: string[];
+  /** Mark cookies Secure (true in AWS; false only for http://localhost development). */
+  secureCookies: boolean;
+  /** Operator kill switch: when true, no new sessions and no ticks (read-only for existing sessions). */
+  killSwitch?: () => Promise<boolean> | boolean;
+  limits?: Partial<typeof import('@acp/contracts').DEMO_LIMITS>;
+  /** Real clock (sessions, expiry, rate limits). Simulated time is per workspace. */
+  now?: () => Date;
+}

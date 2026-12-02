@@ -1,0 +1,191 @@
+{
+  "virtualEpoch": "2026-11-30T08:00:00Z",
+  "candidateRelease": {
+    "agentId": "invoice-processing",
+    "fromVersion": "1.0.0",
+    "version": "1.1.0",
+    "summary": "Switches line-item matching to a two-pass extraction that reduces unmatched invoices (fictional).",
+    "evaluation": {
+      "passRatePercent": 100,
+      "notes": "Synthetic evaluation evidence: all required cases pass; slightly higher token use per invoice."
+    },
+    "profileOverrides": {
+      "tokens": {
+        "input": [
+          1400,
+          3000
+        ],
+        "output": [
+          250,
+          600
+        ]
+      },
+      "probabilities": {
+        "technical": 98,
+        "functional": 96,
+        "business": 90
+      }
+    }
+  },
+  "benefits": [
+    {
+      "agentId": "sales-proposal-assistant",
+      "type": "revenue_uplift",
+      "periodStart": "2026-11-01",
+      "periodEnd": "2026-11-29",
+      "quantity": 4,
+      "unit": "proposal",
+      "unitValueMicroUsd": 12000000000,
+      "marginPercent": 22,
+      "evidence": "Four proposals won where the agent drafted the first version (fictional CRM report).",
+      "assumptions": "Margin-adjusted at 22% gross margin; attribution reviewed by sales operations.",
+      "attributionRef": "demo-ben-sales-proposals-nov",
+      "state": "validated",
+      "createdBy": "lena.brandt",
+      "validatedBy": "demo-cfo"
+    },
+    {
+      "agentId": "sales-lead-qualification",
+      "type": "revenue_uplift",
+      "periodStart": "2026-11-01",
+      "periodEnd": "2026-11-29",
+      "quantity": 6,
+      "unit": "opportunity",
+      "unitValueMicroUsd": 2500000000,
+      "marginPercent": 18,
+      "evidence": "Opportunities created from agent-qualified leads (fictional).",
+      "assumptions": "Only closed-won opportunities counted; margin-adjusted.",
+      "attributionRef": "demo-ben-lead-qual-nov",
+      "state": "claimed",
+      "createdBy": "lena.brandt"
+    },
+    {
+      "agentId": "invoice-processing",
+      "type": "capacity_released",
+      "periodStart": "2026-11-01",
+      "periodEnd": "2026-11-29",
+      "quantity": 680,
+      "unit": "hours",
+      "unitValueMicroUsd": null,
+      "evidence": "Time study of accounts payable before and after deployment (fictional).",
+      "assumptions": "Hours released, not cash; redeployed to supplier queries.",
+      "attributionRef": "demo-ben-invoice-hours-nov",
+      "state": "validated",
+      "createdBy": "hannah.kowal",
+      "validatedBy": "demo-cfo"
+    },
+    {
+      "agentId": "procurement-analysis",
+      "type": "realised_cost_saving",
+      "periodStart": "2026-10-01",
+      "periodEnd": "2026-10-31",
+      "quantity": 3,
+      "unit": "contract",
+      "unitValueMicroUsd": 600000000,
+      "evidence": "Three renegotiated supply contracts at lower unit cost (fictional).",
+      "assumptions": "Saving booked in October management accounts (fictional).",
+      "attributionRef": "demo-ben-procurement-oct",
+      "state": "realised",
+      "createdBy": "isla.mcrae",
+      "validatedBy": "demo-cfo"
+    },
+    {
+      "agentId": "procurement-analysis",
+      "type": "realised_cost_saving",
+      "periodStart": "2026-11-01",
+      "periodEnd": "2026-11-29",
+      "quantity": 2,
+      "unit": "contract",
+      "unitValueMicroUsd": 600000000,
+      "evidence": "Two supplier switches recommended (fictional).",
+      "assumptions": "Savings expected next quarter; not yet booked.",
+      "attributionRef": "demo-ben-procurement-nov",
+      "state": "claimed",
+      "createdBy": "isla.mcrae"
+    },
+    {
+      "agentId": "accounts-receivable",
+      "type": "working_capital",
+      "periodStart": "2026-11-01",
+      "periodEnd": "2026-11-29",
+      "quantity": 3,
+      "unit": "days DSO",
+      "unitValueMicroUsd": null,
+      "evidence": "Days sales outstanding fell from 47 to 44 (fictional).",
+      "assumptions": "Working-capital indicator only; not counted as P&L benefit.",
+      "attributionRef": "demo-ben-ar-dso-nov",
+      "state": "claimed",
+      "createdBy": "hannah.kowal"
+    },
+    {
+      "agentId": "customer-support-triage",
+      "type": "capacity_released",
+      "periodStart": "2026-11-01",
+      "periodEnd": "2026-11-29",
+      "quantity": 540,
+      "unit": "hours",
+      "unitValueMicroUsd": null,
+      "evidence": "Routing time per ticket reduced (fictional service report).",
+      "assumptions": "Hours released to complex tickets.",
+      "attributionRef": "demo-ben-support-hours-nov",
+      "state": "validated",
+      "createdBy": "sofia.lindqvist",
+      "validatedBy": "demo-cfo"
+    },
+    {
+      "agentId": "demand-forecast",
+      "type": "avoided_cost",
+      "periodStart": "2026-11-01",
+      "periodEnd": "2026-11-29",
+      "quantity": 4,
+      "unit": "forecast",
+      "unitValueMicroUsd": 350000000,
+      "evidence": "Lower perishable write-offs (fictional).",
+      "assumptions": "Baseline write-off rate taken from last year; evidence incomplete \u2014 awaiting stock-count reconciliation.",
+      "attributionRef": "demo-ben-forecast-nov",
+      "state": "correction_requested",
+      "createdBy": "ravi.kapoor",
+      "validatedBy": "demo-cfo"
+    },
+    {
+      "agentId": "contract-review",
+      "type": "capacity_released",
+      "periodStart": "2026-11-01",
+      "periodEnd": "2026-11-29",
+      "quantity": 90,
+      "unit": "hours",
+      "unitValueMicroUsd": null,
+      "evidence": "Legal review hours saved on standard contracts (fictional).",
+      "assumptions": "Non-standard contracts still fully reviewed.",
+      "attributionRef": "demo-ben-contract-hours-nov",
+      "state": "claimed",
+      "createdBy": "arjun.desai"
+    },
+    {
+      "agentId": "customer-retention",
+      "type": "revenue_uplift",
+      "periodStart": "2026-11-01",
+      "periodEnd": "2026-11-29",
+      "quantity": 5,
+      "unit": "account",
+      "unitValueMicroUsd": 4000000000,
+      "marginPercent": 30,
+      "evidence": "Five at-risk accounts renewed after outreach (fictional).",
+      "assumptions": "Attribution shared with account managers; 50% attribution not yet agreed.",
+      "attributionRef": "demo-ben-retention-nov",
+      "state": "claimed",
+      "createdBy": "grace.whitfield"
+    }
+  ],
+  "pendingApprovals": {
+    "agentIds": [
+      "sales-proposal-assistant"
+    ]
+  },
+  "notes": [
+    "All data is fictional and synthetic. The virtual epoch is fixed so every new workspace starts from an identical baseline.",
+    "Historical 30-day activity is seeded through the telemetry import path from the scenario profiles (not hard-coded totals).",
+    "it-service-desk is deliberately degraded (technical success about 71%).",
+    "Working-capital and risk benefits are indicators and must not be counted as P&L benefit."
+  ]
+}
