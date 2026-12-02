@@ -61,6 +61,32 @@ export interface DemoStackProps extends StackProps {
   disabled?: boolean;
   /** Existing SNS topic (same account/region) notified by every demo alarm. */
   alarmTopicArn?: string;
+  /**
+   * Path-prefix hosting (e.g. '/demo'): an outer CloudFront distribution serves the demo at
+   * `<publicOrigin>/demo/` and strips the prefix before forwarding to this stack's distribution.
+   * The console's `<base href>`, its API base and the session cookie path are set to the prefix.
+   */
+  publicBasePath?: string;
+  /** Exact public origin when served behind an outer distribution (e.g. https://agentcontrolplane.app); must be an allowed origin. */
+  publicOrigin?: string;
+}
+
+export const PUBLIC_BASE_PATH_PATTERN = /^\/[a-z0-9-]+$/;
+/** Placeholder emitted by the console build (apps/console/index.html). */
+export const CONSOLE_BASE_PLACEHOLDER = '<base href="/" />';
+
+/** Runtime console configuration (config.json) for the demo; the API base is the public prefix when path-hosted. */
+export const demoConsoleConfig = (version: string, sourceCommit: string | undefined, basePath = '') => ({
+  mode: 'demo' as const,
+  ...(basePath ? { apiUrl: basePath } : {}),
+  release: { version, sourceCommit: sourceCommit ?? null },
+});
+
+/** Rewrites the console's `<base href>` for path-prefix hosting; throws if the build lacks the placeholder. */
+export function rewriteConsoleBase(indexHtml: string, basePath: string): string {
+  if (!PUBLIC_BASE_PATH_PATTERN.test(basePath)) throw new Error(`publicBasePath ${basePath} must match ${PUBLIC_BASE_PATH_PATTERN} (no trailing slash)`);
+  if (indexHtml.split(CONSOLE_BASE_PLACEHOLDER).length !== 2) throw new Error(`console index.html must contain exactly one ${CONSOLE_BASE_PLACEHOLDER} for publicBasePath hosting; rebuild the console from this version`);
+  return indexHtml.replace(CONSOLE_BASE_PLACEHOLDER, `<base href="${basePath}/" />`);
 }
 
 /** CSP for the demo console: API is same-origin behind CloudFront; no third-party origins. */
@@ -87,6 +113,9 @@ export class DemoStack extends Stack {
   constructor(scope: Construct, id: string, props: DemoStackProps) {
     super(scope, id, props);
     const inst = demoInstallationName(props.installationName);
+    const basePath = props.publicBasePath ?? '';
+    if (basePath && !PUBLIC_BASE_PATH_PATTERN.test(basePath)) throw new Error(`publicBasePath ${basePath} must match ${PUBLIC_BASE_PATH_PATTERN} (no trailing slash)`);
+    if (props.publicOrigin && !props.allowedOrigins.includes(props.publicOrigin)) throw new Error(`publicOrigin ${props.publicOrigin} must also be listed in allowedOrigins`);
     Tags.of(this).add('Project', 'AgentControlPlane');
     Tags.of(this).add('Installation', inst);
     Tags.of(this).add('Environment', 'demo');
@@ -144,6 +173,7 @@ export class DemoStack extends Stack {
         ACP_DEMO_LIMITS: JSON.stringify(props.limits ?? {}),
         ACP_VERSION: props.version,
         ACP_SOURCE_COMMIT: props.sourceCommit ?? '',
+        ACP_DEMO_COOKIE_PATH: basePath || '/',
         NODE_OPTIONS: '--enable-source-maps',
       },
     });
@@ -206,10 +236,14 @@ export class DemoStack extends Stack {
       },
       additionalBehaviors: { '/api/*': apiBehavior, '/demo/*': apiBehavior },
     });
-    const consoleSources = existsSync(props.consoleAssetDir) ? [s3deploy.Source.asset(props.consoleAssetDir, { exclude: ['config.json'] })] : [];
+    const haveConsole = existsSync(props.consoleAssetDir);
+    const consoleSources = haveConsole ? [s3deploy.Source.asset(props.consoleAssetDir, { exclude: basePath ? ['config.json', 'index.html'] : ['config.json'] })] : [];
+    // Path-prefix hosting: deploy index.html with its <base href> pointing at the public prefix.
+    if (haveConsole && basePath) consoleSources.push(s3deploy.Source.data('index.html', rewriteConsoleBase(readFileSync(join(props.consoleAssetDir, 'index.html'), 'utf8'), basePath)));
+    const consoleConfig = demoConsoleConfig(props.version, props.sourceCommit, basePath);
     new s3deploy.BucketDeployment(this, 'DemoConsoleAssets', {
       destinationBucket: consoleBucket,
-      sources: [...consoleSources, s3deploy.Source.jsonData('config.json', { mode: 'demo', release: { version: props.version, sourceCommit: props.sourceCommit ?? null } })],
+      sources: [...consoleSources, s3deploy.Source.jsonData('config.json', consoleConfig)],
       distribution: this.distribution,
       distributionPaths: ['/index.html', '/config.json'],
       prune: true,
@@ -229,7 +263,13 @@ export class DemoStack extends Stack {
     alarm('Api4xxSpike', stage.metricClientError({ period: Duration.minutes(5) }), 2000, 'Demo HTTP API 4xx spike (possible abuse or quota exhaustion)');
 
     const bundleHash = createHash('sha256').update(readFileSync(join(dir, 'index.mjs'))).digest('hex').slice(0, 16);
-    new CfnOutput(this, 'DemoUrl', { value: props.domainName ? `https://${props.domainName}/` : `https://${this.distribution.distributionDomainName}/` });
+    const demoUrl = props.publicOrigin
+      ? `${props.publicOrigin}${basePath}/`
+      : props.domainName
+        ? `https://${props.domainName}${basePath}/`
+        : `https://${this.distribution.distributionDomainName}${basePath}/`;
+    new CfnOutput(this, 'DemoUrl', { value: demoUrl, description: basePath ? `Public demo URL; with publicBasePath the outer distribution must strip ${basePath} before forwarding here` : 'Public demo URL' });
+    new CfnOutput(this, 'DemoOriginDomainName', { value: this.distribution.distributionDomainName, description: 'Origin for an outer (website) distribution that serves the demo under publicBasePath' });
     new CfnOutput(this, 'DemoApiEndpoint', { value: this.api.apiEndpoint });
     new CfnOutput(this, 'DemoFunctionName', { value: this.fn.functionName });
     new CfnOutput(this, 'DemoRegistryTable', { value: this.tables.registry.tableName, description: 'Kill switch: put {pk:"DEMOCONTROL", sk:"META", disabled:true} here (takes effect within 30 s)' });

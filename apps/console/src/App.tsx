@@ -4,6 +4,7 @@ import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import type { MeResponse, Permission } from '@acp/contracts';
 import { Alert, Button, ErrorState, Field, Spinner } from '@acp/ui';
 import { api } from './api';
+import { withBase } from './base';
 import { completeSignIn, getConfig, getDevUser, listDemoUsers, loadRuntimeConfig, setDevUser, signIn, signOut, type DemoUser } from './auth';
 import { makeSession, SessionContext, type Session } from './session';
 import { DemoBar, DemoGate, EventFeed, Tour, useDemo } from './demo';
@@ -46,7 +47,7 @@ function LocalIdentityPicker({ onPick }: { onPick: (u: string) => void }) {
   }, []);
   return (
     <main className="signin acp-card" id="main">
-      <h1 className="brand-title"><img src="/logo-mark.svg" alt="" width={44} height={44} /> Agent Control Plane</h1>
+      <h1 className="brand-title"><img src="logo-mark.svg" alt="" width={44} height={44} /> Agent Control Plane</h1>
       <Alert tone="warn">
         <p>
           <strong>Local demo identity — not authentication.</strong> This console is connected to the local demo server ({getConfig()?.localLabel}). Choose a demo identity to explore role-based views.
@@ -81,7 +82,7 @@ function IdentitySwitcher() {
         value={getDevUser() ?? ''}
         onChange={(e) => {
           setDevUser(e.target.value);
-          window.location.assign('/overview');
+          window.location.assign(withBase('/overview'));
         }}
       >
         {users.map((u) => (
@@ -150,7 +151,7 @@ export function App() {
   if (phase === 'error')
     return (
       <main className="signin" id="main">
-        <h1 className="brand-title"><img src="/logo-mark.svg" alt="" width={44} height={44} /> Agent Control Plane</h1>
+        <h1 className="brand-title"><img src="logo-mark.svg" alt="" width={44} height={44} /> Agent Control Plane</h1>
         <ErrorState error={error} onRetry={() => window.location.reload()} />
       </main>
     );
@@ -167,7 +168,7 @@ export function App() {
   if (phase === 'signin' || !me)
     return (
       <main className="signin acp-card" id="main">
-        <h1 className="brand-title"><img src="/logo-mark.svg" alt="" width={44} height={44} /> Agent Control Plane</h1>
+        <h1 className="brand-title"><img src="logo-mark.svg" alt="" width={44} height={44} /> Agent Control Plane</h1>
         <p className="acp-muted">Sign in with your organisation account. Accounts are created by an administrator; there is no self-registration.</p>
         <Button variant="primary" onClick={() => signIn()}>
           Sign in
@@ -194,8 +195,8 @@ function Shell({ me, reload }: { me: MeResponse; reload: () => void }) {
       </a>
       <div className="app">
         <aside className="app__side">
-          <a className="app__brand" href="/overview">
-            <img src="/logo-mark.svg" alt="" /> Agent Control Plane
+          <a className="app__brand" href={withBase('/overview')}>
+            <img src="logo-mark.svg" alt="" /> Agent Control Plane
           </a>
           <nav aria-label="Primary" className="app__nav">
             {nav.map((n) => (

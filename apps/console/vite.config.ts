@@ -7,6 +7,8 @@ const target = process.env.ACP_DEV_SERVER ?? 'http://127.0.0.1:8787';
 
 export default defineConfig({
   plugins: [react()],
+  // Relative asset URLs: the console may be served under a path prefix (see src/base.ts).
+  base: './',
   build: { outDir: 'dist', sourcemap: false, emptyOutDir: true },
   server: {
     port: 5173,

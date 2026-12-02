@@ -12,14 +12,14 @@ export interface Clock {
   advance(ms: number): void;
 }
 
-export function setup(opts: { limits?: Record<string, number>; kill?: { on: boolean } } = {}) {
+export function setup(opts: { limits?: Record<string, number>; kill?: { on: boolean }; cookiePath?: string } = {}) {
   const store = new InMemoryTableStore();
   const blobs = new InMemoryBlobStore();
   const clock: Clock = { t: Date.parse('2026-12-02T10:00:00Z'), advance(ms) { this.t += ms; } };
   const app: DemoApp = createDemoApp({
     store, blobs, log: silentLogger, content: content(), release: { version: '0.1.0-test', sourceCommit: 'a'.repeat(40) },
     allowedOrigins: ['https://demo.example.org'], secureCookies: true, now: () => new Date(clock.t),
-    limits: opts.limits as never, killSwitch: () => opts.kill?.on === true,
+    limits: opts.limits as never, killSwitch: () => opts.kill?.on === true, cookiePath: opts.cookiePath,
   });
   return { app, store, blobs, clock };
 }

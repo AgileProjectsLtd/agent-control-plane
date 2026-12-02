@@ -63,8 +63,24 @@ pnpm --filter @acp/infra-cdk exec cdk deploy --app "npx tsx bin/demo.ts" \
 ```
 
 Optional context: `domainName` + `certificateArn` (ACM, us-east-1), `demoReservedConcurrency` (default 20),
-`demoRateLimit`/`demoBurstLimit` (API stage throttling, defaults 50/100), `demoDisabled=true`, `demoAlarmTopicArn` (existing SNS topic for alarm notifications). Without
-`demoAllowedOrigins` the Origin check is skipped and protection relies on the SameSite=Strict cookie and the CSRF token.
+`demoRateLimit`/`demoBurstLimit` (API stage throttling, defaults 50/100), `demoDisabled=true`, `demoAlarmTopicArn` (existing SNS topic for alarm notifications).
+`demoAllowedOrigins` is required in practice: with no allowed origins every browser mutation is refused (fail closed).
+
+### Serving the demo under a path of an existing site
+
+To serve the demo at, for example, `https://www.example.org/demo/` from an existing CloudFront distribution:
+
+- Deploy the demo stack with `-c publicBasePath=/demo -c publicOrigin=https://www.example.org` and include that origin in
+  `demoAllowedOrigins`. The stack then rewrites the console's `<base href="/" />` to `<base href="/demo/" />`, sets the
+  console API base (`config.json` `apiUrl`) to `/demo` and scopes the session cookie to `Path=/demo`
+  (`ACP_DEMO_COOKIE_PATH`). Without `publicBasePath` nothing changes.
+- On the existing distribution, route `/demo` and `/demo/*` to the stack output `DemoOriginDomainName` (HTTPS only, all
+  methods, caching disabled, forward all viewer headers except `Host`, cookies and query strings) and attach a
+  viewer-request function that redirects `/demo` to `/demo/` and strips the `/demo` prefix from every other path. Do not
+  attach the site's own response-headers policy to these behaviours, so the demo's security headers pass through.
+- The console build is path-agnostic (relative asset URLs, router base from `<base href>`). Locally:
+  `pnpm dev -- --interactive-demo --base-path /demo` emulates this hosting, and the `interactive-demo-prefix` Playwright
+  project tests it. This configuration has not been deployed to AWS by the project yet.
 
 Synthesise without deploying: `pnpm --filter @acp/infra-cdk synth:demo`.
 
