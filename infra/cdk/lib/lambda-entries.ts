@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: Apache-2.0
+// Lambda bundles built by scripts/build-lambdas.ts and deployed by the application stack.
+// Entry paths are relative to the repository root.
+
+export interface LambdaEntry {
+  name: string;
+  entry: string;
+  description: string;
+  embedDefaults?: boolean;
+}
+
+export const LAMBDA_ENTRIES: LambdaEntry[] = [
+  { name: 'control-api', entry: 'services/control-api/src/index.ts', description: 'Human management API and deployment API' },
+  { name: 'ops', entry: 'services/control-api/src/ops.ts', description: 'Operator actions (seed, doctor, export/import, reconcile)', embedDefaults: true },
+  { name: 'seed', entry: 'services/control-api/src/seed-resource.ts', description: 'Idempotent default seeding custom resource', embedDefaults: true },
+  { name: 'model-gateway', entry: 'services/model-gateway/src/index.ts', description: 'Controlled model inference (only Bedrock inference holder)' },
+  { name: 'tool-gateway', entry: 'services/tool-gateway/src/index.ts', description: 'Controlled tool requests (only connector credential holder)' },
+  { name: 'tool-dispatch', entry: 'services/tool-gateway/src/dispatch.ts', description: 'Approved action dispatcher (SQS)' },
+  { name: 'run-api', entry: 'services/run-api/src/index.ts', description: 'Run registration and reported telemetry (no execution)' },
+  { name: 'approvals', entry: 'services/approvals/src/index.ts', description: 'Approval inbox and decisions' },
+  { name: 'approvals-maintenance', entry: 'services/approvals/src/maintenance.ts', description: 'Approval expiry and outbox recovery (scheduled)' },
+  { name: 'reporting-api', entry: 'services/reporting-api/src/index.ts', description: 'Dashboards, benefits and audit' },
+  { name: 'telemetry', entry: 'services/telemetry/src/index.ts', description: 'Telemetry ingestion (SQS)' },
+  { name: 'telemetry-stale', entry: 'services/telemetry/src/stale.ts', description: 'Stale run detection (scheduled)' },
+  { name: 'aggregates', entry: 'services/aggregates/src/index.ts', description: 'Daily rollup aggregation (scheduled)' },
+  { name: 'iam-controller', entry: 'services/iam-controller/src/index.ts', description: 'Scoped IAM controller (only IAM writer)' },
+];

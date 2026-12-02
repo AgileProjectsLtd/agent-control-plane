@@ -1,0 +1,173 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentcontrolplane.app/schemas/v1/ToolCatalogue.schema.json",
+  "title": "ToolCatalogue",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "const": "ToolCatalogue"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "tools": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "adapter": {
+            "type": "string",
+            "enum": [
+              "fixture-read",
+              "draft-outbox",
+              "simulated-email",
+              "ses-email"
+            ]
+          },
+          "adapterVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "capability": {
+            "type": "string",
+            "enum": [
+              "read_only",
+              "draft_write",
+              "external_email",
+              "system_of_record_write"
+            ]
+          },
+          "inputSchemaRef": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+          },
+          "outputSchemaRef": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+          },
+          "allowedResourceIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "maxItems": 100
+          },
+          "timeoutMs": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 60000
+          },
+          "risk": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "critical"
+            ]
+          },
+          "stages": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "sandbox",
+                "production"
+              ]
+            },
+            "maxItems": 2,
+            "minItems": 1,
+            "uniqueItems": true
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "secretArn": {
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^arn:aws[a-z-]*:[a-z0-9-]+:[a-z0-9-]*:(\\d{12})?:.{1,1000}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "idempotent": {
+            "type": "boolean"
+          },
+          "fixtureSet": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+          },
+          "sender": {
+            "type": "string",
+            "maxLength": 320
+          },
+          "approval": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "approverRole": {
+                "type": "string",
+                "enum": [
+                  "ceo",
+                  "cfo",
+                  "cto",
+                  "compliance",
+                  "agent_owner",
+                  "approver",
+                  "administrator"
+                ]
+              },
+              "ttlSeconds": {
+                "type": "integer",
+                "minimum": 60,
+                "maximum": 604800
+              },
+              "allowAgentOwnerApproval": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "approverRole"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "adapter",
+          "adapterVersion",
+          "capability",
+          "inputSchemaRef",
+          "timeoutMs",
+          "risk",
+          "stages",
+          "enabled",
+          "idempotent"
+        ]
+      },
+      "maxItems": 200
+    }
+  },
+  "required": [
+    "kind",
+    "schemaVersion",
+    "tools"
+  ]
+}

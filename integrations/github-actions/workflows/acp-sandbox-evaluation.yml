@@ -1,0 +1,52 @@
+# Reusable workflow: build the agent artifact, deploy it to the SANDBOX stage with the
+# sandbox deployer identity, run your own evaluation suite, and submit evidence to ACP.
+# Copy into your agent repository's .github/workflows/. Not executed in this repository.
+#
+# SECURITY: pin every third-party action to a full commit SHA. The SHAs below are
+# placeholders ("<PIN_SHA>") that you must replace after reviewing the action release.
+name: acp-sandbox-evaluation
+on:
+  workflow_call:
+    inputs:
+      agent-id: { type: string, required: true }
+      version: { type: string, required: true }
+      aws-region: { type: string, required: true }
+      acp-endpoint: { type: string, required: true }
+      sandbox-deployer-role-arn: { type: string, required: true }
+      sandbox-workload-role-arn: { type: string, required: true }
+
+permissions:
+  contents: read
+  id-token: write   # GitHub OIDC → AWS STS; no long-lived AWS keys
+
+jobs:
+  sandbox:
+    runs-on: ubuntu-latest
+    environment: agent-sandbox
+    steps:
+      - uses: actions/checkout@<PIN_SHA>   # v4
+      - uses: actions/setup-node@<PIN_SHA> # v4
+        with: { node-version: 22 }
+      - run: corepack enable && pnpm install --frozen-lockfile
+      - name: Build deterministic artifact
+        id: build
+        run: |
+          pnpm build
+          echo "digest=$(jq -r .artifactDigest dist/artifact.json)" >> "$GITHUB_OUTPUT"
+      - uses: aws-actions/configure-aws-credentials@<PIN_SHA> # v4
+        with:
+          role-to-assume: ${{ inputs.sandbox-deployer-role-arn }}
+          aws-region: ${{ inputs.aws-region }}
+          role-session-name: acp-sandbox-${{ github.run_id }}
+      - name: Verify artifact against the ACP sandbox manifest
+        env: { ACP_ENDPOINT: "${{ inputs.acp-endpoint }}", AWS_REGION: "${{ inputs.aws-region }}" }
+        run: npx tsx acp-deploy.ts verify --agent "${{ inputs.agent-id }}" --version "${{ inputs.version }}" --artifact dist/invoice-review-agent.zip --stage sandbox
+      - name: Deploy sandbox stack (agent team's own CDK app)
+        run: >
+          pnpm cdk deploy InvoiceReviewSandbox --require-approval never
+          -c stage=sandbox -c workloadRoleArn=${{ inputs.sandbox-workload-role-arn }} -c acpEndpoint=${{ inputs.acp-endpoint }}
+      - name: Run evaluation suite (owned by the agent team; writes eval-results.json)
+        run: pnpm run evaluate -- --out eval-results.json
+      - name: Submit evaluation evidence
+        env: { ACP_ENDPOINT: "${{ inputs.acp-endpoint }}", AWS_REGION: "${{ inputs.aws-region }}" }
+        run: npx tsx acp-deploy.ts evaluations --agent "${{ inputs.agent-id }}" --version "${{ inputs.version }}" --file eval-results.json

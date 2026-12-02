@@ -1,0 +1,27 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+.app { display: grid; grid-template-columns: 220px 1fr; min-height: 100vh; }
+.app__side { background: var(--acp-surface); border-right: 1px solid var(--acp-border); padding: 16px 12px; display: flex; flex-direction: column; gap: 16px; }
+.app__brand { font-weight: 700; font-size: 15px; display: flex; gap: 8px; align-items: center; color: var(--acp-text); text-decoration: none; }
+.app__brand img { width: 24px; height: 24px; }
+.app__nav { display: flex; flex-direction: column; gap: 2px; }
+.app__nav a { color: var(--acp-text); text-decoration: none; padding: 6px 10px; border-radius: var(--acp-radius); }
+.app__nav a:hover { background: var(--acp-surface-2); text-decoration: none; }
+.app__nav a.active { background: var(--acp-accent-soft); color: var(--acp-accent); font-weight: 600; }
+.app__main { min-width: 0; display: flex; flex-direction: column; }
+.app__top { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 24px; border-bottom: 1px solid var(--acp-border); background: var(--acp-surface); flex-wrap: wrap; }
+.app__content { padding: 20px 24px 48px; min-width: 0; }
+.app__banner { background: var(--acp-warn-soft); color: var(--acp-warn); padding: 6px 24px; font-weight: 600; border-bottom: 1px solid var(--acp-border); }
+.app__local { background: var(--acp-info-soft); color: var(--acp-info); padding: 6px 24px; font-size: 12.5px; border-bottom: 1px solid var(--acp-border); }
+.skip-link { position: absolute; left: -9999px; }
+.skip-link:focus { left: 8px; top: 8px; z-index: 100; background: var(--acp-surface); padding: 6px 10px; border: 1px solid var(--acp-border); }
+.page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.page-head p { margin: 4px 0 0; }
+.filters { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); margin-bottom: 12px; align-items: end; }
+.signin { max-width: 520px; margin: 10vh auto; }
+.kv-json { max-height: 260px; }
+@media (max-width: 860px) {
+  .app { grid-template-columns: 1fr; }
+  .app__side { border-right: none; border-bottom: 1px solid var(--acp-border); padding: 12px 16px; }
+  .app__nav { flex-direction: row; flex-wrap: wrap; }
+  .app__content, .app__top { padding-left: 16px; padding-right: 16px; }
+}

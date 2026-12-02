@@ -1,0 +1,929 @@
+// SPDX-License-Identifier: Apache-2.0
+import { useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { BENEFIT_TYPES, type AgentDetail, type ApprovalRecord, type AuditEvent, type BenefitRecord, type ReleaseManifest, type ReleaseVersion, type RunRecord } from '@acp/contracts';
+import { Alert, Badge, Button, Dialog, EmptyState, ErrorState, Field, Spinner, StatusPill, TabPanel, Table, Tabs, useAsync } from '@acp/ui';
+import { api, download, issuesOf, qs } from '../api';
+import { dateTime, label, relative, short, usd } from '../format';
+import { MarkdownDocument } from '../markdown';
+import { useSession } from '../session';
+import { IssueList } from './Agents';
+
+const SUSPENSION_NOTICE =
+  'Suspension stops new controlled actions and pending approvals. Actions already dispatched to external systems may still complete, and Agent Control Plane cannot terminate external runtimes or reverse completed side effects.';
+
+function ActionError({ error }: { error: unknown }) {
+  if (!error) return null;
+  return (
+    <div className="acp-stack">
+      <ErrorState error={error} />
+      <IssueList issues={issuesOf(error)} />
+    </div>
+  );
+}
+
+function useAction(after: () => void) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>();
+  const [message, setMessage] = useState<string>();
+  const run = async (fn: () => Promise<unknown>, success?: string) => {
+    setBusy(true);
+    setError(undefined);
+    setMessage(undefined);
+    try {
+      await fn();
+      if (success) setMessage(success);
+      after();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, error, message, run, setMessage };
+}
+
+// ---------------- Overview ----------------
+
+function OverviewTab({ agent }: { agent: AgentDetail }) {
+  const c = agent.coverage;
+  return (
+    <div className="acp-stack">
+      <div className="acp-split">
+        <section className="acp-card">
+          <h2>Summary</h2>
+          <dl className="acp-dl">
+            <dt>Purpose</dt>
+            <dd>{agent.purpose}</dd>
+            <dt>Active release</dt>
+            <dd>{agent.activeVersion ? `${agent.activeVersion} (${short(agent.activeReleaseId, 16)})` : 'none'}</dd>
+            <dt>Access profile</dt>
+            <dd>{agent.accessProfile}</dd>
+            <dt>Models</dt>
+            <dd>{agent.modelRefs.join(', ') || '—'}</dd>
+            <dt>Tools</dt>
+            <dd>{agent.toolRefs.join(', ') || '—'}</dd>
+            <dt>Last run</dt>
+            <dd>{relative(agent.lastRunAt)}</dd>
+            <dt>Card revision</dt>
+            <dd>
+              {agent.cardRevision} <code className="acp-small">{short(agent.cardHash, 12)}</code>
+            </dd>
+            <dt>Registered</dt>
+            <dd>{dateTime(agent.createdAt)}</dd>
+          </dl>
+        </section>
+        <section className="acp-card">
+          <h2>Control coverage</h2>
+          <Table
+            rows={(['model', 'tool', 'approvals', 'telemetry'] as const).map((k) => ({ k, d: c[k] }))}
+            rowKey={(r) => r.k}
+            columns={[
+              { key: 'k', header: 'Capability', render: (r) => r.k },
+              { key: 'l', header: 'Level', render: (r) => <StatusPill status={r.d.level} /> },
+              { key: 'e', header: 'Evidence', render: (r) => <span className="acp-small">{r.d.evidence ?? '—'}</span> },
+              { key: 't', header: 'Last verified', render: (r) => relative(r.d.lastVerifiedAt) },
+            ]}
+          />
+          <p className="acp-small">
+            Network non-bypass: <Badge tone="warn">{c.networkNonBypass.replace('_', ' ')}</Badge>
+          </p>
+          <ul className="acp-small" data-testid="coverage-limitations">
+            {c.limitations.map((l) => (
+              <li key={l}>{l}</li>
+            ))}
+          </ul>
+        </section>
+      </div>
+      <section className="acp-card">
+        <h2>Workload and deployment bindings</h2>
+        <Table
+          rows={agent.bindings}
+          rowKey={(b) => b.bindingId}
+          empty={<EmptyState title="No bindings">Bind sandbox and production workload roles from the Permissions tab.</EmptyState>}
+          columns={[
+            { key: 'kind', header: 'Kind', render: (b) => b.kind },
+            { key: 'stage', header: 'Stage', render: (b) => b.stage },
+            { key: 'role', header: 'Role ARN', render: (b) => <code className="acp-small">{b.roleArn}</code> },
+            { key: 'status', header: 'Status', render: (b) => <StatusPill status={b.status} /> },
+            { key: 'rel', header: 'Release', render: (b) => short(b.releaseId, 16) },
+          ]}
+        />
+      </section>
+    </div>
+  );
+}
+
+// ---------------- Agent Card ----------------
+
+function CardTab({ agent, reload }: { agent: AgentDetail; reload: () => void }) {
+  const s = useSession();
+  const [editing, setEditing] = useState(false);
+  const [md, setMd] = useState(agent.cardMarkdown);
+  const act = useAction(() => {
+    setEditing(false);
+    reload();
+  });
+  return (
+    <div className="acp-stack">
+      <div className="acp-row">
+        <Button onClick={() => download(`/api/v1/agents/${agent.agentId}/card`, `${agent.agentId}.md`)}>Export Markdown</Button>
+        {s.can('agents.write') && agent.state !== 'retired' ? (
+          <Button onClick={() => setEditing((e) => !e)}>{editing ? 'Cancel edit' : 'Edit draft card'}</Button>
+        ) : null}
+      </div>
+      <Alert tone="info">
+        <p className="acp-small">Edits create a new card revision. The active production release stays pinned to the card revision it was approved with.</p>
+      </Alert>
+      {act.message ? <Alert tone="ok">{act.message}</Alert> : null}
+      <ActionError error={act.error} />
+      {editing ? (
+        <div className="acp-split">
+          <Field label="Agent Card Markdown" htmlFor="card-edit">
+            <textarea id="card-edit" className="acp-textarea" value={md} onChange={(e) => setMd(e.target.value)} spellCheck={false} />
+          </Field>
+          <section className="acp-card">
+            <h3>Preview</h3>
+            <MarkdownDocument source={md} />
+          </section>
+          <div>
+            <Button variant="primary" disabled={act.busy} onClick={() => act.run(() => api.patch(`/api/v1/agents/${agent.agentId}`, { markdown: md, expectedRevision: agent.revision }), 'Draft card saved')}>
+              Save draft revision
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="acp-split">
+          <section className="acp-card">
+            <h3>Rendered</h3>
+            <dl className="acp-dl">
+              <dt>ID</dt>
+              <dd>{agent.agentId}</dd>
+              <dt>Name</dt>
+              <dd>{agent.name}</dd>
+              <dt>Business unit</dt>
+              <dd>{agent.businessUnitId}</dd>
+              <dt>Risk</dt>
+              <dd>{agent.risk}</dd>
+              <dt>Business owner</dt>
+              <dd>{agent.businessOwnerUserId ?? '—'}</dd>
+              <dt>Technical owner</dt>
+              <dd>{agent.technicalOwnerUserId ?? '—'}</dd>
+              <dt>Models</dt>
+              <dd>{agent.modelRefs.join(', ')}</dd>
+              <dt>Tools</dt>
+              <dd>{agent.toolRefs.join(', ')}</dd>
+            </dl>
+            <hr />
+            <MarkdownDocument source={agent.cardMarkdown} />
+          </section>
+          <section className="acp-card">
+            <h3>Markdown source</h3>
+            <pre data-testid="card-source">{agent.cardMarkdown}</pre>
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------- Runs ----------------
+
+function RunsTab({ agentId }: { agentId: string }) {
+  const [stage, setStage] = useState<'production' | 'sandbox'>('production');
+  const { data, error, loading, reload } = useAsync(() => api.data<RunRecord[]>(`/api/v1/agents/${agentId}/runs${qs({ stage, limit: 50 })}`), [agentId, stage]);
+  return (
+    <div className="acp-stack">
+      <div className="acp-row">
+        <Field label="Stage" htmlFor="run-stage">
+          <select id="run-stage" className="acp-select" value={stage} onChange={(e) => setStage(e.target.value as 'production')}>
+            <option value="production">Production</option>
+            <option value="sandbox">Sandbox</option>
+          </select>
+        </Field>
+        <Button size="small" onClick={reload}>
+          Refresh
+        </Button>
+      </div>
+      <p className="acp-small acp-muted">Runs are telemetry records registered by the external workload. Agent Control Plane does not start or execute runs.</p>
+      {loading && !data ? <Spinner /> : null}
+      {error ? <ErrorState error={error} onRetry={reload} /> : null}
+      {data ? (
+        <Table
+          rows={data}
+          rowKey={(r) => r.runId}
+          empty={<EmptyState title="No runs yet">Runs appear when your workload registers them through the agent API.</EmptyState>}
+          columns={[
+            { key: 'id', header: 'Run', render: (r) => <Link to={`/runs/${r.runId}`}>{short(r.runId, 18)}</Link> },
+            { key: 'status', header: 'Status', render: (r) => <StatusPill status={r.status} /> },
+            { key: 'func', header: 'Functional', render: (r) => (r.functionalStatus ? <StatusPill status={r.functionalStatus} /> : '—') },
+            { key: 'started', header: 'Started', render: (r) => dateTime(r.startedAt) },
+            { key: 'calls', header: 'Model / tool calls', numeric: true, render: (r) => `${r.modelCalls} / ${r.toolCalls}` },
+            { key: 'tokens', header: 'Tokens', numeric: true, render: (r) => r.totalTokens.toLocaleString() },
+            { key: 'cost', header: 'Cost', numeric: true, render: (r) => (r.costIncomplete ? `${usd(r.costMicroUsd)} (incomplete)` : usd(r.costMicroUsd)) },
+            { key: 'blocked', header: 'Blocked', numeric: true, render: (r) => r.blockedActions },
+          ]}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+// ---------------- Models & Tools ----------------
+
+function ModelsToolsTab({ agent }: { agent: AgentDetail }) {
+  const s = useSession();
+  const models = useAsync(async () => (s.can('config.read') ? api.data<{ models: Array<{ id: string; provider: string; usable: boolean; blockedReason: string | null; displayName?: string }> }>('/api/v1/models') : null), []);
+  const tools = useAsync(async () => (s.can('config.read') ? api.data<Array<{ id: string; name: string; capability: string; adapter: string; realSideEffect: boolean; stages: string[]; enabled: boolean }>>('/api/v1/tools') : null), []);
+  return (
+    <div className="acp-split">
+      <section className="acp-card">
+        <h2>Granted models</h2>
+        <Table
+          rows={agent.modelRefs}
+          rowKey={(m) => m}
+          columns={[
+            { key: 'id', header: 'Alias', render: (m) => <code>{m}</code> },
+            { key: 'p', header: 'Provider', render: (m) => models.data?.models.find((x) => x.id === m)?.provider ?? '—' },
+            {
+              key: 'u',
+              header: 'Usable now',
+              render: (m) => {
+                const x = models.data?.models.find((y) => y.id === m);
+                if (!x) return '—';
+                return x.usable ? <Badge tone="ok">usable</Badge> : <Badge tone="warn">{label(x.blockedReason ?? 'blocked')}</Badge>;
+              },
+            },
+          ]}
+        />
+      </section>
+      <section className="acp-card">
+        <h2>Granted tools</h2>
+        <Table
+          rows={agent.toolRefs}
+          rowKey={(t) => t}
+          columns={[
+            { key: 'id', header: 'Tool', render: (t) => <code>{t}</code> },
+            { key: 'c', header: 'Capability', render: (t) => tools.data?.find((x) => x.id === t)?.capability ?? '—' },
+            {
+              key: 'se',
+              header: 'Side effect',
+              render: (t) => {
+                const x = tools.data?.find((y) => y.id === t);
+                if (!x) return '—';
+                return x.realSideEffect ? <Badge tone="danger">real</Badge> : <Badge>none</Badge>;
+              },
+            },
+            { key: 's', header: 'Stages', render: (t) => tools.data?.find((x) => x.id === t)?.stages.join(', ') ?? '—' },
+          ]}
+        />
+        <p className="acp-small acp-muted">A grant is necessary but not sufficient: the enterprise policy must also permit each action.</p>
+      </section>
+    </div>
+  );
+}
+
+// ---------------- Evaluations ----------------
+
+function EvaluationsTab({ versions }: { versions: ReleaseVersion[] }) {
+  const rows = versions.flatMap((v) => v.evaluations.map((e) => ({ v, e })));
+  return (
+    <div className="acp-stack">
+      <p className="acp-small acp-muted">Evaluation evidence is submitted by your external sandbox pipeline. Results are self-reported by that pipeline; deterministic checks are primary in V1.</p>
+      <Table
+        rows={rows}
+        rowKey={(r) => `${r.v.releaseId}-${r.e.evaluationRunId}`}
+        empty={<EmptyState title="No evaluations submitted">Create a version, request a sandbox test and let your pipeline submit results.</EmptyState>}
+        columns={[
+          { key: 'v', header: 'Version', render: (r) => r.v.version },
+          { key: 'run', header: 'Evaluation run', render: (r) => r.e.evaluationRunId },
+          { key: 't', header: 'Template', render: (r) => `${r.e.templateId} v${r.e.templateVersion}` },
+          { key: 'pass', header: 'Pass rate', numeric: true, render: (r) => `${r.e.passRatePercent}% (${r.e.passed}/${r.e.sampleSize})` },
+          { key: 'unk', header: 'Unknown', numeric: true, render: (r) => r.e.unknown },
+          { key: 'acc', header: 'Accepted', render: (r) => (r.e.accepted ? <Badge tone="ok">accepted</Badge> : <Badge tone="danger">not accepted</Badge>) },
+          { key: 'syn', header: 'Provider', render: (r) => (r.e.syntheticProvider ? <Badge tone="warn">synthetic</Badge> : 'real inference') },
+          { key: 'at', header: 'Submitted', render: (r) => dateTime(r.e.submittedAt) },
+        ]}
+      />
+    </div>
+  );
+}
+
+// ---------------- Cost & value ----------------
+
+function ValueTab({ agentId }: { agentId: string }) {
+  const s = useSession();
+  const list = useAsync(() => api.data<BenefitRecord[]>(`/api/v1/agents/${agentId}/benefits`), [agentId]);
+  const [form, setForm] = useState({ type: 'realised_cost_saving', periodStart: '', periodEnd: '', quantity: '', unit: '', unitValueUsd: '', evidence: '', assumptions: '', attributionRef: '' });
+  const act = useAction(list.reload);
+  const nonCash = ['capacity_released', 'quality', 'risk'].includes(form.type);
+  const submit = () =>
+    act.run(
+      () =>
+        api.post(`/api/v1/agents/${agentId}/benefits`, {
+          type: form.type,
+          periodStart: form.periodStart,
+          periodEnd: form.periodEnd,
+          quantity: Number(form.quantity),
+          unit: form.unit,
+          unitValueMicroUsd: nonCash || form.unitValueUsd === '' ? null : Math.round(Number(form.unitValueUsd) * 1_000_000),
+          evidence: form.evidence,
+          assumptions: form.assumptions,
+          attributionRef: form.attributionRef,
+        }),
+      'Benefit claim submitted for Finance validation',
+    );
+  const f = (k: keyof typeof form) => ({ value: form[k], onChange: (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value }) });
+  return (
+    <div className="acp-stack">
+      <section className="acp-card">
+        <h2>Benefit records</h2>
+        {list.error ? <ErrorState error={list.error} /> : null}
+        <Table
+          rows={list.data ?? []}
+          rowKey={(b) => `${b.benefitId}-${b.version}`}
+          empty={<EmptyState title="No benefits recorded">Owners can claim benefits; Finance validates them before they count.</EmptyState>}
+          columns={[
+            { key: 'type', header: 'Type', render: (b) => label(b.type) },
+            { key: 'period', header: 'Period', render: (b) => `${b.periodStart} → ${b.periodEnd}` },
+            { key: 'qty', header: 'Quantity', numeric: true, render: (b) => `${b.quantity} ${b.unit}` },
+            { key: 'amt', header: 'Amount', numeric: true, render: (b) => (b.monetary ? usd(b.validation?.convertedAmountMicroUsd ?? b.amountMicroUsd) : <span className="acp-muted">non-cash</span>) },
+            { key: 'state', header: 'State', render: (b) => <StatusPill status={b.state} /> },
+            { key: 'ref', header: 'Attribution', render: (b) => <code className="acp-small">{b.attributionRef}</code> },
+            { key: 'v', header: 'Version', numeric: true, render: (b) => b.version },
+          ]}
+        />
+      </section>
+      {s.can('benefits.write') ? (
+        <section className="acp-card">
+          <h2>Claim a benefit</h2>
+          {nonCash ? (
+            <Alert tone="info">
+              <p className="acp-small">This benefit type is non-cash. Capacity released stays in hours unless Finance explicitly converts it.</p>
+            </Alert>
+          ) : null}
+          <div className="filters">
+            <Field label="Type" htmlFor="b-type">
+              <select id="b-type" className="acp-select" {...f('type')}>
+                {BENEFIT_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {label(t)}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Period start" htmlFor="b-ps">
+              <input id="b-ps" type="date" className="acp-input" {...f('periodStart')} />
+            </Field>
+            <Field label="Period end" htmlFor="b-pe">
+              <input id="b-pe" type="date" className="acp-input" {...f('periodEnd')} />
+            </Field>
+            <Field label="Quantity" htmlFor="b-q">
+              <input id="b-q" type="number" min="0" className="acp-input" {...f('quantity')} />
+            </Field>
+            <Field label="Unit" htmlFor="b-u">
+              <input id="b-u" className="acp-input" {...f('unit')} placeholder="invoices, hours…" />
+            </Field>
+            {!nonCash ? (
+              <Field label="Unit value (USD)" htmlFor="b-uv">
+                <input id="b-uv" type="number" min="0" step="0.01" className="acp-input" {...f('unitValueUsd')} />
+              </Field>
+            ) : null}
+            <Field label="Attribution reference" htmlFor="b-ref" hint="Unique; prevents double counting">
+              <input id="b-ref" className="acp-input" {...f('attributionRef')} />
+            </Field>
+          </div>
+          <div className="acp-split">
+            <Field label="Evidence" htmlFor="b-ev">
+              <textarea id="b-ev" className="acp-input" rows={3} {...f('evidence')} />
+            </Field>
+            <Field label="Assumptions" htmlFor="b-as">
+              <textarea id="b-as" className="acp-input" rows={3} {...f('assumptions')} />
+            </Field>
+          </div>
+          <div style={{ marginTop: 12 }}>
+            <Button variant="primary" onClick={submit} disabled={act.busy}>
+              Submit claim
+            </Button>
+          </div>
+          {act.message ? <Alert tone="ok">{act.message}</Alert> : null}
+          <ActionError error={act.error} />
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+// ---------------- Versions ----------------
+
+function VersionsTab({ agent, versions, reload }: { agent: AgentDetail; versions: ReleaseVersion[]; reload: () => void }) {
+  const s = useSession();
+  const [form, setForm] = useState({ version: '', artifactDigest: '', sourceCommit: '' });
+  const [manifest, setManifest] = useState<ReleaseManifest>();
+  const [comment, setComment] = useState('');
+  const act = useAction(reload);
+  const base = `/api/v1/agents/${agent.agentId}/versions`;
+  const ordered = [...versions].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return (
+    <div className="acp-stack">
+      <Alert tone="info">
+        <p className="acp-small">
+          Agent Control Plane never builds, deploys, runs or rolls back agent code. Your external pipeline deploys the approved artifact and submits evidence; ACP verifies it independently before activation.
+        </p>
+      </Alert>
+      {act.message ? (
+        <Alert tone="ok" role="status">
+          {act.message}
+        </Alert>
+      ) : null}
+      <ActionError error={act.error} />
+      {manifest ? (
+        <section className="acp-card">
+          <div className="acp-row acp-row--between">
+            <h3>External test manifest (for your sandbox pipeline)</h3>
+            <Button
+              size="small"
+              onClick={() => {
+                const url = URL.createObjectURL(new Blob([JSON.stringify(manifest, null, 2)], { type: 'application/json' }));
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `${manifest.agentId}-${manifest.version}-manifest.json`;
+                a.click();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+              }}
+            >
+              Download manifest
+            </Button>
+          </div>
+          <pre className="kv-json">{JSON.stringify(manifest, null, 2)}</pre>
+        </section>
+      ) : null}
+      <Table
+        caption="Release timeline"
+        rows={ordered}
+        rowKey={(v) => v.releaseId}
+        empty={<EmptyState title="No versions">Create a release candidate from an immutable artifact digest.</EmptyState>}
+        columns={[
+          {
+            key: 'v',
+            header: 'Version',
+            render: (v) => (
+              <>
+                <strong>{v.version}</strong>
+                <div className="acp-small acp-muted">{short(v.releaseId, 18)}</div>
+              </>
+            ),
+          },
+          { key: 'state', header: 'State', render: (v) => <StatusPill status={v.state} /> },
+          {
+            key: 'artifact',
+            header: 'Artifact',
+            render: (v) => (
+              <span className="acp-small">
+                sha256 <code>{short(v.artifact.digest, 12)}</code>
+                <br />
+                commit <code>{v.artifact.sourceCommit.slice(0, 10)}</code>
+              </span>
+            ),
+          },
+          {
+            key: 'evidence',
+            header: 'Deployment evidence',
+            render: (v) =>
+              v.deployment ? (
+                <span className="acp-small">
+                  {v.deployment.verified ? <Badge tone="ok">verified</Badge> : <Badge tone="danger">not verified</Badge>}
+                  <br />
+                  {v.deployment.functionArn.split(':').pop()}:{v.deployment.functionVersion}
+                  {v.deployment.verificationErrors.length ? (
+                    <ul>
+                      {v.deployment.verificationErrors.map((e) => (
+                        <li key={e}>{e}</li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </span>
+              ) : (
+                <span className="acp-muted acp-small">none</span>
+              ),
+          },
+          {
+            key: 'decision',
+            header: 'Review',
+            render: (v) =>
+              v.decision ? (
+                <span className="acp-small">
+                  {v.decision.decision} by {v.decision.by}
+                  <br />
+                  {dateTime(v.decision.at)}
+                </span>
+              ) : v.submittedBy ? (
+                <span className="acp-small">submitted by {v.submittedBy}</span>
+              ) : (
+                '—'
+              ),
+          },
+          {
+            key: 'actions',
+            header: 'Actions',
+            render: (v) => (
+              <div className="acp-row">
+                {['draft', 'tested'].includes(v.state) && s.can('releases.submit') ? (
+                  <Button size="small" disabled={act.busy} onClick={() => act.run(async () => setManifest((await api.post<{ manifest: ReleaseManifest }>(`${base}/${v.releaseId}/test`)).data.manifest), 'Test request recorded; manifest ready for your sandbox pipeline')}>
+                    Export test manifest
+                  </Button>
+                ) : null}
+                {v.state === 'tested' && s.can('releases.submit') ? (
+                  <Button size="small" disabled={act.busy} onClick={() => act.run(() => api.post(`${base}/${v.releaseId}/submit`), 'Submitted for independent review')}>
+                    Submit for review
+                  </Button>
+                ) : null}
+                {v.state === 'submitted' && s.can('releases.approve') ? (
+                  <>
+                    <Button size="small" variant="primary" disabled={act.busy} onClick={() => act.run(() => api.post(`${base}/${v.releaseId}/approve`, { decision: 'approve', comment: comment || undefined }), 'Release approved')}>
+                      Approve
+                    </Button>
+                    <Button size="small" variant="danger" disabled={act.busy} onClick={() => act.run(() => api.post(`${base}/${v.releaseId}/approve`, { decision: 'reject', comment: comment || undefined }), 'Release rejected')}>
+                      Reject
+                    </Button>
+                  </>
+                ) : null}
+                {v.state === 'approved' && s.can('releases.activate') ? (
+                  <Button size="small" variant="primary" disabled={act.busy || !v.deployment?.verified} title={v.deployment?.verified ? undefined : 'Requires independently verified deployment evidence'} onClick={() => act.run(() => api.post(`${base}/${v.releaseId}/activate`), 'Release activated')}>
+                    Activate verified release
+                  </Button>
+                ) : null}
+                {v.state === 'superseded' && s.can('releases.approve') ? (
+                  <Button size="small" disabled={act.busy} onClick={() => act.run(() => api.post(`${base}/${v.releaseId}/rollback`, { comment: comment || undefined }), 'Rollback authorised: redeploy this digest externally and submit evidence')}>
+                    Authorise rollback
+                  </Button>
+                ) : null}
+                {['draft', 'tested', 'submitted', 'approved'].includes(v.state) && s.can('releases.submit') ? (
+                  <Button size="small" variant="ghost" disabled={act.busy} onClick={() => act.run(() => api.post(`${base}/${v.releaseId}/withdraw`), 'Version withdrawn')}>
+                    Withdraw
+                  </Button>
+                ) : null}
+              </div>
+            ),
+          },
+        ]}
+      />
+      {s.can('releases.approve') ? (
+        <Field label="Review comment (used for approve / reject / rollback)" htmlFor="rev-comment">
+          <input id="rev-comment" className="acp-input" value={comment} onChange={(e) => setComment(e.target.value)} />
+        </Field>
+      ) : null}
+      {s.can('releases.submit') && agent.state !== 'retired' ? (
+        <section className="acp-card">
+          <h3>Create release candidate</h3>
+          <div className="filters">
+            <Field label="Version" htmlFor="nv-version">
+              <input id="nv-version" className="acp-input" value={form.version} onChange={(e) => setForm({ ...form, version: e.target.value })} placeholder="1.1.0" />
+            </Field>
+            <Field label="Artifact SHA-256 (hex)" htmlFor="nv-digest">
+              <input id="nv-digest" className="acp-input" value={form.artifactDigest} onChange={(e) => setForm({ ...form, artifactDigest: e.target.value.trim() })} />
+            </Field>
+            <Field label="Source commit" htmlFor="nv-commit">
+              <input id="nv-commit" className="acp-input" value={form.sourceCommit} onChange={(e) => setForm({ ...form, sourceCommit: e.target.value.trim() })} />
+            </Field>
+            <div>
+              <Button variant="primary" disabled={act.busy} onClick={() => act.run(() => api.post(base, form), 'Release candidate created (pinned to the current card revision)')}>
+                Create candidate
+              </Button>
+            </div>
+          </div>
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+// ---------------- Permissions ----------------
+
+interface StageView {
+  desired?: { roleArn?: string; roleName?: string; boundaryPolicyArn?: string; desiredHash?: string; error?: { message?: string } };
+  observed?: { drift?: { status: string; critical: boolean; findings: Array<{ code: string; severity: string; detail: string }> }; roleId?: string; lastObservedAt?: string; simulated?: boolean; adopted?: boolean; roleArn?: string } | null;
+  binding?: { roleArn: string; status: string; roleId?: string } | null;
+  desiredMatchesApplied?: boolean;
+}
+
+function PermissionsTab({ agent, reload }: { agent: AgentDetail; reload: () => void }) {
+  const s = useSession();
+  const view = useAsync(() => api.data<{ sandbox: StageView; production: StageView }>(`/api/v1/agents/${agent.agentId}/permissions`), [agent.agentId]);
+  const act = useAction(() => {
+    view.reload();
+    reload();
+  });
+  const [adopt, setAdopt] = useState({ stage: 'sandbox', roleArn: '' });
+  const [deployer, setDeployer] = useState({ stage: 'sandbox', roleArn: '' });
+  const deployers = agent.bindings.filter((b) => b.kind === 'deployer');
+  return (
+    <div className="acp-stack">
+      {act.message ? <Alert tone="ok">{act.message}</Alert> : null}
+      <ActionError error={act.error} />
+      {view.loading && !view.data ? <Spinner /> : null}
+      {view.error ? <ErrorState error={view.error} /> : null}
+      <div className="acp-row">
+        <Button disabled={act.busy} onClick={() => act.run(() => api.post(`/api/v1/agents/${agent.agentId}/permissions/reconcile`), 'Observation recorded (report only; nothing was changed in IAM)')}>
+          Reconcile (observe IAM)
+        </Button>
+      </div>
+      {view.data ? (
+        <div className="acp-split">
+          {(['sandbox', 'production'] as const).map((stage) => {
+            const v = view.data![stage];
+            const drift = v.observed?.drift;
+            return (
+              <section className="acp-card" key={stage} aria-label={`${stage} permissions`}>
+                <h2 style={{ textTransform: 'capitalize' }}>{stage}</h2>
+                <dl className="acp-dl">
+                  <dt>Desired role</dt>
+                  <dd>{v.desired?.roleArn ? <code className="acp-small">{v.desired.roleArn}</code> : v.desired?.error?.message ?? '—'}</dd>
+                  <dt>Boundary</dt>
+                  <dd>{v.desired?.boundaryPolicyArn ? <code className="acp-small">{v.desired.boundaryPolicyArn}</code> : '—'}</dd>
+                  <dt>Bound role</dt>
+                  <dd>{v.binding ? <code className="acp-small">{v.binding.roleArn}</code> : 'none'}</dd>
+                  <dt>Binding</dt>
+                  <dd>{v.binding ? <StatusPill status={v.binding.status} /> : '—'}</dd>
+                  <dt>Observed drift</dt>
+                  <dd>{drift ? <StatusPill status={drift.status} /> : 'not observed'}</dd>
+                  <dt>Applied = desired</dt>
+                  <dd>{v.desiredMatchesApplied ? <Badge tone="ok">yes</Badge> : <Badge tone="warn">no</Badge>}</dd>
+                  <dt>Last observed</dt>
+                  <dd>{relative(v.observed?.lastObservedAt)}</dd>
+                </dl>
+                {v.observed?.simulated ? (
+                  <Alert tone="warn">
+                    <p className="acp-small">Observed by a simulated IAM controller: not evidence of AWS enforcement.</p>
+                  </Alert>
+                ) : null}
+                {drift?.findings.length ? (
+                  <ul className="acp-small">
+                    {drift.findings.map((f, i) => (
+                      <li key={i}>
+                        <Badge tone={f.severity === 'critical' ? 'danger' : 'warn'}>{f.severity}</Badge> {f.code}: {f.detail}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                {s.can('permissions.apply') ? (
+                  <Button size="small" disabled={act.busy} onClick={() => act.run(() => api.post(`/api/v1/agents/${agent.agentId}/permissions/apply`, { stage, mode: 'create' }), `${stage} role applied through the scoped IAM controller`)}>
+                    Apply desired {stage} role
+                  </Button>
+                ) : null}
+              </section>
+            );
+          })}
+        </div>
+      ) : null}
+      {s.can('permissions.apply') ? (
+        <div className="acp-split">
+          <section className="acp-card">
+            <h3>Adopt an existing workload role (verify only)</h3>
+            <p className="acp-small acp-muted">Customer-owned roles are observed and verified, never modified.</p>
+            <div className="filters">
+              <Field label="Stage" htmlFor="ad-stage">
+                <select id="ad-stage" className="acp-select" value={adopt.stage} onChange={(e) => setAdopt({ ...adopt, stage: e.target.value })}>
+                  <option value="sandbox">sandbox</option>
+                  <option value="production">production</option>
+                </select>
+              </Field>
+              <Field label="Role ARN" htmlFor="ad-arn">
+                <input id="ad-arn" className="acp-input" value={adopt.roleArn} onChange={(e) => setAdopt({ ...adopt, roleArn: e.target.value.trim() })} />
+              </Field>
+            </div>
+            <Button size="small" disabled={act.busy} onClick={() => act.run(() => api.post(`/api/v1/agents/${agent.agentId}/bindings`, { kind: 'workload', ...adopt }), 'Workload role adopted for verification')}>
+              Adopt role
+            </Button>
+          </section>
+          <section className="acp-card">
+            <h3>Deployment identities (CI/CD)</h3>
+            <Table
+              rows={deployers}
+              rowKey={(b) => b.bindingId}
+              empty={<p className="acp-muted acp-small">No deployment identities bound.</p>}
+              columns={[
+                { key: 's', header: 'Stage', render: (b) => b.stage },
+                { key: 'r', header: 'Role', render: (b) => <code className="acp-small">{b.roleArn}</code> },
+                { key: 'st', header: 'Status', render: (b) => <StatusPill status={b.status} /> },
+                {
+                  key: 'a',
+                  header: '',
+                  render: (b) =>
+                    b.status !== 'revoked' ? (
+                      <Button size="small" variant="ghost" onClick={() => act.run(() => api.del(`/api/v1/agents/${agent.agentId}/bindings/${b.bindingId}`), 'Binding revoked')}>
+                        Revoke
+                      </Button>
+                    ) : null,
+                },
+              ]}
+            />
+            <div className="filters" style={{ marginTop: 8 }}>
+              <Field label="Stage" htmlFor="dp-stage">
+                <select id="dp-stage" className="acp-select" value={deployer.stage} onChange={(e) => setDeployer({ ...deployer, stage: e.target.value })}>
+                  <option value="sandbox">sandbox</option>
+                  <option value="production">production</option>
+                </select>
+              </Field>
+              <Field label="Role ARN" htmlFor="dp-arn">
+                <input id="dp-arn" className="acp-input" value={deployer.roleArn} onChange={(e) => setDeployer({ ...deployer, roleArn: e.target.value.trim() })} />
+              </Field>
+            </div>
+            <Button size="small" disabled={act.busy} onClick={() => act.run(() => api.post(`/api/v1/agents/${agent.agentId}/bindings`, { kind: 'deployer', ...deployer }), 'Deployment identity bound')}>
+              Bind deployment identity
+            </Button>
+          </section>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+// ---------------- Policies & audit ----------------
+
+function AuditTab({ agentId }: { agentId: string }) {
+  const s = useSession();
+  const from = new Date(Date.now() - 29 * 86400000).toISOString().slice(0, 10);
+  const { data, error, loading } = useAsync(async () => (s.can('audit.read') ? api.data<AuditEvent[]>(`/api/v1/audit${qs({ agentId, from, limit: 100 })}`) : null), [agentId]);
+  if (!s.can('audit.read')) return <EmptyState title="Audit requires the audit.read permission" />;
+  return (
+    <div className="acp-stack">
+      {loading && !data ? <Spinner /> : null}
+      {error ? <ErrorState error={error} /> : null}
+      <Table
+        caption="Audit events (last 30 days)"
+        rows={data ?? []}
+        rowKey={(e) => e.eventId}
+        empty={<EmptyState title="No audit events in the last 30 days" />}
+        columns={[
+          { key: 'at', header: 'When', render: (e) => dateTime(e.at) },
+          { key: 'actor', header: 'Actor', render: (e) => <span className="acp-small">{e.actor.type}: {short(e.actor.id, 40)}</span> },
+          { key: 'action', header: 'Action', render: (e) => <code className="acp-small">{e.action}</code> },
+          { key: 'outcome', header: 'Outcome', render: (e) => <Badge tone={e.outcome === 'success' ? 'ok' : e.outcome === 'denied' ? 'danger' : 'warn'}>{e.outcome}</Badge> },
+          { key: 'reason', header: 'Reason', render: (e) => e.reason ?? '—' },
+          { key: 'rev', header: 'Policy rev', numeric: true, render: (e) => e.policyRevision ?? '—' },
+        ]}
+      />
+    </div>
+  );
+}
+
+// ---------------- Suspend dialog ----------------
+
+function SuspendDialog({ agent, onClose, onDone }: { agent: AgentDetail; onClose: () => void; onDone: (notice: string) => void }) {
+  const s = useSession();
+  const [reason, setReason] = useState('');
+  const pending = useAsync(async () => (s.can('approvals.read') ? api.data<ApprovalRecord[]>(`/api/v1/approvals${qs({ agentId: agent.agentId, state: 'pending' })}`) : null), [agent.agentId]);
+  const act = useAction(() => undefined);
+  return (
+    <Dialog
+      open
+      title={`Suspend ${agent.name}?`}
+      onClose={onClose}
+      actions={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button
+            variant="danger"
+            disabled={act.busy || reason.trim().length < 3}
+            onClick={() =>
+              act.run(async () => {
+                const r = await api.post<{ notice: string; cancelledApprovals: number }>(`/api/v1/agents/${agent.agentId}/suspend`, { reason });
+                onDone(`${r.data.notice} ${r.data.cancelledApprovals} pending approval(s) cancelled.`);
+              })
+            }
+          >
+            Suspend now
+          </Button>
+        </>
+      }
+    >
+      <div className="acp-stack">
+        <p>Impact summary:</p>
+        <ul>
+          <li>Current state: {agent.state.replace(/_/g, ' ')}</li>
+          <li>Active production release: {agent.activeVersion ?? 'none'}</li>
+          <li>Pending approvals to be cancelled: {pending.data ? pending.data.length : s.can('approvals.read') ? '…' : 'not visible to your role'}</li>
+          <li>All new model and tool requests will be denied immediately after the change is committed.</li>
+        </ul>
+        <Alert tone="warn">
+          <p>{SUSPENSION_NOTICE}</p>
+        </Alert>
+        <Field label="Reason (required)" htmlFor="susp-reason">
+          <input id="susp-reason" className="acp-input" value={reason} onChange={(e) => setReason(e.target.value)} />
+        </Field>
+        <ActionError error={act.error} />
+      </div>
+    </Dialog>
+  );
+}
+
+// ---------------- Page ----------------
+
+const TABS = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'card', label: 'Agent Card' },
+  { id: 'runs', label: 'Runs' },
+  { id: 'models', label: 'Models & Tools' },
+  { id: 'evaluations', label: 'Evaluations' },
+  { id: 'value', label: 'Cost & Value' },
+  { id: 'versions', label: 'Versions' },
+  { id: 'permissions', label: 'Permissions' },
+  { id: 'audit', label: 'Policies & Audit' },
+];
+
+export function AgentDetailPage() {
+  const { id = '' } = useParams();
+  const s = useSession();
+  const [tab, setTab] = useState('overview');
+  const [suspendOpen, setSuspendOpen] = useState(false);
+  const [notice, setNotice] = useState<string>();
+  const agent = useAsync(() => api.data<AgentDetail>(`/api/v1/agents/${encodeURIComponent(id)}`), [id]);
+  const versions = useAsync(() => api.data<ReleaseVersion[]>(`/api/v1/agents/${encodeURIComponent(id)}/versions`), [id]);
+  const act = useAction(() => agent.reload());
+  const reloadAll = () => {
+    agent.reload();
+    versions.reload();
+  };
+  if (agent.loading && !agent.data) return <Spinner label="Loading agent" />;
+  if (agent.error) return <ErrorState error={agent.error} onRetry={agent.reload} />;
+  const a = agent.data!;
+  const tabs = TABS.filter((t) => (t.id === 'permissions' ? s.can('permissions.read') : t.id === 'runs' ? s.can('runs.read') : true));
+  return (
+    <div className="acp-stack">
+      <div className="page-head">
+        <div>
+          <div className="acp-small acp-muted">
+            <Link to="/agents">Agents</Link> / {a.agentId}
+          </div>
+          <h1>{a.name}</h1>
+          <div className="acp-row">
+            <StatusPill status={a.state} />
+            <span className="acp-small">
+              Coverage: <StatusPill status={a.coverage.overall} />
+            </span>
+            <span className="acp-small">Risk: {a.risk}</span>
+            <span className="acp-small">Unit: {a.businessUnitId}</span>
+            <span className="acp-small">
+              Owners: {a.businessOwnerUserId ?? '—'} (business), {a.technicalOwnerUserId ?? '—'} (technical)
+            </span>
+          </div>
+          {a.suspendedReason ? <p className="acp-small">Suspended: {a.suspendedReason}</p> : null}
+        </div>
+        <div className="acp-row">
+          {s.can('agents.suspend') && a.state !== 'suspended' && a.state !== 'retired' ? (
+            <Button variant="danger" onClick={() => setSuspendOpen(true)}>
+              Suspend
+            </Button>
+          ) : null}
+          {s.can('agents.suspend') && a.state === 'suspended' ? (
+            <Button disabled={act.busy} onClick={() => act.run(() => api.post(`/api/v1/agents/${a.agentId}/resume`), 'Agent resumed after revalidation')}>
+              Resume (revalidate)
+            </Button>
+          ) : null}
+          {s.can('agents.retire') && a.state !== 'retired' ? (
+            <Button
+              variant="ghost"
+              disabled={act.busy}
+              onClick={() => {
+                if (window.confirm(`Retire ${a.name}? Historical metrics are retained; the agent can no longer run.`)) act.run(() => api.post(`/api/v1/agents/${a.agentId}/retire`), 'Agent retired');
+              }}
+            >
+              Retire
+            </Button>
+          ) : null}
+        </div>
+      </div>
+      {notice ? (
+        <Alert tone="warn" role="status">
+          <p data-testid="suspension-notice">{notice}</p>
+        </Alert>
+      ) : null}
+      {act.message ? <Alert tone="ok">{act.message}</Alert> : null}
+      <ActionError error={act.error} />
+      <Tabs label="Agent sections" tabs={tabs} active={tab} onChange={setTab} />
+      <TabPanel id={tab}>
+        {tab === 'overview' ? <OverviewTab agent={a} /> : null}
+        {tab === 'card' ? <CardTab agent={a} reload={agent.reload} /> : null}
+        {tab === 'runs' ? <RunsTab agentId={a.agentId} /> : null}
+        {tab === 'models' ? <ModelsToolsTab agent={a} /> : null}
+        {tab === 'evaluations' ? <EvaluationsTab versions={versions.data ?? []} /> : null}
+        {tab === 'value' ? <ValueTab agentId={a.agentId} /> : null}
+        {tab === 'versions' ? (versions.error ? <ErrorState error={versions.error} /> : <VersionsTab agent={a} versions={versions.data ?? []} reload={reloadAll} />) : null}
+        {tab === 'permissions' ? <PermissionsTab agent={a} reload={agent.reload} /> : null}
+        {tab === 'audit' ? <AuditTab agentId={a.agentId} /> : null}
+      </TabPanel>
+      {suspendOpen ? (
+        <SuspendDialog
+          agent={a}
+          onClose={() => setSuspendOpen(false)}
+          onDone={(n) => {
+            setSuspendOpen(false);
+            setNotice(n);
+            agent.reload();
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}

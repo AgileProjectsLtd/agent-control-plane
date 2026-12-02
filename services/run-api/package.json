@@ -1,0 +1,15 @@
+{
+  "name": "@acp/service-run-api",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "dependencies": {
+    "@acp/contracts": "workspace:*",
+    "@acp/core": "workspace:*",
+    "@acp/aws-adapters": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/aws-lambda": "8.10.164"
+  }
+}

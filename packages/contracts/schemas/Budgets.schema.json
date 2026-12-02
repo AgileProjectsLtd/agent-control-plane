@@ -1,0 +1,157 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentcontrolplane.app/schemas/v1/Budgets.schema.json",
+  "title": "Budgets",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "const": "Budgets"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "confirmedByAdministrator": {
+      "type": "boolean"
+    },
+    "organisationMonthlyLimitMicroUsd": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000000000000000
+    },
+    "defaults": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "production": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "monthlyLimitMicroUsd": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000000000000
+            }
+          },
+          "required": [
+            "monthlyLimitMicroUsd"
+          ]
+        },
+        "sandbox": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "monthlyLimitMicroUsd": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000000000000
+            }
+          },
+          "required": [
+            "monthlyLimitMicroUsd"
+          ]
+        }
+      },
+      "required": [
+        "production",
+        "sandbox"
+      ]
+    },
+    "perRun": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maxModelCalls": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "maxToolCalls": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "maxTotalTokens": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000000
+        },
+        "timeoutSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 86400
+        }
+      },
+      "required": [
+        "maxModelCalls",
+        "maxToolCalls",
+        "maxTotalTokens",
+        "timeoutSeconds"
+      ]
+    },
+    "maxConcurrentRunsPerAgentStage": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10000
+    },
+    "dailyAlertThresholdPercent": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    },
+    "budgets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+          },
+          "production": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "monthlyLimitMicroUsd": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000000000
+              }
+            },
+            "required": [
+              "monthlyLimitMicroUsd"
+            ]
+          },
+          "sandbox": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "monthlyLimitMicroUsd": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000000000
+              }
+            },
+            "required": [
+              "monthlyLimitMicroUsd"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "maxItems": 200
+    }
+  },
+  "required": [
+    "kind",
+    "schemaVersion",
+    "confirmedByAdministrator",
+    "organisationMonthlyLimitMicroUsd",
+    "defaults",
+    "perRun",
+    "maxConcurrentRunsPerAgentStage"
+  ]
+}

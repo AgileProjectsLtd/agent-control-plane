@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentcontrolplane.app/schemas/v1/AgentPermissions.schema.json",
+  "title": "AgentPermissions",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "const": "AgentPermissions"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,62}$"
+    },
+    "agentId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,62}$"
+    },
+    "grants": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "capability": {
+            "type": "string",
+            "enum": [
+              "s3-read",
+              "dynamodb-read",
+              "sqs-consume"
+            ]
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "direct"
+            ]
+          },
+          "resources": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^arn:aws[a-z-]*:[a-z0-9-]+:[a-z0-9-]*:(\\d{12})?:.{1,1000}$"
+            },
+            "maxItems": 50,
+            "minItems": 1
+          },
+          "stages": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "sandbox",
+                "production"
+              ]
+            },
+            "maxItems": 2,
+            "minItems": 1,
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "capability",
+          "mode",
+          "resources",
+          "stages"
+        ]
+      },
+      "maxItems": 50
+    },
+    "mediated": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "model.invoke",
+          "tool.invoke"
+        ]
+      },
+      "maxItems": 2,
+      "uniqueItems": true
+    },
+    "prohibited": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 100
+      },
+      "maxItems": 50
+    }
+  },
+  "required": [
+    "kind",
+    "schemaVersion",
+    "id",
+    "agentId",
+    "grants"
+  ]
+}

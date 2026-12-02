@@ -1,0 +1,9 @@
+{
+  "name": "@acp/metrics",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": { "@acp/contracts": "workspace:*" }
+}
