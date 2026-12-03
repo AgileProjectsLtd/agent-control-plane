@@ -109,3 +109,14 @@ sortable cards with a list view whose columns sort. Per-agent figures come from 
 (`groupBy=agent`), so cards add no API. In the interactive demo the header keeps one persistent "Demo" marker whose
 tooltip and accessible text carry the full notice; display names in `config/demo` carry no "(fictional)" suffix, while
 model IDs keep the `fictional.` prefix and simulated or synthetic adapters stay labelled in the data they produce.
+
+## Dashboard charts are drawn at their measured size
+Charts are drawn in the pixel size of their container rather than scaled from a fixed drawing, so chart text is one
+size at every width (12px, stepping down once to 11px for category labels) and the plot fills its card. A chart changes
+form instead of clipping or shrinking: a few categories whose labels fit are columns with the value on each cap; long
+lists, long labels and narrow screens become ranked horizontal bars; one value is a figure; a time series with a single
+period is a set of figures, not isolated dots. A period still in progress is a dashed tail labelled "so far". Series
+colours are four fixed tokens per theme (cobalt, amber, teal, violet), checked for colour-vision deficiency and contrast
+against the card surface; a fifth series takes a neutral. Every chart has a hover and arrow-key readout and the same
+data as a table. The default CFO dashboard gains a daily spend trend, and the demo's synthetic history spreads policy
+blocks across four policy reasons (the totals are unchanged) so "by reason" has something to compare.

@@ -203,3 +203,7 @@ section + section { margin-top: 8px; }
 .nowrap { white-space: nowrap; }
 .cell-wide { display: block; min-width: 14rem; }
 .filters input.acp-input, .filters .acp-select { height: 38px; }
+
+/* Dashboard panels stretch to their grid row; a chart inside grows to fill the panel. */
+.widget { display: flex; flex-direction: column; }
+.widget > .acp-table-wrap, .widget > table { flex: none; }

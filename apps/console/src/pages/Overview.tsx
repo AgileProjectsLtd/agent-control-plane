@@ -67,10 +67,14 @@ function drillLink(groupBy: string | undefined, key: string): string | null {
   return null;
 }
 
+/** Groupings whose labels are already display text or identifiers that must stay exact. */
+const VERBATIM_GROUPS = new Set(['model', 'day', 'week', 'month']);
+const AXIS_SUFFIX: Record<string, string> = { percent: '%', ms: ' ms', hours: ' h' };
+
 type AgentNames = ReadonlyMap<string, string>;
 type Series = NonNullable<DashboardWidgetData['series']>[number];
 
-function Widget({ w, index, names, wide }: { w: DashboardWidgetData; index: number; names: AgentNames; wide?: boolean }) {
+function Widget({ w, index, names, wide, computedAt }: { w: DashboardWidgetData; index: number; names: AgentNames; wide?: boolean; computedAt?: string }) {
   const [asTable, setAsTable] = useState(false);
   const [showAll, setShowAll] = useState(false);
   if (w.type === 'kpi') {
@@ -85,7 +89,7 @@ function Widget({ w, index, names, wide }: { w: DashboardWidgetData; index: numb
         <EmptyState title="No data for this period">{w.alternativeText}</EmptyState>
       </section>
     );
-  const name = (s: Series) => (w.groupBy === 'agent' ? (names.get(s.key) ?? s.label) : w.groupBy === 'business_unit' ? title(s.label) : s.label);
+  const name = (s: Series) => (w.groupBy === 'agent' ? (names.get(s.key) ?? s.label) : VERBATIM_GROUPS.has(w.groupBy ?? '') ? s.label : title(s.label));
   const isTable = w.type === 'table' || asTable;
   const long = isTable && series.length > TABLE_PREVIEW_ROWS;
   const table = (
@@ -108,10 +112,23 @@ function Widget({ w, index, names, wide }: { w: DashboardWidgetData; index: numb
     />
   );
   const chartSeries = w.metrics.map((m, mi) => ({ label: metricLabel(m), values: series.map((s) => chartValue(s.values[mi])) }));
-  const usdUnit = series[0]?.values[0]?.unit === 'micro_usd';
-  const fmt = (n: number) => (usdUnit ? `$${n.toLocaleString('en-US', { maximumFractionDigits: 2 })}` : n.toLocaleString('en-US', { maximumFractionDigits: 1 }));
+  // Charts plot dollars for money metrics (see chartValue); tooltips and labels read exactly as the tables do.
+  const unit = series[0]?.values[0]?.unit;
+  const fmt = (n: number) => metric({ ...series[0]!.values[0]!, value: unit === 'micro_usd' ? Math.round(n * 1_000_000) : n });
+  const chart = {
+    title: w.title,
+    description: w.alternativeText,
+    categories: series.map(name),
+    series: chartSeries,
+    format: fmt,
+    axisPrefix: unit === 'micro_usd' ? '$' : undefined,
+    axisSuffix: unit ? AXIS_SUFFIX[unit] : undefined,
+  };
+  // A day or month that contains the time the figures were computed is still in progress.
+  const lastKey = series[series.length - 1]?.label ?? '';
+  const partialLast = Boolean(computedAt) && /^\d{4}-\d{2}(-\d{2})?$/.test(lastKey) && computedAt!.startsWith(lastKey);
   return (
-    <section className={`acp-card${wide ? ' widget--wide' : ''}`} aria-label={w.title}>
+    <section className={`acp-card widget${wide ? ' widget--wide' : ''}`} aria-label={w.title}>
       <div className="section-title">
         <h3>{w.title}</h3>
         {w.type !== 'table' ? (
@@ -123,9 +140,9 @@ function Widget({ w, index, names, wide }: { w: DashboardWidgetData; index: numb
       {isTable ? (
         table
       ) : w.type === 'line' ? (
-        <LineChart title={w.title} description={w.alternativeText} categories={series.map(name)} series={chartSeries} format={fmt} wide={wide} />
+        <LineChart {...chart} categories={series.map((x) => x.label)} partialLast={partialLast} />
       ) : (
-        <BarChart title={w.title} description={w.alternativeText} categories={series.map(name)} series={chartSeries} format={fmt} wide={wide} />
+        <BarChart {...chart} />
       )}
       {long ? (
         <p className="widget-more">
@@ -139,13 +156,16 @@ function Widget({ w, index, names, wide }: { w: DashboardWidgetData; index: numb
 }
 
 /**
- * Widgets that take the full row: tables with three or more value columns, and the last half-width
- * widget when an odd number of them would otherwise leave a hole in the grid.
+ * Widgets that take the full row: tables with three or more value columns, and, when an odd number of
+ * half-width widgets would leave a hole in the grid, a time series (which reads best wide) or else the last.
  */
 function wideWidgets(panels: DashboardWidgetData[]): Set<string> {
   const wide = new Set(panels.filter((w) => w.type === 'table' && w.metrics.length >= 3).map((w) => w.title));
   const halves = panels.filter((w) => !wide.has(w.title));
-  if (halves.length % 2 === 1) wide.add(halves[halves.length - 1]!.title);
+  if (halves.length % 2 === 1) {
+    const trend = halves.find((w) => w.type === 'line' && (w.series?.length ?? 0) >= 8);
+    wide.add((trend ?? halves[halves.length - 1]!).title);
+  }
   return wide;
 }
 
@@ -209,7 +229,7 @@ function Dashboard({ role }: { role: string }) {
           </div>
           <div className="widget-grid">
             {panels.map((w) => (
-              <Widget key={w.title} w={w} index={0} names={names} wide={wideTitles.has(w.title)} />
+              <Widget key={w.title} w={w} index={0} names={names} wide={wideTitles.has(w.title)} computedAt={data.freshness.computedAt} />
             ))}
           </div>
           <details className="notice">

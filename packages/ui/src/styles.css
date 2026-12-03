@@ -27,11 +27,14 @@
   --acp-info-soft: #e8eeff;
   --acp-violet: #5b3fd6;
   --acp-violet-soft: #efeaff;
+  /* Chart series in fixed order: cobalt, amber, teal, violet. Each mode's set is checked for
+     colour-vision-deficiency separation and 3:1 contrast against the card surface. */
   --acp-chart-1: #2459f5;
-  --acp-chart-2: #0e90d8;
-  --acp-chart-3: #7c5cff;
-  --acp-chart-4: #0b1538;
-  --acp-chart-grid: #e3e8f6;
+  --acp-chart-2: #cf7b00;
+  --acp-chart-3: #0fa3b8;
+  --acp-chart-4: #7c5cff;
+  --acp-chart-rest: #8a94b3;
+  --acp-chart-grid: #e6eaf6;
   --acp-radius: 10px;
   --acp-radius-lg: 16px;
   --acp-shadow: 0 1px 2px rgba(11, 21, 56, 0.05), 0 4px 14px rgba(11, 21, 56, 0.05);
@@ -70,11 +73,12 @@
     --acp-info-soft: #14224f;
     --acp-violet: #b9a8ff;
     --acp-violet-soft: #231a52;
-    --acp-chart-1: #7da7ff;
-    --acp-chart-2: #3ec5ff;
-    --acp-chart-3: #a793ff;
-    --acp-chart-4: #e8edff;
-    --acp-chart-grid: #1a2650;
+    --acp-chart-1: #5f8dff;
+    --acp-chart-2: #d28c10;
+    --acp-chart-3: #17a9ba;
+    --acp-chart-4: #9a84f5;
+    --acp-chart-rest: #7682a8;
+    --acp-chart-grid: #18234a;
     --acp-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
     --acp-shadow-lg: 0 24px 48px -16px rgba(0, 0, 0, 0.7);
     --acp-grad-card: linear-gradient(135deg, #0a1647 0%, #14308f 55%, #2459f5 100%);
@@ -102,11 +106,12 @@
   --acp-info-soft: #14224f;
   --acp-violet: #b9a8ff;
   --acp-violet-soft: #231a52;
-  --acp-chart-1: #7da7ff;
-  --acp-chart-2: #3ec5ff;
-  --acp-chart-3: #a793ff;
-  --acp-chart-4: #e8edff;
-  --acp-chart-grid: #1a2650;
+  --acp-chart-1: #5f8dff;
+  --acp-chart-2: #d28c10;
+  --acp-chart-3: #17a9ba;
+  --acp-chart-4: #9a84f5;
+  --acp-chart-rest: #7682a8;
+  --acp-chart-grid: #18234a;
   --acp-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
   --acp-shadow-lg: 0 24px 48px -16px rgba(0, 0, 0, 0.7);
   --acp-grad-card: linear-gradient(135deg, #0a1647 0%, #14308f 55%, #2459f5 100%);
@@ -319,13 +324,54 @@ th[aria-sort='ascending'] .acp-th-sort__arrow, th[aria-sort='descending'] .acp-t
 .acp-dialog__actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 
 /* Charts */
-.acp-figure { margin: 0; }
-.acp-chart { width: 100%; height: auto; display: block; }
-.acp-chart text { fill: var(--acp-text-muted); font-size: 11px; font-family: var(--acp-font); }
-.acp-chart .axis { stroke: var(--acp-border-strong); }
-.acp-chart .grid { stroke: var(--acp-chart-grid); }
-.acp-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--acp-text-muted); margin-top: 6px; }
-.acp-legend span::before { content: ''; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; background: var(--swatch); }
+/* Charts. The SVG is drawn at the measured pixel size of .acp-chart-box, so the sizes below are real pixels at
+   every width: 12px axis and category text, 12.5px legend and tooltip, 13px bar-list text. */
+.acp-chart-fit { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.acp-figure { margin: 0; display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.acp-chart-box { position: relative; flex: 1 1 auto; min-height: 280px; max-height: 560px; border-radius: 10px; outline: none; touch-action: pan-y; }
+.acp-chart-box:focus-visible { box-shadow: 0 0 0 2px var(--acp-focus); }
+.acp-chart { position: absolute; inset: 0; display: block; overflow: visible; }
+.acp-chart text { fill: var(--acp-text-muted); font-size: 12px; font-family: var(--acp-font); font-variant-numeric: tabular-nums; }
+.acp-chart .cat { font-weight: 500; }
+.acp-chart .cap { fill: var(--acp-text); font-weight: 650; paint-order: stroke; stroke: var(--acp-surface); stroke-width: 4px; stroke-linejoin: round; }
+.acp-chart .axis { stroke: var(--acp-border-strong); shape-rendering: crispEdges; }
+.acp-chart .grid { stroke: var(--acp-chart-grid); shape-rendering: crispEdges; }
+.acp-chart .cross { stroke: var(--acp-border-strong); shape-rendering: crispEdges; }
+.acp-chart .band { fill: var(--acp-surface-2); }
+.acp-chart .col { transition: opacity 0.12s ease; }
+.acp-chart .col--dim { opacity: 0.72; }
+.acp-chart .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.acp-chart .line--partial { stroke-dasharray: 1 6; opacity: 0.7; }
+.acp-chart .ring { stroke: var(--acp-surface); stroke-width: 2; }
+.acp-chart .hollow { fill: var(--acp-surface); stroke-width: 2; }
+.acp-legend { display: flex; gap: 6px 18px; flex-wrap: wrap; align-items: center; font-size: 12.5px; color: var(--acp-text-muted); margin-top: 12px; }
+.acp-legend span { display: inline-flex; align-items: center; gap: 7px; }
+.acp-legend span::before { content: ''; flex: none; width: 10px; height: 10px; border-radius: 3px; background: var(--swatch); }
+.acp-legend--line span::before { width: 16px; height: 3px; border-radius: 2px; }
+.acp-legend .acp-legend__note::before { width: 16px; height: 0; border-radius: 0; background: none; border-top: 2px dotted var(--acp-text-muted); }
+.acp-tip {
+  position: absolute; z-index: 5; pointer-events: none; min-width: 9.5rem; padding: 10px 12px; border-radius: 10px; white-space: nowrap;
+  background: var(--acp-surface); border: 1px solid var(--acp-border); box-shadow: 0 2px 4px rgba(5, 10, 34, 0.08), 0 14px 32px -10px rgba(5, 10, 34, 0.35);
+  font-size: 12.5px; line-height: 1.5; color: var(--acp-text-muted); transform: translate(14px, 0);
+}
+.acp-tip--left { transform: translate(calc(-100% - 14px), 0); }
+.acp-tip__head { font-weight: 650; color: var(--acp-text); margin-bottom: 4px; }
+.acp-tip__row { display: flex; align-items: center; gap: 8px; }
+.acp-tip__row strong { color: var(--acp-text); font-weight: 700; font-variant-numeric: tabular-nums; }
+.acp-tip__key { flex: none; width: 12px; height: 3px; border-radius: 2px; }
+.acp-hbars { display: flex; flex-direction: column; justify-content: center; gap: 2px; flex: 1 1 auto; font-size: 13px; }
+.acp-hbars__caption { margin: 0 0 6px; padding: 0 8px; font-size: 12.5px; font-weight: 600; color: var(--acp-text-muted); }
+.acp-hbar { display: grid; grid-template-columns: minmax(5.5rem, 30%) minmax(0, 1fr); align-items: center; gap: 14px; padding: 8px; border-radius: 8px; flex: 1 1 auto; max-height: 52px; }
+.acp-hbar:hover { background: var(--acp-surface-2); }
+.acp-hbar__label { color: var(--acp-text); font-weight: 550; overflow-wrap: anywhere; }
+.acp-hbar__lines { display: grid; gap: 5px; }
+.acp-hbar__line { display: flex; align-items: center; gap: 12px; }
+.acp-hbar__plot { flex: 1 1 auto; min-width: 0; height: 12px; }
+.acp-hbar__fill { display: block; height: 100%; min-width: 3px; border-radius: 0 4px 4px 0; background: var(--c); background: linear-gradient(90deg, color-mix(in srgb, var(--c) 62%, transparent), var(--c)); }
+.acp-hbar__value { flex: none; min-width: var(--vw, 4ch); text-align: right; font-weight: 650; color: var(--acp-text); font-variant-numeric: tabular-nums; }
+.acp-chart-single { display: flex; flex-direction: column; gap: 6px; flex: 1 1 auto; min-height: 150px; padding-top: 14px; }
+.acp-chart-single strong { font-size: 48px; line-height: 1; font-weight: 750; letter-spacing: -0.02em; color: var(--acp-text); }
+.acp-chart-single span { font-size: 14px; color: var(--acp-text-muted); }
 
 /* Diff */
 .acp-diff { font-family: var(--acp-mono); font-size: 12px; border: 1px solid var(--acp-border); border-radius: var(--acp-radius); max-height: 360px; overflow: auto; }
@@ -341,3 +387,9 @@ th[aria-sort='ascending'] .acp-th-sort__arrow, th[aria-sort='descending'] .acp-t
 .acp-md table { border-collapse: collapse; margin: 8px 0; }
 .acp-md th, .acp-md td { border: 1px solid var(--acp-border); padding: 4px 8px; }
 .acp-grid > .acp-card, .acp-split > .acp-card, .acp-split > * + .acp-card { margin-top: 0; }
+.acp-figures { display: flex; flex-direction: column; gap: 22px; flex: 1 1 auto; padding-top: 6px; }
+.acp-figures .acp-hbars__caption { margin: 0; padding: 0; }
+.acp-figures__item { display: grid; gap: 6px; }
+.acp-figures__label { font-size: 13px; font-weight: 550; color: var(--acp-text-muted); }
+.acp-figures__item strong { font-size: 30px; line-height: 1.05; font-weight: 750; letter-spacing: -0.02em; color: var(--acp-text); }
+.acp-figures .acp-hbar__plot { flex: none; height: 10px; }
