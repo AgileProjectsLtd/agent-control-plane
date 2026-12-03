@@ -10,10 +10,7 @@ console stays up afterwards so you can look around, until you tear everything do
 
 ## What happens
 
-```mermaid
-flowchart LR
-  up["pnpm fleet up"] --> start["pnpm fleet start<br/>(10 minutes at most)"] --> report["pnpm fleet report --wait"] --> look["Look around the console"] --> down["pnpm fleet down"]
-```
+![Five steps: pnpm fleet up, pnpm fleet start (ten minutes at most), pnpm fleet report --wait, look around the console, pnpm fleet down.](images/fleet-test.svg)
 
 1. **`up`** installs ACP with an extra Cognito app client for scripted test users (`--automation-client`), turns on
    Bedrock invocation logging (metadata only), switches to live inference with a real model and small confirmed

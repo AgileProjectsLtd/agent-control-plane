@@ -5,7 +5,7 @@ Agent Control Plane (ACP) is a self-hosted control plane for AI agents that you 
 workloads you build, deploy and operate. ACP registers those agents, decides whether each controlled action is
 allowed, records what happened and reports cost and value to the people accountable for them.
 
-![People use ACP's console; ACP sits above your agents, which run on your own compute and ask ACP before controlled actions.](images/how-acp-fits.svg)
+![Agent Control Plane sits on top of your agents, providing registry, identity, policies, budgets, approvals and dashboards, all in your own AWS account. It controls your agents and never runs them.](images/how-acp-fits.svg)
 
 ## How agents and ACP work together
 
@@ -19,10 +19,14 @@ allowed, records what happened and reports cost and value to the people accounta
    evidence submitted by your own pipeline.
 5. Dashboards show runs, cost, value and coverage per agent, business unit and the whole estate.
 
+![Your agent asks to call a model or use a tool; ACP checks identity, policy and budget, and answers allowed, needs approval or denied. On an allowed model call the agent calls Amazon Bedrock itself and its usage is checked against Bedrock's log afterwards. Every decision is audited.](images/request-flow.svg)
+
 ### How model calls are governed
 
 **ACP never calls a model**, and the control plane itself needs no model: no authorisation decision is ever made by a
 model. Agents call Amazon Bedrock themselves, with their own workload role. Four controls govern those calls.
+
+![Four layers: AWS IAM limits each agent to its approved models; a permit before every model call; Bedrock's own logs as a second record; a circuit breaker on a violation.](images/control-layers.svg)
 
 1. **The model allowlist is IAM.** For each agent stage, ACP compiles a role policy that allows `bedrock:InvokeModel`
    and `bedrock:InvokeModelWithResponseStream` (which also authorise Converse and ConverseStream) only on the exact

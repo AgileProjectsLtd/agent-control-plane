@@ -34,15 +34,7 @@ demo installations), and one `services/demo-api` Lambda serves all visitors with
 The stack is a separate CDK app (`infra/cdk/bin/demo.ts`, `infra/cdk/lib/demo-stack.ts`) that the customer app never
 references.
 
-```mermaid
-flowchart LR
-  V[Visitor browser] --> CF[CloudFront]
-  CF -->|/ static| S3[(Console bucket)]
-  CF -->|/api/* /demo/*, no cache, cookies forwarded| API[HTTP API, no authorizer]
-  API --> L[demo-api Lambda]
-  L --> D[(DynamoDB: workspace-scoped items, TTL)]
-  L --> B[(S3: workspace config blobs, 1-day expiry)]
-```
+![A visitor's browser reaches CloudFront, which serves the console build from a private S3 bucket and sends /api/* and /demo/* to an HTTP API with no authorizer; one demo-api Lambda serves every visitor and keeps each visitor's workspace in DynamoDB and S3.](images/demo-architecture.svg)
 
 - **Isolation.** One shared installation, no per-visitor stacks, roles or processes. The storage layer prefixes every
   key, index and pagination cursor with the visitor's workspace scope, so every data path is scoped.
