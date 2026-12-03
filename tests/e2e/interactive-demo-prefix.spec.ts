@@ -12,6 +12,8 @@ test('console works under /demo/: assets, deep links, API calls and a prefix-sco
   await page.goto('/demo/');
   await expect(page.getByTestId('interactive-demo-banner')).toBeVisible();
   await expect(page.getByTestId('current-user')).toContainText('CEO');
+  // Under a prefix the logo leads to the site at the root of the same origin.
+  await expect(page.getByTestId('brand-website')).toHaveAttribute('href', '/');
 
   // Deep link: relative assets still resolve against <base href="/demo/">.
   await page.goto('/demo/agents/sales-proposal-assistant');

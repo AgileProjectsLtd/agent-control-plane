@@ -122,8 +122,8 @@ verified on live AWS.
    (with `aws:SourceAccount`) and carry the workload permissions boundary. They allow only the ACP agent API, the
    function's own log groups (`/aws/lambda/<agentId>-<stage>*`) and read-only grants from the agent's
    `permissions.md`, and synchronous model invocation on the exact ARNs of the agent stage's approved models.
-   Asynchronous and batch inference, Bedrock agents and flows, SES, IAM, role assumption and ACP's tables are
-   explicitly denied (see [permissions](configuration.md#permissions)). When the approved models or policy change,
+   Asynchronous and batch inference, Bedrock agents and flows, Bedrock API keys, the OpenAI-compatible endpoint,
+   SES, IAM, role assumption and ACP's tables are explicitly denied (see [permissions](configuration.md#permissions)). When the approved models or policy change,
    apply permissions again so the role matches.
 3. Deploy the functions **yourself**, named `<agentId>-sbx…` / `<agentId>-prod…` so the log permissions match, with
    the role imported as immutable in your CDK (see

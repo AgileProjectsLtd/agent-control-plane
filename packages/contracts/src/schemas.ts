@@ -410,7 +410,7 @@ export const schemas: Record<string, Schema> = {
     {
       ...header('PermissionsBoundary'),
       id: { const: 'workload-boundary' },
-      allowedCapabilities: arrayOf(enumOf(['s3-read', 'dynamodb-read', 'sqs-consume', 'logs-write', 'xray-write', 'acp-agent-api', 'bedrock-invoke']), 20, {
+      allowedCapabilities: arrayOf(enumOf(['s3-read', 'dynamodb-read', 'sqs-consume', 'logs-write', 'xray-write', 'acp-agent-api', 'bedrock-invoke', 'bedrock-default-project']), 20, {
         uniqueItems: true,
       }),
       deniedServicePrefixes: arrayOf({ type: 'string', pattern: '^[a-z0-9-]+$' }, 50, { uniqueItems: true }),

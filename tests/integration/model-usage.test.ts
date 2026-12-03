@@ -115,7 +115,8 @@ describe('IAM model allowlist from configuration', () => {
     const { h, s } = await setup();
     // Demo mode with the synthetic model: no Bedrock grant at all.
     const demo = await permissionService.compileDesired(h.ctx, s.agentId, 'production');
-    expect(JSON.stringify(demo.inlinePolicy)).not.toMatch(/bedrock:InvokeModel"/);
+    // (Deny statements name the action; the test is that nothing allows it.)
+    expect(JSON.stringify(demo.inlinePolicy.Statement.filter((st) => st.Effect === 'Allow'))).not.toMatch(/bedrock:/);
     // Live mode with a priced, preflighted Bedrock model granted in the card.
     const models = (await activeMarkdown(h, 'models'))
       .replace('modelId: REPLACE_WITH_VERIFIED_REGION_MODEL_ID', 'modelId: vendor.model-a-v1:0')

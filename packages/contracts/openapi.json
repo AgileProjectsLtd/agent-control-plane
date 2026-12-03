@@ -1834,6 +1834,55 @@
         }
       }
     },
+    "/api/v1/releases": {
+      "get": {
+        "operationId": "getApiV1Releases",
+        "summary": "Release workspace: versions of every visible agent and their runs in progress",
+        "tags": [
+          "human"
+        ],
+        "security": [
+          {
+            "cognitoJwt": []
+          }
+        ],
+        "parameters": [],
+        "x-acp-service": "control-api",
+        "x-acp-permission": "agents.read",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden or policy denied (reason code in error.code)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/agents/{id}/suspend": {
       "post": {
         "operationId": "postApiV1AgentsIdSuspend",

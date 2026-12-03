@@ -18,6 +18,7 @@ import type {
   VersionState,
   BuiltinRole,
 } from './vocabulary';
+import type { AgentCardDocument } from './generated/config-types';
 
 export interface ApiError {
   error: { code: ReasonCode; message: string; requestId: string; retryable: boolean; details?: unknown };
@@ -62,8 +63,15 @@ export interface CoverageDimension {
   lastVerifiedAt?: string;
   evidence?: string;
 }
+/**
+ * Whether ACP has checked the agent's IAM role on AWS. `not_managed`: the agent is registered only, so ACP
+ * compiles no role for it. `simulated`: checked against a simulated controller (local or demo), which is not
+ * evidence of AWS enforcement.
+ */
+export type IamVerification = 'verified' | 'simulated' | 'unverified' | 'not_managed';
 export interface Coverage {
   overall: CoverageLevel;
+  iam: IamVerification;
   model: CoverageDimension;
   tool: CoverageDimension;
   approvals: CoverageDimension;
@@ -96,9 +104,22 @@ export interface AgentSummary {
 
 export interface AgentDetail extends AgentSummary {
   purpose: string;
+  /** The Agent Card's structured front matter, as parsed by the server (what forms edit). */
+  card: AgentCardDocument;
   cardMarkdown: string;
   bindings: BindingRecord[];
   lastRunAt?: string;
+}
+
+/**
+ * The release workspace in one response, so that a screen showing every agent's releases does not ask once
+ * per agent: the versions of every agent the caller can see (retired agents left out) and the runs those
+ * agents report as in progress.
+ */
+export interface ReleaseOverview {
+  versions: Array<{ agentId: string; agentName: string; activeVersion?: string; version: ReleaseVersion }>;
+  /** Runs reported as running. Absent when the caller may not read runs. */
+  runningRuns?: RunRecord[];
 }
 
 export interface BindingRecord {

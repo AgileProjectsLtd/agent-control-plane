@@ -287,14 +287,15 @@ export function ruleProblems(rule: PolicyRule, conditions: Condition[], otherIds
 const PLAIN = /^[A-Za-z][A-Za-z0-9_.-]*$/;
 const RESERVED = /^(true|false|null|yes|no|on|off|y|n)$/i;
 
-function scalar(v: unknown): string {
+/** A YAML scalar: written bare when it is unambiguous, quoted otherwise. */
+export function scalar(v: unknown): string {
   if (typeof v === 'boolean' || typeof v === 'number') return String(v);
   const s = String(v);
   return PLAIN.test(s) && !RESERVED.test(s) ? s : JSON.stringify(s);
 }
 
 /** A value on one line (YAML flow style): `{capability: external_email, toolId: {in: [crm-write]}}`. */
-function flow(v: unknown): string {
+export function flow(v: unknown): string {
   if (Array.isArray(v)) return `[${v.map(flow).join(', ')}]`;
   if (v && typeof v === 'object')
     return `{${Object.entries(v as Record<string, unknown>)

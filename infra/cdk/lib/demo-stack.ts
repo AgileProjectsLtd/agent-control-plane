@@ -75,10 +75,14 @@ export const PUBLIC_BASE_PATH_PATTERN = /^\/[a-z0-9-]+$/;
 /** Placeholder emitted by the console build (apps/console/index.html). */
 export const CONSOLE_BASE_PLACEHOLDER = '<base href="/" />';
 
-/** Runtime console configuration (config.json) for the demo; the API base is the public prefix when path-hosted. */
-export const demoConsoleConfig = (version: string, sourceCommit: string | undefined, basePath = '') => ({
+/**
+ * Runtime console configuration (config.json) for the demo; the API base is the public prefix when path-hosted,
+ * and the console's logo leads back to the public origin's website when there is one.
+ */
+export const demoConsoleConfig = (version: string, sourceCommit: string | undefined, basePath = '', publicOrigin?: string) => ({
   mode: 'demo' as const,
   ...(basePath ? { apiUrl: basePath } : {}),
+  ...(publicOrigin ? { homeUrl: `${publicOrigin}/` } : {}),
   release: { version, sourceCommit: sourceCommit ?? null },
 });
 
@@ -240,7 +244,7 @@ export class DemoStack extends Stack {
     const consoleSources = haveConsole ? [s3deploy.Source.asset(props.consoleAssetDir, { exclude: basePath ? ['config.json', 'index.html'] : ['config.json'] })] : [];
     // Path-prefix hosting: deploy index.html with its <base href> pointing at the public prefix.
     if (haveConsole && basePath) consoleSources.push(s3deploy.Source.data('index.html', rewriteConsoleBase(readFileSync(join(props.consoleAssetDir, 'index.html'), 'utf8'), basePath)));
-    const consoleConfig = demoConsoleConfig(props.version, props.sourceCommit, basePath);
+    const consoleConfig = demoConsoleConfig(props.version, props.sourceCommit, basePath, props.publicOrigin);
     new s3deploy.BucketDeployment(this, 'DemoConsoleAssets', {
       destinationBucket: consoleBucket,
       sources: [...consoleSources, s3deploy.Source.jsonData('config.json', consoleConfig)],

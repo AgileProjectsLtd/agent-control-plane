@@ -140,9 +140,30 @@ Does not pay invoices or change accounting records.
 Agent states: `draft` → `sandbox_ready` → `in_review` → `production_active`, plus `suspended` and `retired`.
 Version states: `draft`, `tested`, `submitted`, `approved`, `active`, `superseded`, `rejected`, `withdrawn`.
 
-Register from the console (Agents → Register) or `POST /api/v1/agents`; export with `GET /api/v1/agents/{id}/card`.
+Register from the console (Agents → Add agent) or `POST /api/v1/agents`; export with `GET /api/v1/agents/{id}/card`.
 Editing (`PATCH /api/v1/agents/{id}` with `expectedRevision`) creates a new card revision; each release pins the
 revision it was created from, so draft edits never change the active production release. See [agents.md](agents.md).
+
+### Adding and editing an agent in the console
+
+**Add agent** and **Edit agent** are forms: name, ID (suggested from the name), business unit, owners, risk,
+purpose, how the agent is controlled, where it runs, its models and tools, and, under *More details*, budget,
+evaluation suite, permissions document, benefit method, success metric, tags and free-text notes. The form writes the
+Agent Card Markdown and sends it to the same endpoints, so the server remains the only validator; the card's text
+can still be pasted or edited from the same dialog. Lists to choose from come from the active configuration when the
+viewer may read it, and are typed otherwise. Editing through the form rewrites the front matter and the card's title
+and Purpose section, and keeps every other section of the body.
+
+"How it is controlled" is the card's `accessProfile` in plain words: *ACP manages its IAM role* (`iam-managed`), the
+same *on a private network* (`restricted-network`), or *Registered only* (`registered`). Every Agent Card, the
+agents list and the agent page show it as **Control**, with the state of the role: verified on AWS, simulated (local
+and demo; never evidence), not yet verified, or not managed. Agents can be filtered by control
+(`GET /api/v1/agents?control=managed|registered`) and sorted by its strength.
+
+An agent's **IAM role** tab reads the compiled role out per stage: what it allows (the agent API, its own logs, the
+approved models, the data grants), what it can never do, and who may assume it. The IAM JSON is shown and downloaded
+only on request. Creating or updating the role, or binding one you already have, needs `permissions.apply`. For a
+registered-only agent the tab says that ACP builds no role and offers only to bind the role the agent uses.
 
 ## Roles
 
@@ -203,7 +224,17 @@ deniedServicePrefixes: [bedrock-agentcore, sagemaker, ses, sesv2, iam, organizat
 resources in your account. It is a ceiling only: each role's own policy narrows it to the agent stage's approved
 models. The boundary must include this capability and must not deny the whole `bedrock` prefix; otherwise compiling the
 role of an agent with approved models fails. Asynchronous and batch inference, Bedrock agents and flows, knowledge-base
-generation, inference-profile creation and changes to invocation logging stay explicitly denied.
+generation, inference-profile creation, changes to invocation logging, Bedrock API keys
+(`bedrock:CallWithBearerToken`) and the OpenAI-compatible endpoint (`bedrock-mantle:*`) stay explicitly denied.
+
+`bedrock-default-project` is optional and off in the shipped boundary. AWS's API reference says `InvokeModel` and
+`Converse` need permission "on both the inference target and the project", while the Bedrock user guide says those
+operations do not require a project resource. If an agent with an applied role gets `AccessDenied` from Bedrock naming
+`project/default`, add this capability and apply permissions again: the boundary then also allows model invocation
+on your account's default project (`arn:aws:bedrock:*:<account>:project/default`), and each role allows it only
+while the model being called (`bedrock:ModelArn`) is one of that agent stage's approved model or inference-profile
+ARNs. It grants no model on its own, because the call must still be allowed on the model. Whether it is needed has
+not been verified on AWS.
 
 ```yaml
 kind: AgentPermissions
@@ -234,8 +265,10 @@ The compiled role:
 - allows `execute-api:Invoke` on the ACP agent API only, the function's own log groups, the compiled grants and
   synchronous model invocation on the exact foundation-model and inference-profile ARNs of the stage's approved
   models (the model allowlist; see [models](#models));
-- explicitly denies asynchronous and batch inference, Bedrock agents, flows and RetrieveAndGenerate, inference-profile
-  creation, changes to Bedrock invocation logging, SageMaker endpoint invocation, IAM, role assumption,
+- explicitly denies asynchronous inference (`bedrock:InvokeModel` on `async-invoke` resources, which is how AWS
+  authorises `StartAsyncInvoke`; it has no IAM action of its own), batch inference, Bedrock agents, flows and
+  RetrieveAndGenerate, inference-profile creation, changes to Bedrock invocation logging, Bedrock API keys, the
+  OpenAI-compatible endpoint (`bedrock-mantle`), SageMaker endpoint invocation, IAM, role assumption,
   Organizations, Marketplace, SES, changes to its own Lambda code or aliases, invocation of other functions, KMS
   decrypt, and ACP tables, buckets, queues and secrets. Because `kms:Decrypt` is denied, S3 objects encrypted with
   customer-managed KMS keys cannot be read through a direct `s3-read` grant;

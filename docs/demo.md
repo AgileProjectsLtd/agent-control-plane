@@ -93,7 +93,9 @@ For example `https://www.example.org/demo/` from an existing CloudFront distribu
   the static site stays up.
 - **Limits** (defaults, configurable via `ACP_DEMO_LIMITS`): 50 active workspaces, 100 new sessions per hour, 6 ticks
   and 120 other requests per minute per workspace, 50 events per tick, 5,000 events per workspace. Protection is
-  per-workspace and global; add per-IP limits or AWS WAF in front of CloudFront if needed.
+  per-workspace and global; add per-IP limits or AWS WAF in front of CloudFront if needed. A visitor refused a new
+  session is told the demo is at capacity. A visitor whose own workspace has used its minute's requests is told
+  "Too many requests in the last minute", and the console retries by itself.
 - **Alarms.** Lambda errors, throttles, p95 duration; API 5xx and 4xx spikes. Visible in CloudWatch, or notify a topic
   you own with `-c demoAlarmTopicArn=<existing SNS topic ARN>`.
 - **Teardown.** `cdk destroy --app "npx tsx bin/demo.ts" -c installationName=<name>`. Tables go with the stack; the

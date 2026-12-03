@@ -122,6 +122,9 @@ describe('path-prefix hosting (publicBasePath)', () => {
     expect(deployment.SourceObjectKeys).toHaveLength(3);
     expect(demoConsoleConfig('0.1.0', undefined, '/demo')).toEqual({ mode: 'demo', apiUrl: '/demo', release: { version: '0.1.0', sourceCommit: null } });
     expect(demoConsoleConfig('0.1.0', undefined)).not.toHaveProperty('apiUrl');
+    // The console's logo leads back to the website that hosts the demo.
+    expect(demoConsoleConfig('0.1.0', undefined, '/demo', 'https://site.example.org')).toMatchObject({ homeUrl: 'https://site.example.org/' });
+    expect(demoConsoleConfig('0.1.0', undefined, '/demo')).not.toHaveProperty('homeUrl');
   });
 
   it('defaults the cookie path to / without a prefix', () => {

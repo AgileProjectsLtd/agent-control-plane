@@ -25,7 +25,34 @@ const base = () => getConfig()?.apiUrl ?? '';
 /** Demo sessions use an HttpOnly cookie; other modes never send cookies. */
 export const credentialsMode = (): RequestCredentials => (getConfig()?.mode === 'demo' ? (base() ? 'include' : 'same-origin') : 'omit');
 
+// Identical reads asked for at the same moment share one request: the navigation's count of waiting
+// approvals and the Approvals screen ask for the same list on every refresh. Nothing is kept once the
+// response has arrived. A read never shares a request that began before a change was sent, or under
+// another identity, so nobody is shown what was true before their own action.
+const inFlight = new Map<string, Promise<Envelope<unknown>>>();
+/** Forget reads in progress: call when who is asking has changed in a way the request headers do not show. */
+export const forgetInFlight = (): void => inFlight.clear();
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<Envelope<T>> {
+  if (method !== 'GET') {
+    inFlight.clear();
+    try {
+      return await send<T>(method, path, body);
+    } finally {
+      inFlight.clear();
+    }
+  }
+  const key = `${base()}${path}\n${JSON.stringify(authHeaders('GET'))}`;
+  const shared = inFlight.get(key);
+  if (shared) return shared as Promise<Envelope<T>>;
+  const mine: Promise<Envelope<unknown>> = send<unknown>('GET', path).finally(() => {
+    if (inFlight.get(key) === mine) inFlight.delete(key);
+  });
+  inFlight.set(key, mine);
+  return mine as Promise<Envelope<T>>;
+}
+
+async function send<T>(method: string, path: string, body?: unknown): Promise<Envelope<T>> {
   const headers: Record<string, string> = { accept: 'application/json', ...authHeaders(method) };
   if (body !== undefined) headers['content-type'] = 'application/json';
   const res = await fetch(`${base()}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), credentials: credentialsMode() });
@@ -71,6 +98,18 @@ export async function download(path: string, fallbackName: string): Promise<void
   const a = document.createElement('a');
   a.href = url;
   a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** Saves text the page already holds as a file, without asking the server again. */
+export function saveFile(filename: string, text: string, type = 'text/plain'): void {
+  const url = URL.createObjectURL(new Blob([text], { type: `${type};charset=utf-8` }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
   document.body.appendChild(a);
   a.click();
   a.remove();

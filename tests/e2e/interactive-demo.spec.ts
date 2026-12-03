@@ -23,6 +23,8 @@ async function pause(page: Page) {
 test('anonymous visitor lands on the seeded console with the CEO dashboard and release version', async ({ page }) => {
   await land(page);
   await expect(page.getByTestId('demo-release')).toContainText(/Release \d+\.\d+\.\d+ \(([0-9a-f]{7}|unknown commit)\)/);
+  // The logo leads back to the website, not to a screen of the demo.
+  await expect(page.getByTestId('brand-website')).toHaveAttribute('href', 'https://agentcontrolplane.app/');
   await expect(page.getByRole('tab', { name: 'CEO dashboard' })).toBeVisible();
   await expect(page.getByText('Registered agents').first()).toBeVisible();
   // CEO has no mutation controls: no Policies navigation and no Suspend button.
@@ -165,4 +167,69 @@ test('the demo serves the real console build (same bundle as the installed produ
   // Machine and deployment APIs do not exist in demo mode.
   expect((await request.post('/agent/v1/runs', { data: {} })).status()).toBe(404);
   expect((await request.get('/deploy/v1/agents/x/releases/1/manifest')).status()).toBe(404);
+});
+
+test('agents say how they are controlled: managed and registered-only are told apart, filtered and sorted', async ({ page }) => {
+  await land(page);
+  await pause(page);
+  await page.goto('/agents');
+  const cards = page.getByTestId('agent-card');
+  await expect(cards).toHaveCount(16);
+  await expect(page.locator('[data-testid="agent-control"][data-control="registered"]')).toHaveCount(3);
+  // A managed role in the demo is checked by a simulated controller, and the card says so.
+  await expect(cards.filter({ hasText: 'Invoice Processing' }).getByTestId('agent-control')).toContainText('IAM managed by ACP');
+  await expect(cards.filter({ hasText: 'Invoice Processing' }).getByTestId('agent-control')).toContainText('Role simulated, not AWS evidence');
+
+  await page.getByLabel('Control', { exact: true }).selectOption('registered');
+  await expect(cards).toHaveCount(3);
+  await expect(page.locator('[data-testid="agent-control"][data-control="managed"]')).toHaveCount(0);
+  await page.getByLabel('Control', { exact: true }).selectOption('managed');
+  await expect(cards).toHaveCount(13);
+  await page.getByLabel('Control', { exact: true }).selectOption('');
+
+  // Sorted by control, strongest first: the registered-only agents come last, and first when the order is turned.
+  await page.getByLabel('Sort agents by').selectOption('control');
+  await expect(cards.nth(0).getByTestId('agent-control')).toHaveAttribute('data-control', 'managed');
+  await expect(cards.nth(12).getByTestId('agent-control')).toHaveAttribute('data-control', 'managed');
+  await expect(cards.nth(13).getByTestId('agent-control')).toHaveAttribute('data-control', 'registered');
+  await page.getByTestId('agent-sort-dir').click();
+  await expect(cards.nth(0).getByTestId('agent-control')).toHaveAttribute('data-control', 'registered');
+  await expect(cards.nth(2).getByTestId('agent-control')).toHaveAttribute('data-control', 'registered');
+  await expect(cards.nth(3).getByTestId('agent-control')).toHaveAttribute('data-control', 'managed');
+});
+
+
+test('too many requests during start-up is said as such and retried, not reported as a full demo', async ({ page }) => {
+  // The first workspace request is refused the way the per-workspace request allowance refuses it.
+  let refused = 0;
+  await page.route('**/api/v1/me', (route) => {
+    if (refused++ === 0) return route.fulfill({ status: 429, json: { error: { code: 'rate_limited', message: 'Too many requests; slow down.', retryable: true } } });
+    return route.continue();
+  });
+  await page.goto('/');
+  await expect(page.getByTestId('demo-retrying')).toContainText('Too many requests in the last minute. Retrying in a few seconds.');
+  await expect(page.getByText(/at capacity/i)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+  // Nobody presses anything: the console opens by itself on the next try.
+  await expect(page.getByTestId('current-user')).toContainText('CEO', { timeout: 15_000 });
+  expect(refused).toBeGreaterThan(1);
+});
+
+test('the releases screen loads its data in a few requests', async ({ page }) => {
+  await land(page);
+  await pause(page);
+  await viewAs(page, 'cto', 'CTO');
+  const calls: string[] = [];
+  page.on('request', (r) => {
+    const path = new URL(r.url()).pathname;
+    if (path.includes('/api/v1/')) calls.push(path.slice(path.indexOf('/api/v1/')));
+  });
+  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Sandbox & Releases' }).click();
+  await expect(page.getByRole('heading', { name: 'Sandbox & Releases' })).toBeVisible();
+  await expect(page.getByRole('table').first()).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  expect(calls).toContain('/api/v1/releases');
+  // One request for the versions and runs of every agent, one for approvals: not one set per agent.
+  expect(calls.filter((c) => /^\/api\/v1\/agents\/[^/]+\/(versions|runs)/.test(c))).toEqual([]);
+  expect(calls.length).toBeLessThan(8);
 });
