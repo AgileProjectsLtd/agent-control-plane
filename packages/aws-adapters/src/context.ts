@@ -2,10 +2,10 @@
 // Builds the AWS application context for a Lambda from LAMBDA_ENV variables. Each service
 // requests only the adapters it is permitted to use (IAM grants mirror these choices).
 import { LAMBDA_ENV, secretPrefix } from '@acp/contracts';
-import { SyntheticModelProvider, consoleLogger, systemClock, type AppContext, type InstallationInfo } from '@acp/core';
+import { consoleLogger, systemClock, type AppContext, type InstallationInfo } from '@acp/core';
 import { DynamoDbTableStore } from './dynamodb-store';
 import { S3BlobStore } from './s3-blob-store';
-import { BedrockConverseProvider, BedrockModelInspector } from './bedrock';
+import { BedrockLoggingConfigInspector, BedrockModelInspector } from './bedrock';
 import { SesEmailSender } from './ses';
 import { SqsQueuePublisher } from './sqs';
 import { IamControllerClient } from './iam';
@@ -13,8 +13,8 @@ import { LambdaDeploymentVerifier } from './lambda-verifier';
 import { CognitoDirectory } from './cognito';
 
 export interface AwsContextOptions {
-  /** Real Bedrock inference (model gateway only). The synthetic demo provider is always available. */
-  bedrock?: boolean;
+  /** Read the account's Bedrock model invocation logging configuration (metadata only). */
+  bedrockLogging?: boolean;
   modelInspector?: boolean;
   email?: boolean;
   iam?: boolean;
@@ -61,9 +61,8 @@ export function createAwsContext(env: Env, opts: AwsContextOptions, invokedFunct
     clock: systemClock,
     log: consoleLogger,
     installation,
-    models: { 'synthetic-demo': new SyntheticModelProvider() },
   };
-  if (opts.bedrock) ctx.models['aws-bedrock'] = new BedrockConverseProvider();
+  if (opts.bedrockLogging) ctx.bedrockLogging = new BedrockLoggingConfigInspector(required(env, LAMBDA_ENV.bedrockLogBucket));
   if (opts.modelInspector) ctx.modelInspector = new BedrockModelInspector();
   if (opts.email) ctx.email = new SesEmailSender(undefined, env[LAMBDA_ENV.sesConfigurationSet] || undefined);
   if (opts.iam) ctx.iam = new IamControllerClient(required(env, LAMBDA_ENV.iamControllerFunction));

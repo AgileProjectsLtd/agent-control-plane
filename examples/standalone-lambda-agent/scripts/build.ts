@@ -22,8 +22,9 @@ export async function buildArtifact(outDir = join(root, 'dist')): Promise<{ zipP
     minify: false,
     sourcemap: false,
     legalComments: 'none',
-    // Provided by the Lambda Node.js runtime.
-    external: ['@aws-sdk/*'],
+    // Provided by the Lambda Node.js runtime. The Bedrock runtime client is bundled at the pinned version so
+    // Converse `requestMetadata` (which ACP uses to match calls to permits) is always sent.
+    external: ['@aws-sdk/client-dynamodb', '@aws-sdk/credential-provider-node'],
     banner: { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" },
     // Keep output path-independent so builds are reproducible across machines.
     absWorkingDir: root,

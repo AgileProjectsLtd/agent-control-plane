@@ -6,7 +6,7 @@ import type { Permission } from './vocabulary';
 export type RouteAuth = 'jwt' | 'iam-workload' | 'iam-deployer';
 export type ServiceName =
   | 'control-api'
-  | 'model-gateway'
+  | 'model-permits'
   | 'tool-gateway'
   | 'run-api'
   | 'approvals'
@@ -75,6 +75,8 @@ export const ROUTES: RouteDef[] = [
   h('POST', '/api/v1/agents/{id}/suspend', 'control-api', 'Stop future controlled actions', 'agents.suspend', [200, 401, 403, 409]),
   h('POST', '/api/v1/agents/{id}/resume', 'control-api', 'Explicit authorised resume with revalidation', 'agents.suspend', [200, 401, 403, 409, 422]),
   h('POST', '/api/v1/agents/{id}/retire', 'control-api', 'Retire an agent (history retained)', 'agents.retire', [200, 401, 403, 409]),
+  h('GET', '/api/v1/agents/{id}/model-breaker', 'control-api', 'Model circuit breaker state per stage', 'agents.read'),
+  h('POST', '/api/v1/agents/{id}/model-breaker/reset', 'control-api', 'Resume model access after a tripped circuit breaker has been investigated', 'agents.suspend', [200, 401, 403, 404, 409, 422]),
   h('POST', '/api/v1/suspensions', 'control-api', 'Bulk suspend by business unit, model or capability', 'agents.suspend', [200, 401, 403, 422]),
   h('GET', '/api/v1/agents/{id}/permissions', 'control-api', 'Desired and observed IAM, evidence and coverage', 'permissions.read', [200, 401, 403, 404]),
   h('POST', '/api/v1/agents/{id}/permissions/reconcile', 'control-api', 'Request scoped IAM verification', 'permissions.read', [202, 401, 403, 404]),
@@ -107,7 +109,8 @@ export const ROUTES: RouteDef[] = [
   h('GET', '/api/v1/audit-export', 'reporting-api', 'Scoped CSV export of audit events', 'audit.read'),
 
   m('POST', '/agent/v1/runs', 'run-api', 'Register a reported run (no execution)', [201, 200, 401, 403, 409, 422, 429, 503]),
-  m('POST', '/agent/v1/runs/{id}/model', 'model-gateway', 'Controlled Bedrock inference', [200, 401, 403, 404, 409, 422, 429, 502, 503]),
+  m('POST', '/agent/v1/runs/{id}/model-permits', 'model-permits', 'Ask permission for one model call: checks policy, the model allowlist and budget, reserves worst-case cost (ACP never calls the model)', [201, 200, 401, 403, 404, 409, 422, 429, 503]),
+  m('POST', '/agent/v1/runs/{id}/model-permits/{permitId}/usage', 'model-permits', 'Report the actual usage of a permitted model call; settles the reservation', [200, 401, 403, 404, 409, 422]),
   m('POST', '/agent/v1/runs/{id}/tools/{toolId}', 'tool-gateway', 'Controlled tool request', [200, 202, 401, 403, 404, 409, 422, 429, 503]),
   m('GET', '/agent/v1/runs/{id}/actions/{actionId}', 'run-api', 'Poll approval/tool outcome', [200, 401, 403, 404]),
   m('POST', '/agent/v1/runs/{id}/heartbeat', 'run-api', 'Heartbeat and telemetry events', [202, 401, 403, 404, 422]),

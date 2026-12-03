@@ -34,9 +34,32 @@ describe('SDK against the ACP HTTP API (in-process harness)', () => {
     expect(again.replayed).toBe(true);
     const fixture = await ac.invokeTool(run.id, 'fixture-invoices', { input: { resourceId: 'inv-1001' }, idempotencyKey: 'sdk-task-1:fx' });
     expect(fixture.status).toBe('succeeded');
-    const out = await ac.invokeModel(run.id, { model: 'demo-model', messages: [{ role: 'user', content: [{ text: 'Review inv-1001' }] }], maxOutputTokens: 128, idempotencyKey: 'sdk-task-1:m' });
-    expect(out.model.synthetic).toBe(true);
-    expect(JSON.parse(out.output!.content[0]!.text).invoiceId).toBe('inv-1001');
+    // ACP never calls the model: the agent gets a permit, calls the (synthetic) model itself and reports usage.
+    const prompt = 'Review inv-1001 (prompt text never sent to ACP)';
+    const seen: Array<{ modelId: string; requestMetadata: Record<string, string>; maxTokens: number }> = [];
+    const out = await ac.withModelPermit(run.id, { model: 'demo-model', maxInputTokens: 2_000, maxOutputTokens: 128, idempotencyKey: 'sdk-task-1:m' }, async (permit) => {
+      seen.push({ modelId: permit.invokeModelId, requestMetadata: permit.requestMetadata, maxTokens: permit.maxOutputTokens });
+      return { result: JSON.stringify({ invoiceId: 'inv-1001', exceptions: [], recommendation: 'approve' }), usage: { inputTokens: prompt.length, outputTokens: 20, latencyMs: 5 } };
+    });
+    expect(out.permit.model).toMatchObject({ ref: 'demo-model', provider: 'synthetic-demo', synthetic: true });
+    expect(seen).toEqual([{ modelId: 'acp-synthetic-v1', requestMetadata: { acpPermitId: out.permit.permitId, acpRunId: run.id }, maxTokens: 128 }]);
+    expect(out.permit.reservedMicroUsd).toBe(0);
+    expect(JSON.parse(out.result).invoiceId).toBe('inv-1001');
+    const permitAction = await ac.getAction(run.id, out.permit.permitId);
+    expect(permitAction).toMatchObject({ type: 'model', target: 'demo-model', status: 'succeeded' });
+    const usageEvent = await h.ctx.store.get('ledger', `USAGE#${out.permit.permitId}`, 'META');
+    expect(usageEvent).toMatchObject({ runId: run.id, modelRef: 'demo-model', inputTokens: prompt.length, outputTokens: 20, costMicroUsd: 0, tokensSource: 'synthetic' });
+    expect(JSON.stringify(usageEvent)).not.toContain(prompt);
+    // Replaying the permit request returns the same permit; a second report is already settled.
+    const replay = await ac.requestModelPermit(run.id, { model: 'demo-model', maxInputTokens: 2_000, maxOutputTokens: 128, idempotencyKey: 'sdk-task-1:m' });
+    expect(replay).toMatchObject({ permitId: out.permit.permitId, replayed: true });
+    expect((await ac.reportModelUsage(run.id, replay.permitId, { status: 'succeeded', inputTokens: 1, outputTokens: 1 })).status).toBe('already_settled');
+    // A permit the agent decides not to use is released.
+    const unused = await ac.requestModelPermit(run.id, { model: 'demo-model', maxInputTokens: 100, maxOutputTokens: 16, idempotencyKey: 'sdk-task-1:m2' });
+    expect((await ac.reportModelUsage(run.id, unused.permitId, { status: 'not_called' })).status).toBe('released');
+    const ungranted = await ac.requestModelPermit(run.id, { model: 'primary-model', maxInputTokens: 100, maxOutputTokens: 16, idempotencyKey: 'sdk-task-1:m3' }).catch((e) => e);
+    expect(ungranted).toBeInstanceOf(PolicyDeniedError);
+    expect(ungranted.code).toBe('model_not_granted');
     const denied = await ac.invokeTool(run.id, 'record-write', { input: { recordId: 'inv-1001', fields: { paid: true } }, idempotencyKey: 'sdk-task-1:w' }).catch((e) => e);
     expect(denied).toBeInstanceOf(PolicyDeniedError);
     expect(denied.code).toBe('policy_denied');
@@ -48,6 +71,21 @@ describe('SDK against the ACP HTTP API (in-process harness)', () => {
     await ac.reportOutcome(run.id, { outcomeId: 'o1', type: 'reviewed_invoice_accepted', success: true });
     const done = await ac.completeRun(run.id, { technicalStatus: 'succeeded', functionalStatus: 'passed' });
     expect(done.status).toBe('succeeded');
+    const detail = await h.as('owner').get(`/api/v1/runs/${run.id}`);
+    expect(detail.status).toBe(200);
+    expect(detail.body.data.run).toMatchObject({ modelCalls: 2, totalTokens: prompt.length + 20, costMicroUsd: 0 });
+    expect(detail.text).not.toContain(prompt);
+  });
+
+  it('reporting more tokens than the permit allowed suspends model access', async () => {
+    const h = await createHarness();
+    const s = await governedReleaseScenario(h);
+    const ac = new AgentControlPlaneClient({ endpoint: 'http://localhost', region: 'us-east-1', unsigned: true, fetch: harnessFetch(h, s.prodRoleArn, s.prodRoleId), sleep: async () => undefined });
+    const run = await ac.startRun({ idempotencyKey: 'sdk-over' });
+    await ac.withModelPermit(run.id, { model: 'demo-model', maxInputTokens: 10, maxOutputTokens: 10, idempotencyKey: 'sdk-over:m1' }, async () => ({ result: null, usage: { inputTokens: 10, outputTokens: 50 } }));
+    const next = await ac.requestModelPermit(run.id, { model: 'demo-model', maxInputTokens: 10, maxOutputTokens: 10, idempotencyKey: 'sdk-over:m2' }).catch((e) => e);
+    expect(next).toBeInstanceOf(PolicyDeniedError);
+    expect(next.code).toBe('model_access_suspended');
   });
 
   it('is denied for an unregistered role', async () => {

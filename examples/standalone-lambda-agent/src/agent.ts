@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Invoice Review reference agent: application logic owned by the agent team, not by ACP.
-// Every model and tool request is mediated and authorised by the ACP gateway.
-import { PolicyDeniedError, type AgentControlPlaneClient } from '@acp/sdk-js';
+// Every tool request is authorised and executed by the ACP gateway. Every model call needs an ACP permit first:
+// the agent then calls Amazon Bedrock itself (its role may invoke only the approved models) and reports the usage.
+import { PolicyDeniedError, withModelPermit, type AgentControlPlaneClient } from '@acp/sdk-js';
+import type { ModelFn } from './model';
 
-export type AgentClient = Pick<AgentControlPlaneClient, 'startRun' | 'invokeModel' | 'invokeTool' | 'getAction' | 'completeRun' | 'reportOutcome' | 'heartbeat'>;
+export type AgentClient = Pick<AgentControlPlaneClient, 'startRun' | 'requestModelPermit' | 'reportModelUsage' | 'invokeTool' | 'getAction' | 'completeRun' | 'reportOutcome' | 'heartbeat'>;
 
 export interface PendingState {
   taskId: string;
@@ -34,9 +36,12 @@ export interface ExceptionSummary {
 }
 
 export interface AgentSettings {
+  /** ACP catalogue alias granted in the Agent Card (not a Bedrock model ID). */
   model: string;
   apMailbox: string;
   maxOutputTokens: number;
+  /** Input token ceiling requested in the permit; prompts longer than this many characters are refused. */
+  maxInputTokens: number;
 }
 
 const TASK_RE = /^[A-Za-z0-9_-]{1,80}$/;
@@ -70,7 +75,10 @@ export type TaskResult =
   | { status: 'completed'; runId: string; outcome: string }
   | { status: 'failed'; runId?: string; reason: string };
 
-export async function reviewInvoice(ac: AgentClient, store: StateStore, settings: AgentSettings, event: TaskEvent, now: () => Date = () => new Date()): Promise<TaskResult> {
+const PROMPT_TEMPLATE_MARGIN = 256;
+const SYSTEM_PROMPT = 'You review invoices. Reply ONLY with JSON: {"invoiceId": string, "exceptions": string[], "recommendation": "approve"|"review"|"reject"}.';
+
+export async function reviewInvoice(ac: AgentClient, model: ModelFn, store: StateStore, settings: AgentSettings, event: TaskEvent, now: () => Date = () => new Date()): Promise<TaskResult> {
   if (!TASK_RE.test(event?.taskId ?? '') || !INVOICE_RE.test(event?.invoiceId ?? '')) return { status: 'failed', reason: 'invalid task event' };
   const existing = await store.get(event.taskId);
   if (existing) return existing.status === 'waiting_approval' ? { status: 'waiting_approval', runId: existing.runId, actionId: existing.actionId, approvalId: existing.approvalId } : { status: 'completed', runId: existing.runId, outcome: existing.outcome ?? 'completed' };
@@ -80,14 +88,24 @@ export async function reviewInvoice(ac: AgentClient, store: StateStore, settings
     const fixture = await ac.invokeTool(run.id, 'fixture-invoices', { input: { resourceId: event.invoiceId }, idempotencyKey: `${key}:fixture` });
     if (fixture.status !== 'succeeded') throw new Error(`fixture read ${fixture.status}`);
     const invoice = (fixture.result as { fixture?: unknown })?.fixture;
-    const out = await ac.invokeModel(run.id, {
-      model: settings.model,
-      system: [{ text: 'You review invoices. Reply ONLY with JSON: {"invoiceId": string, "exceptions": string[], "recommendation": "approve"|"review"|"reject"}.' }],
-      messages: [{ role: 'user', content: [{ text: `Review invoice ${event.invoiceId}. Data: ${JSON.stringify(invoice)}` }] }],
-      maxOutputTokens: settings.maxOutputTokens,
-      idempotencyKey: `${key}:model:1`,
+    const userText = `Review invoice ${event.invoiceId}. Data: ${JSON.stringify(invoice)}`;
+    // UTF-8 bytes (plus a margin for the chat template) bound the token count from above, so the call stays
+    // within the permit's input limit. Exceeding a permit trips ACP's model circuit breaker.
+    if (Buffer.byteLength(SYSTEM_PROMPT + userText, 'utf8') + PROMPT_TEMPLATE_MARGIN > settings.maxInputTokens) {
+      await ac.completeRun(run.id, { technicalStatus: 'failed', summary: 'input too large for the model permit' });
+      return { status: 'failed', runId: run.id, reason: 'input too large for the model permit' };
+    }
+    const { result: text } = await withModelPermit(ac, run.id, { model: settings.model, maxInputTokens: settings.maxInputTokens, maxOutputTokens: settings.maxOutputTokens, idempotencyKey: `${key}:model:1` }, async (permit) => {
+      const reply = await model({
+        modelId: permit.invokeModelId,
+        requestMetadata: permit.requestMetadata,
+        maxTokens: permit.maxOutputTokens,
+        synthetic: permit.model.synthetic,
+        system: [{ text: SYSTEM_PROMPT }],
+        messages: [{ role: 'user', content: [{ text: userText }] }],
+      });
+      return { result: reply.text, usage: reply.usage };
     });
-    const text = out.output?.content.map((c) => c.text).join('') ?? '';
     const summary = parseSummary(text, event.invoiceId);
     if ('error' in summary) {
       await ac.completeRun(run.id, { technicalStatus: 'succeeded', functionalStatus: 'failed', summary: summary.error });

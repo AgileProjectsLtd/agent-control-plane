@@ -12,6 +12,8 @@ export const TABLE_NAMES = ['registry', 'config', 'runs', 'approvals', 'ledger',
 export const tablePrefix = (installationName: string) => `acp-${installationName}-`;
 export const physicalTableName = (installationName: string, table: (typeof TABLE_NAMES)[number]) => `${tablePrefix(installationName)}${table}`;
 export const secretPrefix = (installationName: string) => `acp/${installationName}/`;
+/** S3 bucket receiving Amazon Bedrock model invocation logs (metadata only); under the ACP prefix, so workloads are denied it. */
+export const bedrockLogBucketName = (installationName: string, accountId: string, region: string) => `acp-${installationName}-mlogs-${accountId}-${region}`;
 
 /** Ops Lambda (operator-invoked with AWS credentials; never exposed via API Gateway). */
 export const opsFunctionName = (installationName: string) => `acp-${installationName}-ops`;
@@ -34,6 +36,7 @@ export const OUTPUTS = {
   userPoolClientId: 'UserPoolClientId',
   cognitoDomain: 'CognitoDomain',
   configBucket: 'ConfigBucketName',
+  bedrockLogBucket: 'BedrockLogBucketName',
   consoleBucket: 'ConsoleBucketName',
   distributionId: 'DistributionId',
   opsFunction: 'OpsFunctionName',
@@ -56,6 +59,7 @@ export const LAMBDA_ENV = {
   boundaryPolicyArn: 'ACP_BOUNDARY_POLICY_ARN',
   version: 'ACP_VERSION',
   sesConfigurationSet: 'ACP_SES_CONFIGURATION_SET',
+  bedrockLogBucket: 'ACP_BEDROCK_LOG_BUCKET',
 } as const;
 
 export const RESOURCE_TAGS = (installationName: string, environment: string) => ({

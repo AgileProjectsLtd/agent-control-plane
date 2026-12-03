@@ -4,8 +4,8 @@
 > CDK app, its own state table and its own pipeline. Agent Control Plane (ACP) controls it — registry,
 > identity, policy, budgets, approvals, release governance — but never builds, deploys, schedules or runs it.
 
-The agent reads a **synthetic** invoice fixture through the ACP tool gateway, asks the ACP model gateway for a
-structured exception summary, validates that output as untrusted input, drafts an email (no delivery), and
+The agent reads a **synthetic** invoice fixture through the ACP tool gateway, gets a structured exception
+summary from a model, validates that output as untrusted input, drafts an email (no delivery), and
 requests a **simulated** outbound email, which waits for human approval. It persists `runId`/`actionId` in its
 own table and a scheduled resume function completes the run once the approval is decided — it never holds a
 request open waiting for a human.
@@ -13,10 +13,32 @@ request open waiting for a human.
 | Path | Purpose |
 |---|---|
 | `src/agent.ts` | Application logic (`reviewInvoice`, `resumePending`) against the SDK interface |
+| `src/model.ts` | The agent's own model call: Amazon Bedrock Converse (default) and a stand-in for ACP's synthetic `demo-model` |
 | `src/handler.ts` | Lambda entry points `handler` (task) and `resume` (schedule) |
 | `src/state-dynamodb.ts` | Resume state in the agent's own DynamoDB table |
 | `scripts/build.ts` | esbuild bundle → deterministic zip → SHA-256 digest |
 | `infra/` | Separate CDK app: one stack per stage, imported ACP workload role, published version + `live` alias |
+
+## Model calls
+
+ACP never calls the model. The workload role that ACP creates for this agent may invoke **only the Bedrock
+models approved for it** (`bedrock:InvokeModel` / `InvokeModelWithResponseStream` on those model and inference-profile ARNs only), and
+every call additionally needs an ACP **permit** and a **usage report**. `reviewInvoice` uses the SDK's
+`withModelPermit`:
+
+1. `requestModelPermit` — ACP checks policy, the model grant and the budget and reserves the worst-case cost
+   (`maxInputTokens` / `maxOutputTokens`). Denials come back as `PolicyDeniedError` / `BudgetExceededError`.
+2. The agent calls Bedrock itself (`ConverseCommand` with `modelId: permit.invokeModelId`,
+   `requestMetadata: permit.requestMetadata`, `inferenceConfig.maxTokens: permit.maxOutputTokens`).
+   `requestMetadata` lets ACP match the call in Bedrock invocation logs.
+3. `reportModelUsage` with the token counts Bedrock returned (`failed` if the call threw).
+
+The agent refuses prompts that could exceed the permit's input limit (`MAX_INPUT_TOKENS`, default 8000):
+using more tokens than a permit allows trips ACP's model circuit breaker, and permits that are never reported
+are charged at the full reserved amount after 15 minutes. With the default `ACP_MODEL=demo-model` (ACP demo
+inference mode only) the permit is marked synthetic and `src/model.ts` returns a labelled synthetic reply
+instead of calling Bedrock. The Bedrock runtime client is bundled at the pinned version so `requestMetadata`
+is always sent.
 
 ## Governed flow
 
@@ -69,8 +91,8 @@ Then revoke bindings / retire the agent in ACP. The workload roles belong to ACP
 
 ## Known limitation: resume-state writes
 
-The ACP-compiled workload policy and permissions boundary allow only the ACP agent API, the function's own logs
-and *read-only* direct grants (`s3-read`, `dynamodb-read`, `sqs-consume`). Writing this agent's own resume-state
+The ACP-compiled workload policy and permissions boundary allow only the ACP agent API, invocation of the
+approved Bedrock models, the function's own logs and *read-only* direct grants (`s3-read`, `dynamodb-read`, `sqs-consume`). Writing this agent's own resume-state
 table therefore **requires a write grant that the capability vocabulary does not yet include**. Until it does,
 either run without durable state (approvals then resolve but the run stays `running` until marked stale), or use
 an adopted customer-owned role that adds scoped `dynamodb:GetItem/PutItem/Query` on this table only — ACP's drift
@@ -78,5 +100,5 @@ check will report the extra policy.
 
 ## Testing
 
-`pnpm vitest run examples/standalone-lambda-agent` exercises the agent logic with a fake SDK client, the
-deterministic zip, and a CDK synthesis assertion. Live AWS deployment of this example has **not** been run.
+`pnpm vitest run examples/standalone-lambda-agent` exercises the agent logic with a fake SDK client and a fake
+model function, the deterministic zip, and a CDK synthesis assertion. Live AWS deployment of this example has **not** been run.

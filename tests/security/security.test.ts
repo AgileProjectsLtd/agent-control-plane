@@ -15,7 +15,7 @@ describe('A22 IDOR and data minimisation', () => {
     const b = await governedReleaseScenario(h, { agentId: 'second-agent', businessUnitId: 'operations' });
     const runA = await externalAgentRun(h, a.prodRoleArn, a.prodRoleId, 'a1');
     const agentB = h.role(b.prodRoleArn, b.prodRoleId);
-    expect((await agentB.post(`/agent/v1/runs/${runA.runId}/model`, { model: 'demo-model', messages: [{ role: 'user', content: [{ text: 'x' }] }], maxOutputTokens: 10, idempotencyKey: 'k' })).status).toBe(404);
+    expect((await agentB.post(`/agent/v1/runs/${runA.runId}/model-permits`, { model: 'demo-model', maxInputTokens: 10, maxOutputTokens: 10, idempotencyKey: 'k' })).status).toBe(404);
     expect((await agentB.get(`/agent/v1/runs/${runA.runId}/actions/${runA.approvalActionId}`)).status).toBe(404);
     expect((await agentB.post(`/agent/v1/runs/${runA.runId}/complete`, { technicalStatus: 'failed' })).status).toBe(404);
     // A deployer for agent B cannot fetch agent A's manifest.

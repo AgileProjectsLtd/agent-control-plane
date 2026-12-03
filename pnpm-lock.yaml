@@ -78,18 +78,27 @@ importers:
       '@acp/sdk-js':
         specifier: workspace:*
         version: link:../../packages/sdk-js
+      '@aws-sdk/client-bedrock-runtime':
+        specifier: 3.1183.0
+        version: 3.1183.0
 
   examples/external-sdk-agent:
     dependencies:
       '@acp/sdk-js':
         specifier: workspace:*
         version: link:../../packages/sdk-js
+      '@aws-sdk/client-bedrock-runtime':
+        specifier: 3.1183.0
+        version: 3.1183.0
 
   examples/standalone-lambda-agent:
     dependencies:
       '@acp/sdk-js':
         specifier: workspace:*
         version: link:../../packages/sdk-js
+      '@aws-sdk/client-bedrock-runtime':
+        specifier: 3.1183.0
+        version: 3.1183.0
     devDependencies:
       '@types/aws-lambda':
         specifier: 8.10.164
@@ -413,7 +422,7 @@ importers:
         specifier: 8.10.164
         version: 8.10.164
 
-  services/model-gateway:
+  services/model-permits:
     dependencies:
       '@acp/aws-adapters':
         specifier: workspace:*

@@ -60,6 +60,7 @@ export type RunState = (typeof RUN_STATES)[number];
 
 export const ACTION_STATES = [
   'allowed',
+  'permitted',
   'denied',
   'waiting_approval',
   'dispatching',
@@ -206,6 +207,12 @@ export const REASON_CODES = [
   'sandbox_real_side_effect',
   'invalid_tool_input',
   'resource_not_allowed',
+  // model permits and usage reconciliation
+  'model_access_suspended',
+  'permit_expired',
+  'permit_exceeded',
+  'unpermitted_model_call',
+  'usage_underreported',
   // budgets
   'budget_exceeded',
   'budget_contention',
@@ -334,4 +341,7 @@ export const LIMITS = {
   pageSizeMax: 200,
   idempotencyKeyMaxLength: 200,
   approvalDefaultTtlSeconds: 24 * 3600,
+  /** A model permit must be used and reported within this time; unreported permits are charged in full. */
+  modelPermitTtlSeconds: 15 * 60,
+  maxInputTokensCeiling: 1_000_000,
 } as const;

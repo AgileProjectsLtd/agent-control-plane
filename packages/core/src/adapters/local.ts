@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // In-memory and simulated adapters for tests and the explicitly labelled local demo.
 // None of these provide AWS enforcement evidence; all report `simulated: true`.
-import { createHash } from 'node:crypto';
 import type { CompiledWorkloadRole, ObservedRole } from '@acp/iam-policy-compiler';
 import type {
   BlobStore,
@@ -13,9 +12,8 @@ import type {
   IdentityDirectory,
   LambdaObservation,
   ModelCatalogueInspector,
-  ModelInvocation,
-  ModelProvider,
-  ModelResult,
+  BedrockLoggingInspector,
+  BedrockLoggingStatus,
   QueueMessage,
   QueuePublisher,
 } from '../ports';
@@ -32,42 +30,10 @@ export class InMemoryBlobStore implements BlobStore {
   }
 }
 
-/**
- * Deterministic synthetic model. Never calls a provider, always zero cost, every
- * response labelled synthetic. Usage is computed from text length so budgets and
- * dashboards can be exercised end to end in demo mode.
- */
-export class SyntheticModelProvider implements ModelProvider {
-  readonly name = 'synthetic-demo' as const;
-  /** Test hooks. */
-  failNext?: 'rejected' | 'ambiguous';
-  calls = 0;
-  async invoke(req: ModelInvocation): Promise<ModelResult> {
-    this.calls++;
-    if (this.failNext) {
-      const mode = this.failNext;
-      this.failNext = undefined;
-      const { ProviderAmbiguousError, ProviderRejectedError } = await import('../ports');
-      if (mode === 'rejected') throw new ProviderRejectedError('synthetic rejection');
-      throw new ProviderAmbiguousError('synthetic timeout after dispatch');
-    }
-    const lastUser = [...req.messages].reverse().find((m) => m.role === 'user');
-    const prompt = lastUser?.content.map((c) => c.text).join('\n') ?? '';
-    const digest = createHash('sha256').update(prompt).digest('hex').slice(0, 8);
-    const invoiceId = /inv-\d{4}/.exec(prompt)?.[0];
-    const text = invoiceId
-      ? JSON.stringify({ invoiceId, exceptions: ['synthetic: purchase order check required'], recommendation: 'review', synthetic: true })
-      : `[synthetic response ${digest}] This is deterministic demo output; no model was invoked.`;
-    const inputTokens = Math.max(1, Math.ceil(Buffer.byteLength(prompt, 'utf8') / 4));
-    const outputTokens = Math.min(req.maxOutputTokens, Math.max(1, Math.ceil(text.length / 4)));
-    return {
-      outputText: text,
-      stopReason: 'end_turn',
-      usage: { inputTokens, outputTokens, cacheReadTokens: 0, cacheWriteTokens: 0 },
-      latencyMs: 5,
-      providerRequestId: `synthetic-${digest}`,
-      effectiveModelId: req.modelId,
-    };
+/** Simulated Bedrock invocation-logging status (local and demo). Never counts as verified evidence. */
+export class SimulatedBedrockLogging implements BedrockLoggingInspector {
+  async status(): Promise<BedrockLoggingStatus> {
+    return { enabled: true, deliveredToAcp: true, contentDelivery: false, detail: 'simulated: no AWS account', simulated: true };
   }
 }
 

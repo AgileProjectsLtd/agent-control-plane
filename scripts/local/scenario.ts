@@ -90,22 +90,15 @@ export async function governedReleaseScenario(h: Harness, opts: { agentId?: stri
   };
 }
 
-/** Simulated external workload: start a run, call the model, read a fixture, draft and request email approval. */
+/** Simulated external workload: start a run, read a fixture, make a permitted (synthetic) model call, draft and request email approval. */
 export async function externalAgentRun(h: Harness, roleArn: string, roleId: string, key: string): Promise<{ runId: string; approvalActionId?: string; approvalId?: string }> {
   const agent = h.role(roleArn, roleId);
   const run = expectStatus(await agent.post('/agent/v1/runs', { idempotencyKey: `${key}:run` }), [200, 201], 'start run') as any;
   const runId = run.data.runId as string;
   expectStatus(await agent.post(`/agent/v1/runs/${runId}/tools/fixture-invoices`, { input: { resourceId: 'inv-1001' }, idempotencyKey: `${key}:fixture` }), 200, 'fixture read');
-  expectStatus(
-    await agent.post(`/agent/v1/runs/${runId}/model`, {
-      model: 'demo-model',
-      messages: [{ role: 'user', content: [{ text: 'Review invoice inv-1001 and summarise exceptions as JSON.' }] }],
-      maxOutputTokens: 256,
-      idempotencyKey: `${key}:model`,
-    }),
-    200,
-    'model call',
-  );
+  // ACP never calls the model: the agent gets a permit, calls the (synthetic) model itself and reports usage.
+  const permit = expectStatus(await agent.post(`/agent/v1/runs/${runId}/model-permits`, { model: 'demo-model', maxInputTokens: 1_000, maxOutputTokens: 256, idempotencyKey: `${key}:model` }), [200, 201], 'model permit') as any;
+  expectStatus(await agent.post(`/agent/v1/runs/${runId}/model-permits/${permit.data.permitId}/usage`, { status: 'succeeded', inputTokens: 42, outputTokens: 64, latencyMs: 5 }), 200, 'model usage report');
   expectStatus(await agent.post(`/agent/v1/runs/${runId}/tools/draft-email`, { input: { recipient: 'ap@example.org', subject: 'Invoice inv-1001 exceptions', body: 'Draft summary (synthetic).' }, idempotencyKey: `${key}:draft` }), 200, 'draft');
   const denied = await agent.post(`/agent/v1/runs/${runId}/tools/record-write`, { input: { recordId: 'inv-1001', fields: { paid: true } }, idempotencyKey: `${key}:write` });
   if (denied.status !== 403) throw new Error(`record write should be denied, got ${denied.status}`);

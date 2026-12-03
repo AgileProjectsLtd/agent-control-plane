@@ -826,6 +826,89 @@ function SuspendDialog({ agent, onClose, onDone }: { agent: AgentDetail; onClose
   );
 }
 
+// ---------------- Model circuit breaker ----------------
+
+interface BreakerState {
+  stage: 'sandbox' | 'production';
+  tripped: boolean;
+  reason?: string;
+  detail?: string;
+  trippedAt?: string;
+  iamApplied?: boolean;
+}
+
+/**
+ * Shown when ACP has suspended an agent stage's model access (a call without a permit, usage above what was
+ * reported or permitted, or spend past the budget). Permits are refused and, for ACP-owned roles, IAM denies
+ * model invocation until an authorised operator resets it with a reason.
+ */
+function ModelBreakerNotice({ agentId, onChanged }: { agentId: string; onChanged: () => void }) {
+  const s = useSession();
+  const state = useAsync(() => api.data<{ sandbox: BreakerState; production: BreakerState }>(`/api/v1/agents/${encodeURIComponent(agentId)}/model-breaker`), [agentId]);
+  const [resetting, setResetting] = useState<BreakerState | null>(null);
+  const [reason, setReason] = useState('');
+  const act = useAction(() => {
+    state.reload();
+    onChanged();
+  });
+  const tripped = state.data ? [state.data.production, state.data.sandbox].filter((b) => b.tripped) : [];
+  if (!tripped.length) return null;
+  return (
+    <>
+      {tripped.map((b) => (
+        <Alert key={b.stage} tone="danger" role="alert">
+          <p>
+            <strong>Model access suspended ({b.stage}).</strong>{' '}
+            {label(b.reason ?? 'violation')}: {b.detail} {b.trippedAt ? `(${dateTime(b.trippedAt)})` : null}
+          </p>
+          <p className="acp-small">
+            New model permits are refused.{' '}
+            {b.iamApplied ? 'An IAM deny on model invocation is applied to the workload role.' : 'No IAM deny could be applied (the role is not owned by ACP): investigate the workload directly.'}
+          </p>
+          {s.can('agents.suspend') ? (
+            <Button onClick={() => setResetting(b)} disabled={act.busy}>
+              Resume model access…
+            </Button>
+          ) : null}
+        </Alert>
+      ))}
+      {resetting ? (
+        <Dialog
+          open
+          title={`Resume model access (${resetting.stage})?`}
+          onClose={() => setResetting(null)}
+          actions={
+            <>
+              <Button onClick={() => setResetting(null)}>Cancel</Button>
+              <Button
+                variant="primary"
+                disabled={act.busy || reason.trim().length < 3}
+                onClick={() =>
+                  act.run(async () => {
+                    await api.post(`/api/v1/agents/${agentId}/model-breaker/reset`, { stage: resetting.stage, reason });
+                    setResetting(null);
+                    setReason('');
+                  }, 'Model access resumed')
+                }
+              >
+                Resume
+              </Button>
+            </>
+          }
+        >
+          <div className="acp-stack">
+            <p>Only resume after the cause is understood. The reset and your reason are audited.</p>
+            <Field label="Reason (required)" htmlFor="breaker-reason">
+              <input id="breaker-reason" className="acp-input" value={reason} onChange={(e) => setReason(e.target.value)} />
+            </Field>
+            <ActionError error={act.error} />
+          </div>
+        </Dialog>
+      ) : null}
+    </>
+  );
+}
+
 // ---------------- Page ----------------
 
 const TABS = [
@@ -877,6 +960,7 @@ export function AgentDetailPage() {
             </span>
           </div>
           {a.suspendedReason ? <p className="acp-small">Suspended: {a.suspendedReason}</p> : null}
+          <ModelBreakerNotice agentId={a.agentId} onChanged={reloadAll} />
         </div>
         <div className="acp-row">
           {s.can('agents.suspend') && a.state !== 'suspended' && a.state !== 'retired' ? (

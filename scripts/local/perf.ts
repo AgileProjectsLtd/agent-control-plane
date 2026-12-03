@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// LOCAL measurement of in-process decision overhead (policy + gateway bookkeeping) using the
+// LOCAL measurement of in-process decision overhead (policy + gateway + model-permit bookkeeping) using the
 // in-memory store. This is NOT the AWS load test required by acceptance A27: it excludes
 // network, Lambda cold starts and DynamoDB latency. Results are printed as JSON.
 import { performance } from 'node:perf_hooks';
@@ -35,9 +35,12 @@ async function main() {
     const run = (await agent.post('/agent/v1/runs', { idempotencyKey: `perf-${r}` })).body.data.runId;
     for (let i = 0; i < 5; i++) {
       let t = performance.now();
-      const m = await agent.post(`/agent/v1/runs/${run}/model`, { model: 'demo-model', messages: [{ role: 'user', content: [{ text: `invoice inv-100${i % 3}` }] }], maxOutputTokens: 64, idempotencyKey: `m-${r}-${i}` });
+      // Model permit + usage report (ACP never calls the model; token counts are synthetic).
+      const m = await agent.post(`/agent/v1/runs/${run}/model-permits`, { model: 'demo-model', maxInputTokens: 200, maxOutputTokens: 64, idempotencyKey: `m-${r}-${i}` });
+      if (m.status !== 201) throw new Error(m.text);
+      const u = await agent.post(`/agent/v1/runs/${run}/model-permits/${m.body.data.permitId}/usage`, { status: 'succeeded', inputTokens: 20 + i, outputTokens: 32, latencyMs: 0 });
       modelTimes.push(performance.now() - t);
-      if (m.status !== 200) throw new Error(m.text);
+      if (u.status !== 200) throw new Error(u.text);
       t = performance.now();
       await agent.post(`/agent/v1/runs/${run}/tools/fixture-invoices`, { input: { resourceId: 'inv-1001' }, idempotencyKey: `t-${r}-${i}` });
       toolTimes.push(performance.now() - t);
@@ -49,7 +52,7 @@ async function main() {
       {
         environment: `local in-process, in-memory store, Node ${process.version}; NOT an AWS measurement`,
         policyEvaluationMs: { samples: policyTimes.length, p50: pct(policyTimes, 0.5), p95: pct(policyTimes, 0.95), p99: pct(policyTimes, 0.99) },
-        gatewayModelRequestMs: { samples: modelTimes.length, p50: pct(modelTimes, 0.5), p95: pct(modelTimes, 0.95), provider: 'synthetic-demo' },
+        gatewayModelPermitAndUsageMs: { samples: modelTimes.length, p50: pct(modelTimes, 0.5), p95: pct(modelTimes, 0.95), provider: 'synthetic-demo', note: 'permit request + usage report; ACP never calls the model' },
         gatewayToolRequestMs: { samples: toolTimes.length, p50: pct(toolTimes, 0.5), p95: pct(toolTimes, 0.95), adapter: 'fixture-read' },
         storeOperations: h.ctx.store.operationCount,
       },

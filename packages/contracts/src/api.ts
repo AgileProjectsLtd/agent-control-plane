@@ -239,7 +239,8 @@ export interface UsageSummary {
   cacheWriteTokens: number;
   costMicroUsd: number;
   costIncomplete: boolean;
-  tokensSource: 'provider_reported' | 'estimated' | 'synthetic';
+  /** Where token counts came from: the agent's report, Bedrock's invocation log, synthetic, or charged in full when unreported. */
+  tokensSource: 'provider_reported' | 'agent_reported' | 'invocation_log' | 'unreported_worst_case' | 'estimated' | 'synthetic';
   latencyMs: number;
 }
 
@@ -381,27 +382,47 @@ export interface StartRunResponse {
   limits: { maxModelCalls: number; maxToolCalls: number; maxTotalTokens: number; timeoutSeconds: number };
 }
 
-export interface ModelMessage {
-  role: 'user' | 'assistant';
-  content: Array<{ text: string }>;
-}
-export interface InvokeModelRequest {
+/**
+ * Permission for ONE model call. ACP never calls the model: the agent calls Amazon Bedrock itself with its own
+ * workload role (which IAM limits to the approved models), passing `requestMetadata` so the call can be matched
+ * to this permit in Bedrock's invocation logs, then reports the actual usage.
+ */
+export interface ModelPermitRequest {
+  /** Catalogue alias granted in the agent's Agent Card. */
   model: string;
-  messages: ModelMessage[];
-  system?: Array<{ text: string }>;
+  /** Upper bound on input tokens for this call (used for the worst-case budget reservation). */
+  maxInputTokens: number;
   maxOutputTokens: number;
-  temperature?: number;
-  topP?: number;
-  stopSequences?: string[];
   idempotencyKey: string;
 }
-export interface InvokeModelResponse {
+export interface ModelPermitResponse {
+  permitId: string;
   actionId: string;
-  output: { role: 'assistant'; content: Array<{ text: string }> };
-  stopReason: string;
-  usage: UsageSummary;
-  model: { ref: string; effectiveModelId: string; provider: string; synthetic: boolean };
+  decision: 'allow';
+  model: { ref: string; provider: string; modelId: string; inferenceProfileArn: string | null; region: string; synthetic: boolean };
+  /** The model identifier to pass to Bedrock (inference profile ARN when configured, else the model ID). */
+  invokeModelId: string;
+  maxInputTokens: number;
+  maxOutputTokens: number;
+  reservedMicroUsd: number;
+  expiresAt: string;
+  /** Pass unchanged as Bedrock `requestMetadata` so ACP can match the logged call to this permit. */
+  requestMetadata: { acpPermitId: string; acpRunId: string };
+}
+export interface ModelUsageReport {
+  /** `not_called`: the model was not invoked (reservation released). */
+  status: 'succeeded' | 'failed' | 'not_called';
+  inputTokens?: number;
+  outputTokens?: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  latencyMs?: number;
   providerRequestId?: string;
+}
+export interface ModelUsageResponse {
+  permitId: string;
+  status: 'settled' | 'released' | 'already_settled';
+  usage?: UsageSummary;
 }
 
 export interface InvokeToolRequest {

@@ -2081,6 +2081,164 @@
         }
       }
     },
+    "/api/v1/agents/{id}/model-breaker": {
+      "get": {
+        "operationId": "getApiV1AgentsIdModelBreaker",
+        "summary": "Model circuit breaker state per stage",
+        "tags": [
+          "human"
+        ],
+        "security": [
+          {
+            "cognitoJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "x-acp-service": "control-api",
+        "x-acp-permission": "agents.read",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden or policy denied (reason code in error.code)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/agents/{id}/model-breaker/reset": {
+      "post": {
+        "operationId": "postApiV1AgentsIdModelBreakerReset",
+        "summary": "Resume model access after a tripped circuit breaker has been investigated",
+        "tags": [
+          "human"
+        ],
+        "security": [
+          {
+            "cognitoJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "x-acp-service": "control-api",
+        "x-acp-permission": "agents.suspend",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden or policy denied (reason code in error.code)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or not in scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State conflict or idempotency conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/suspensions": {
       "post": {
         "operationId": "postApiV1Suspensions",
@@ -4305,10 +4463,10 @@
         }
       }
     },
-    "/agent/v1/runs/{id}/model": {
+    "/agent/v1/runs/{id}/model-permits": {
       "post": {
-        "operationId": "postAgentV1RunsIdModel",
-        "summary": "Controlled Bedrock inference",
+        "operationId": "postAgentV1RunsIdModelPermits",
+        "summary": "Ask permission for one model call: checks policy, the model allowlist and budget, reserves worst-case cost (ACP never calls the model)",
         "tags": [
           "agent"
         ],
@@ -4328,11 +4486,21 @@
             }
           }
         ],
-        "x-acp-service": "model-gateway",
+        "x-acp-service": "model-permits",
         "x-acp-permission": null,
         "responses": {
           "200": {
             "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
             "content": {
               "application/json": {
                 "schema": {
@@ -4401,8 +4569,76 @@
               }
             }
           },
-          "502": {
-            "description": "Provider error",
+          "503": {
+            "description": "Dependency unavailable (fails closed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agent/v1/runs/{id}/model-permits/{permitId}/usage": {
+      "post": {
+        "operationId": "postAgentV1RunsIdModelPermitsPermitIdUsage",
+        "summary": "Report the actual usage of a permitted model call; settles the reservation",
+        "tags": [
+          "agent"
+        ],
+        "security": [
+          {
+            "sigv4": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "permitId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "x-acp-service": "model-permits",
+        "x-acp-permission": null,
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
             "content": {
               "application/json": {
                 "schema": {
@@ -4411,8 +4647,38 @@
               }
             }
           },
-          "503": {
-            "description": "Dependency unavailable (fails closed)",
+          "403": {
+            "description": "Forbidden or policy denied (reason code in error.code)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or not in scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State conflict or idempotency conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
             "content": {
               "application/json": {
                 "schema": {

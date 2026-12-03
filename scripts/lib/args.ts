@@ -2,7 +2,7 @@
 import { parseArgs } from 'node:util';
 import { INSTALLATION_NAME_PATTERN } from '@acp/contracts';
 
-export const COMMANDS = ['install', 'upgrade', 'doctor', 'backup', 'restore', 'uninstall', 'export', 'import', 'validate', 'release', 'verify-release', 'version', 'help'] as const;
+export const COMMANDS = ['install', 'upgrade', 'doctor', 'bedrock-logging', 'backup', 'restore', 'uninstall', 'export', 'import', 'validate', 'release', 'verify-release', 'version', 'help'] as const;
 export type Command = (typeof COMMANDS)[number];
 
 export interface CommonOptions {
@@ -49,6 +49,7 @@ const OPTIONS = {
   dir: { type: 'string' },
   'expect-commit': { type: 'string' },
   'expect-version': { type: 'string' },
+  enable: { type: 'boolean', default: false },
   help: { type: 'boolean', short: 'h', default: false },
 } as const;
 
@@ -126,7 +127,10 @@ Commands
               --user-pool-id, --skip-build, --dry-run, --tag key=value (repeatable; applied to all stacks)
   upgrade     Show the change plan, back up, deploy a new release, seed missing defaults, check health.
               Required: --version X.Y.Z, --region. Optional: --skip-backup, --backup-dir, --allow-downgrade
-  doctor      Read-only health check (stacks, configuration hashes, IAM drift summary, queues).
+  doctor      Read-only health check (stacks, configuration hashes, IAM drift summary, queues, Bedrock logging).
+  bedrock-logging  Show the region's Amazon Bedrock model invocation logging; with --enable (after confirmation)
+              point it at this installation's log bucket with metadata only (no prompts or responses).
+              Account-wide setting: replaces any existing logging configuration in the region.
   backup      Export configuration Markdown, table items and configuration objects to --out <dir>.
   restore     Restore a backup (--from <dir>) into an installation (--to <name>); empty tables only unless --force.
   uninstall   Remove stacks. Retains tables, configuration/audit bucket and keys unless --purge (double confirmation).

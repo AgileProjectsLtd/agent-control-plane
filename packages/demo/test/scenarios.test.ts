@@ -259,10 +259,11 @@ describe('isolation, lifecycle and integrity', () => {
     expect(agent.coverage.limitations.join(' ')).toMatch(/simulated controller/);
   }, 60_000);
 
-  it('uses only synthetic providers: no model, email, IAM or deployment calls can reach AWS', () => {
+  it('uses only simulated adapters: no model, email, IAM or deployment calls can reach AWS', () => {
     const { store, blobs } = setup();
     const ctx = workspaceContext({ store, blobs, log: { info() {}, warn() {}, error() {} }, prefix: scopePrefix('a'.repeat(24), 1), virtualNow: new Date(), people: [], release: { version: 't', sourceCommit: null } });
-    expect(Object.keys(ctx.models)).toEqual(['synthetic-demo']);
+    expect((ctx as unknown as Record<string, unknown>).models).toBeUndefined();
+    expect(ctx.bedrockLogging).toBeUndefined();
     expect(ctx.email).toBeUndefined();
     expect(ctx.iam?.simulated).toBe(true);
     expect(ctx.deployments?.simulated).toBe(true);

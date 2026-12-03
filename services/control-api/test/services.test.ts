@@ -32,11 +32,11 @@ describe('HTTP Lambda handlers', () => {
     expect(JSON.parse(ok.body!).data.roles).toContain('administrator');
     // ID tokens are rejected (access tokens only).
     expect((await handler(event('GET', '/api/v1/me', { jwt: { claims: { sub: 'admin', token_use: 'id', 'cognito:groups': '[acp-administrators]' } } }))).statusCode).toBe(401);
-    // Model gateway routes are not served by the control API function.
-    expect((await handler(event('POST', '/agent/v1/runs/run_x/model'))).statusCode).toBe(404);
+    // Model permit routes are not served by the control API function.
+    expect((await handler(event('POST', '/agent/v1/runs/run_x/model-permits'))).statusCode).toBe(404);
     // Human JWTs never authorise machine routes.
-    const model = createHttpHandler('model-gateway', () => h.ctx, {});
-    expect((await model(event('POST', '/agent/v1/runs/run_00000000000000000000000000/model', { jwt: { claims: { sub: 'admin', token_use: 'access', 'cognito:groups': '[acp-administrators]' } } }, {}, {}))).statusCode).toBe(401);
+    const model = createHttpHandler('model-permits', () => h.ctx, {});
+    expect((await model(event('POST', '/agent/v1/runs/run_00000000000000000000000000/model-permits', { jwt: { claims: { sub: 'admin', token_use: 'access', 'cognito:groups': '[acp-administrators]' } } }, {}, {}))).statusCode).toBe(401);
   });
   it('rejects tokens for another client or issuer when configured', async () => {
     const h = await createHarness();

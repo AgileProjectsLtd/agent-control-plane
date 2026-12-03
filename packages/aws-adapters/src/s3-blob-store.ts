@@ -56,3 +56,10 @@ export class S3BlobStore implements BlobStore {
     }
   }
 }
+
+/** Reads one object as bytes (Bedrock invocation log objects are gzipped JSON lines). */
+export async function readS3Object(bucket: string, key: string, client: S3ClientLike = new S3Client({}) as unknown as S3ClientLike): Promise<Uint8Array> {
+  const out = (await client.send(new GetObjectCommand({ Bucket: bucket, Key: key }))) as { Body?: { transformToByteArray(): Promise<Uint8Array> } };
+  if (!out.Body) return new Uint8Array();
+  return out.Body.transformToByteArray();
+}

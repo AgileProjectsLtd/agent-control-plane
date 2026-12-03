@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Aws, CfnOutput, CustomResource, Duration, Stack, Tags, type StackProps } from 'aws-cdk-lib';
+import { Aws, CfnOutput, CustomResource, Duration, RemovalPolicy, Stack, Tags, type StackProps } from 'aws-cdk-lib';
 import * as apigw from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpIamAuthorizer, HttpJwtAuthorizer } from 'aws-cdk-lib/aws-apigatewayv2-authorizers';
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
@@ -20,12 +20,13 @@ import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import { SqsEventSource } from 'aws-cdk-lib/aws-lambda-event-sources';
 import * as logs from 'aws-cdk-lib/aws-logs';
-import type * as s3 from 'aws-cdk-lib/aws-s3';
+import * as s3 from 'aws-cdk-lib/aws-s3';
+import * as s3n from 'aws-cdk-lib/aws-s3-notifications';
 import * as s3deploy from 'aws-cdk-lib/aws-s3-deployment';
 import * as sqs from 'aws-cdk-lib/aws-sqs';
 import * as cr from 'aws-cdk-lib/custom-resources';
 import type { Construct } from 'constructs';
-import { LAMBDA_ENV, OUTPUTS, ROUTES, opsFunctionName, secretPrefix, tablePrefix, type PermissionsBoundaryDocument, type ServiceName } from '@acp/contracts';
+import { LAMBDA_ENV, OUTPUTS, ROUTES, bedrockLogBucketName, opsFunctionName, secretPrefix, tablePrefix, type PermissionsBoundaryDocument, type ServiceName } from '@acp/contracts';
 import { validateMarkdown } from '@acp/config';
 import { boundaryPolicyName, compileBoundary } from '@acp/iam-policy-compiler';
 import { LAMBDA_ENTRIES } from './lambda-entries';
@@ -60,7 +61,9 @@ export const TABLE_ACCESS: Record<string, Partial<Record<LogicalTable, Access | 
   'control-api': { registry: 'rw', config: 'rw', runs: 'rw', approvals: 'rw', outbox: 'rw', ledger: 'r', aggregates: 'r', audit: 'append+r' },
   ops: { registry: 'rw', config: 'rw', runs: 'rw', approvals: 'rw', outbox: 'rw', ledger: 'rw', aggregates: 'rw', audit: 'append+r' },
   seed: { registry: 'r', config: 'rw', audit: 'append' },
-  'model-gateway': { registry: 'rw', config: 'r', runs: 'rw', ledger: 'rw', audit: 'append' },
+  'model-permits': { registry: 'rw', config: 'r', runs: 'rw', ledger: 'rw', audit: 'append' },
+  'model-usage': { registry: 'rw', config: 'r', runs: 'rw', ledger: 'rw', audit: 'append' },
+  'model-permits-maintenance': { registry: 'rw', config: 'r', runs: 'rw', ledger: 'rw', audit: 'append' },
   'tool-gateway': { registry: 'rw', config: 'r', runs: 'rw', approvals: 'rw', outbox: 'rw', audit: 'append' },
   'tool-dispatch': { registry: 'r', config: 'r', runs: 'rw', approvals: 'rw', outbox: 'rw', audit: 'append' },
   'run-api': { registry: 'rw', config: 'r', runs: 'rw', ledger: 'rw', audit: 'append' },
@@ -78,7 +81,9 @@ const BUCKET_ACCESS: Record<string, 'r' | 'rw'> = {
   'control-api': 'rw',
   ops: 'rw',
   seed: 'rw',
-  'model-gateway': 'r',
+  'model-permits': 'r',
+  'model-usage': 'r',
+  'model-permits-maintenance': 'r',
   'tool-gateway': 'r',
   'tool-dispatch': 'r',
   'run-api': 'r',
@@ -91,7 +96,7 @@ const BUCKET_ACCESS: Record<string, 'r' | 'rw'> = {
 
 const SERVICE_FUNCTION: Record<ServiceName, string> = {
   'control-api': 'control-api',
-  'model-gateway': 'model-gateway',
+  'model-permits': 'model-permits',
   'tool-gateway': 'tool-gateway',
   'run-api': 'run-api',
   approvals: 'approvals',
@@ -173,6 +178,30 @@ export class ApplicationStack extends Stack {
     const approvalsQueue = queue('Approvals', Duration.seconds(180));
     const telemetryQueue = queue('Telemetry', Duration.seconds(60));
 
+    // ---------------- Bedrock invocation logs (metadata only; ACP never calls a model) ----------------
+    // The account's model invocation logging is pointed here by `pnpm ac bedrock-logging --enable` (an explicit,
+    // account-wide operator step). Only Bedrock in this account and Region may write; workloads are denied the
+    // bucket by the ACP-prefix deny in their boundary.
+    const logBucketName = bedrockLogBucketName(name, Aws.ACCOUNT_ID, Aws.REGION);
+    const logBucket = new s3.Bucket(this, 'BedrockLogBucket', {
+      bucketName: logBucketName,
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      encryption: s3.BucketEncryption.S3_MANAGED,
+      enforceSSL: true,
+      objectOwnership: s3.ObjectOwnership.BUCKET_OWNER_ENFORCED,
+      lifecycleRules: [{ expiration: Duration.days(90) }],
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+    logBucket.addToResourcePolicy(
+      new iam.PolicyStatement({
+        sid: 'AmazonBedrockLogsWrite',
+        principals: [new iam.ServicePrincipal('bedrock.amazonaws.com')],
+        actions: ['s3:PutObject'],
+        resources: [logBucket.arnForObjects(`AWSLogs/${Aws.ACCOUNT_ID}/BedrockModelInvocationLogs/*`)],
+        conditions: { StringEquals: { 'aws:SourceAccount': Aws.ACCOUNT_ID }, ArnLike: { 'aws:SourceArn': `arn:${Aws.PARTITION}:bedrock:${Aws.REGION}:${Aws.ACCOUNT_ID}:*` } },
+      }),
+    );
+
     // ---------------- functions ----------------
     const baseEnv: Record<string, string> = {
       [LAMBDA_ENV.installationName]: name,
@@ -186,9 +215,10 @@ export class ApplicationStack extends Stack {
       [LAMBDA_ENV.telemetryQueueUrl]: telemetryQueue.queueUrl,
       [LAMBDA_ENV.boundaryPolicyArn]: boundaryArn,
       [LAMBDA_ENV.version]: props.version,
+      [LAMBDA_ENV.bedrockLogBucket]: logBucketName,
       NODE_OPTIONS: '--enable-source-maps',
     };
-    const timeouts: Record<string, number> = { 'model-gateway': 29, 'tool-gateway': 29, 'tool-dispatch': 60, ops: 300, seed: 300, aggregates: 300, 'approvals-maintenance': 120, 'telemetry-stale': 120, 'iam-controller': 60 };
+    const timeouts: Record<string, number> = { 'model-permits': 29, 'model-usage': 120, 'model-permits-maintenance': 120, 'tool-gateway': 29, 'tool-dispatch': 60, ops: 300, seed: 300, aggregates: 300, 'approvals-maintenance': 120, 'telemetry-stale': 120, 'iam-controller': 60 };
     const memory: Record<string, number> = { aggregates: 1024, ops: 1024, 'reporting-api': 1024 };
     const iamControllerName = `acp-${name}-iam-controller`;
     for (const e of LAMBDA_ENTRIES) {
@@ -224,14 +254,11 @@ export class ApplicationStack extends Stack {
     }
     const f = this.functions;
 
-    // Only the model gateway may invoke Bedrock models (non-streaming Converse uses InvokeModel).
-    f['model-gateway']!.addToRolePolicy(
-      new iam.PolicyStatement({
-        sid: 'BedrockInference',
-        actions: ['bedrock:InvokeModel'],
-        resources: [`arn:${Aws.PARTITION}:bedrock:${Aws.REGION}::foundation-model/*`, `arn:${Aws.PARTITION}:bedrock:${Aws.REGION}:${Aws.ACCOUNT_ID}:inference-profile/*`],
-      }),
-    );
+    // No ACP function can invoke a model. Agents call Bedrock with their own roles, limited by IAM to approved models.
+    // Reconciliation reads the delivered invocation logs; maintenance reads the logging configuration (metadata).
+    logBucket.grantRead(f['model-usage']!);
+    logBucket.addEventNotification(s3.EventType.OBJECT_CREATED, new s3n.LambdaDestination(f['model-usage']!), { prefix: 'AWSLogs/', suffix: '.json.gz' });
+    f['model-permits-maintenance']!.addToRolePolicy(new iam.PolicyStatement({ sid: 'BedrockLoggingConfigRead', actions: ['bedrock:GetModelInvocationLoggingConfiguration'], resources: ['*'] }));
     // Model preflight is metadata-only (no inference permission).
     f['control-api']!.addToRolePolicy(new iam.PolicyStatement({ sid: 'BedrockMetadata', actions: ['bedrock:GetFoundationModel', 'bedrock:GetInferenceProfile'], resources: ['*'] }));
     // Only the tool executor holds connector credentials.
@@ -252,7 +279,8 @@ export class ApplicationStack extends Stack {
       );
     }
     // Delegation to the IAM controller.
-    for (const fnName of ['control-api', 'ops']) f['iam-controller']!.grantInvoke(f[fnName]!);
+    // The model circuit breaker (permits, reconciliation) applies an IAM deny to ACP-owned roles through the controller.
+    for (const fnName of ['control-api', 'ops', 'model-permits', 'model-usage']) f['iam-controller']!.grantInvoke(f[fnName]!);
 
     // The IAM controller: the only IAM writer, scoped to the ACP workload role path.
     const workloadRoles = `arn:${Aws.PARTITION}:iam::${Aws.ACCOUNT_ID}:role/acp/${name}/workloads/*`;
@@ -293,10 +321,11 @@ export class ApplicationStack extends Stack {
     schedule('ApprovalMaintenance', f['approvals-maintenance']!, Duration.minutes(5));
     schedule('Aggregation', f.aggregates!, Duration.minutes(5), { days: 2 });
     schedule('StaleRuns', f['telemetry-stale']!, Duration.minutes(15));
+    schedule('ModelPermitMaintenance', f['model-permits-maintenance']!, Duration.minutes(5));
     schedule('IamReconcile', f.ops!, Duration.hours(1), { action: 'reconcile-all' });
 
     // Function error alarms for the action plane.
-    for (const fnName of ['model-gateway', 'tool-gateway', 'tool-dispatch', 'run-api', 'control-api']) {
+    for (const fnName of ['model-permits', 'model-usage', 'tool-gateway', 'tool-dispatch', 'run-api', 'control-api']) {
       new cloudwatch.Alarm(this, `Errors-${fnName}`, {
         alarmName: `acp-${name}-${fnName}-errors`,
         metric: f[fnName]!.metricErrors({ period: Duration.minutes(5) }),
@@ -358,5 +387,6 @@ export class ApplicationStack extends Stack {
     new CfnOutput(this, OUTPUTS.opsFunction, { value: f.ops!.functionName });
     new CfnOutput(this, OUTPUTS.boundaryPolicyArn, { value: this.boundaryPolicy.managedPolicyArn });
     new CfnOutput(this, OUTPUTS.version, { value: props.version });
+    new CfnOutput(this, OUTPUTS.bedrockLogBucket, { value: logBucketName });
   }
 }

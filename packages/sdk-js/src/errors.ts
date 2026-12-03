@@ -79,6 +79,7 @@ const POLICY_CODES = new Set([
   'model_disabled',
   'model_preflight_missing',
   'model_unknown',
+  'model_access_suspended',
   'price_unknown',
   'tool_not_granted',
   'tool_not_approved',

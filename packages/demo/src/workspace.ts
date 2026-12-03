@@ -2,8 +2,7 @@
 // Builds the per-request AppContext for one demo workspace: scoped storage, the workspace's
 // virtual clock, synthetic providers only (no Bedrock, SES, IAM or AWS clients), a fictional
 // people directory and simulated, labelled verifiers.
-import { createHash } from 'node:crypto';
-import type { AppContext, BlobStore, DirectoryUser, IdentityDirectory, InstallationInfo, Logger, ModelInvocation, ModelProvider, ModelResult, TableStore } from '@acp/core';
+import type { AppContext, BlobStore, DirectoryUser, IdentityDirectory, InstallationInfo, Logger, TableStore } from '@acp/core';
 import { AcpError, SimulatedDeploymentVerifier, SimulatedIamController } from '@acp/core';
 import { ScopedBlobStore, ScopedTableStore } from './scope';
 
@@ -35,30 +34,6 @@ export class DemoDirectory implements IdentityDirectory {
   }
 }
 
-/**
- * Deterministic synthetic model for scenarios: never calls a provider. Input tokens are derived
- * from the request text (bytes / 4); output tokens equal the requested maximum, so the scenario
- * driver controls usage while costs are computed by the real gateway from catalogue prices.
- */
-export class ScenarioModelProvider implements ModelProvider {
-  readonly name = 'synthetic-demo' as const;
-  calls = 0;
-  async invoke(req: ModelInvocation): Promise<ModelResult> {
-    this.calls++;
-    const prompt = req.messages.map((m) => m.content.map((c) => c.text).join('\n')).join('\n');
-    const digest = createHash('sha256').update(prompt).digest('hex').slice(0, 10);
-    const inputTokens = Math.max(1, Math.ceil(Buffer.byteLength(prompt, 'utf8') / 4) + (req.system ? 8 : 0));
-    return {
-      outputText: `[synthetic output ${digest}] Fictional result for a simulated agent. No model was invoked.`,
-      stopReason: 'end_turn',
-      usage: { inputTokens, outputTokens: req.maxOutputTokens, cacheReadTokens: 0, cacheWriteTokens: 0 },
-      latencyMs: 200 + (parseInt(digest.slice(0, 4), 16) % 1800),
-      providerRequestId: `synthetic-${digest}`,
-      effectiveModelId: req.modelId,
-    };
-  }
-}
-
 export const DEMO_ACCOUNT = '000000000000';
 
 export function demoInstallation(release: { version: string; sourceCommit: string | null }): InstallationInfo {
@@ -86,13 +61,11 @@ export interface WorkspaceContextInput {
   virtualNow: Date;
   people: Person[];
   release: { version: string; sourceCommit: string | null };
-  provider?: ScenarioModelProvider;
 }
 
-export type WorkspaceContext = AppContext & { provider: ScenarioModelProvider; deployments: SimulatedDeploymentVerifier; setVirtualNow(d: Date): void };
+export type WorkspaceContext = AppContext & { deployments: SimulatedDeploymentVerifier; setVirtualNow(d: Date): void };
 
 export function workspaceContext(i: WorkspaceContextInput): WorkspaceContext {
-  const provider = i.provider ?? new ScenarioModelProvider();
   let virtual = new Date(i.virtualNow.getTime());
   const installation = demoInstallation(i.release);
   return {
@@ -101,8 +74,7 @@ export function workspaceContext(i: WorkspaceContextInput): WorkspaceContext {
     clock: { now: () => new Date(virtual.getTime()) },
     log: i.log,
     installation,
-    models: { 'synthetic-demo': provider },
-    provider,
+    // No model provider exists in ACP: simulated agents report synthetic usage against their permits.
     // Simulated, labelled verifiers. Demo coverage is never reported as AWS-managed.
     iam: new SimulatedIamController(DEMO_ACCOUNT),
     deployments: new SimulatedDeploymentVerifier(),

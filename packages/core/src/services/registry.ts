@@ -318,24 +318,31 @@ export async function computeCoverage(ctx: AppContext, agent: AgentItem): Promis
   const iamVerified = iam.length > 0 && iam.every((i) => (i.drift as IamStateItem['drift']).status === 'in_sync' && !(i.simulated as boolean));
   const iamSimulatedInSync = iam.length > 0 && iam.every((i) => (i.drift as IamStateItem['drift']).status === 'in_sync');
   const managedCapable = agent.accessProfile !== 'registered' && iamVerified;
+  // Model calls are made by the agent itself, so "managed" also needs Bedrock invocation logs to be verified:
+  // they are how ACP detects calls made without a permit.
+  const logging = (await ctx.store.get('registry', 'INSTALLATION', 'BEDROCK_LOGGING')) as { verified?: boolean; simulated?: boolean } | undefined;
+  const loggingVerified = Boolean(logging?.verified && !logging.simulated);
   const dim = (kind: EvidenceKind): CoverageDimension => {
     const e = latest(kind);
     if (!e) return { level: 'unverified' };
     if (kind === 'telemetry') return { level: 'integrated', lastVerifiedAt: e.at, evidence: e.detail };
-    return { level: managedCapable ? 'managed' : 'integrated', lastVerifiedAt: e.at, evidence: managedCapable ? `${e.detail}; IAM verified` : e.detail };
+    const capable = managedCapable && (kind !== 'model' || loggingVerified);
+    const extra = kind === 'model' && capable ? '; IAM and Bedrock invocation logging verified' : capable ? '; IAM verified' : '';
+    return { level: capable ? 'managed' : 'integrated', lastVerifiedAt: e.at, evidence: `${e.detail}${extra}` };
   };
   const model = dim('model');
   const tool = dim('tool');
   const approvals = dim('approvals');
   const telemetry = dim('telemetry');
   const gateway = model.level !== 'unverified' || tool.level !== 'unverified';
-  const overall = gateway && managedCapable ? 'managed' : gateway ? 'integrated' : telemetry.level !== 'unverified' ? 'observed' : 'unverified';
+  const overall = gateway && managedCapable && (model.level !== 'integrated' || loggingVerified) ? 'managed' : gateway ? 'integrated' : telemetry.level !== 'unverified' ? 'observed' : 'unverified';
   const limitations: string[] = [];
   if (agent.accessProfile === 'registered') limitations.push('Registered profile: metadata and telemetry only; no hard control is claimed.');
   if (agent.accessProfile === 'iam-managed') limitations.push('IAM-managed profile: network egress to non-AWS endpoints is not prevented.');
   if (agent.accessProfile === 'restricted-network') limitations.push('Restricted-network claims require tested egress evidence, which V1 does not collect automatically.');
   if (!iamVerified && iamSimulatedInSync) limitations.push('IAM verification ran against a simulated controller (local/demo); not evidence of AWS enforcement.');
-  if (!iamVerified && agent.accessProfile !== 'registered') limitations.push('IAM enforcement not verified: direct-access denial cannot be claimed.');
+  if (!iamVerified && agent.accessProfile !== 'registered') limitations.push('IAM enforcement not verified: the model allowlist and direct-access denial cannot be claimed.');
+  if (!loggingVerified) limitations.push('Bedrock invocation logging not verified: model calls made without a permit cannot be detected.');
   limitations.push('Version enforcement relies on an exclusive active production binding; self-reported versions are not attestation.');
   return { overall, model, tool, approvals, telemetry, networkNonBypass: 'not_claimed', limitations };
 }

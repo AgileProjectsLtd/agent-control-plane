@@ -16,8 +16,12 @@ export async function compileDesired(ctx: AppContext, agentId: string, stage: St
   const { card } = await loadCard(ctx, agentId, agent.cardRevision, agent.cardHash);
   const permissions = card.permissionsRef ? config.permissions(card.permissionsRef) : undefined;
   if (card.permissionsRef && !permissions) throw invalid(`permissions document ${card.permissionsRef} is not active`);
+  // Model allowlist as IAM: exact ARNs of the approved models; the circuit breaker replaces them with a deny.
+  const { approvedModelGrants, modelAccessSuspended } = await import('./model-access');
+  const models = await approvedModelGrants(ctx, config, agent, card.modelRefs, stage);
+  const suspended = await modelAccessSuspended(ctx, agentId, stage);
   try {
-    return compileWorkloadRole({ ctx: ctx.installation, agentId, stage, boundary: config.boundary, permissions });
+    return compileWorkloadRole({ ctx: ctx.installation, agentId, stage, boundary: config.boundary, permissions, models, modelAccessSuspended: suspended });
   } catch (e) {
     if (e instanceof IamCompileError) throw invalid('permissions cannot be compiled', { issues: e.problems.map((m) => ({ path: '/', message: m, severity: 'error' })) });
     throw e;
