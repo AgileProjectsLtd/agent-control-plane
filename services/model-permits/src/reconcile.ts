@@ -2,16 +2,14 @@
 // S3 event handler: reads newly delivered Amazon Bedrock model invocation log objects (metadata only) from the
 // installation's log bucket and reconciles them against permits (unpermitted or under-reported calls trip the
 // model circuit breaker).
-import { createAwsContext, readS3Object, type Env } from '@acp/aws-adapters';
+import { createJobHandler, readS3Object } from '@acp/aws-adapters';
 import { modelUsageService } from '@acp/core';
 
 interface S3Event {
   Records?: Array<{ s3?: { bucket?: { name?: string }; object?: { key?: string } } }>;
 }
 
-export const handler = async (event: S3Event, context?: { invokedFunctionArn?: string }) => {
-  const env = process.env as Env;
-  const ctx = createAwsContext(env, { iam: true }, context?.invokedFunctionArn);
+export const handler = createJobHandler({ iam: true }, async (ctx, event: S3Event, env) => {
   const expected = env.ACP_BEDROCK_LOG_BUCKET;
   const totals = { objects: 0, records: 0, unpermitted: 0, underreported: 0, breakersTripped: 0 };
   for (const r of event.Records ?? []) {
@@ -29,4 +27,4 @@ export const handler = async (event: S3Event, context?: { invokedFunctionArn?: s
   }
   ctx.log.info('bedrock invocation logs reconciled', totals);
   return totals;
-};
+});

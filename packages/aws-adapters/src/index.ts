@@ -9,3 +9,4 @@ export * from './cognito';
 export * from './iam';
 export * from './context';
 export * from './lambda-http';
+export * from './lambda-jobs';

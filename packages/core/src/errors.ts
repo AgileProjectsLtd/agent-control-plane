@@ -49,6 +49,9 @@ export const notFound = (what = 'resource') => new AcpError('not_found', `${what
 export const forbidden = (message = 'forbidden') => new AcpError('forbidden', message, { status: 403 });
 export const conflict = (message: string, details?: unknown) => new AcpError('conflict', message, { status: 409, details });
 export const invalid = (message: string, details?: unknown) => new AcpError('validation_failed', message, { status: 422, details });
+export const unauthenticated = (message = 'authentication required') => new AcpError('unauthenticated', message, { status: 401 });
+/** Optimistic-concurrency retries exhausted: a retryable 409. */
+export const contention = (message: string) => new AcpError('conflict', message, { status: 409, retryable: true });
 
 /** Thrown by stores when a condition fails. Never exposed directly to clients. */
 export class ConditionFailedError extends Error {

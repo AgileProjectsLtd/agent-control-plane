@@ -97,7 +97,7 @@ export function createHttpHandler(service: ServiceName, buildContext: (env: Env,
     } catch (e) {
       const id = event.requestContext?.requestId ?? 'unknown';
       console.error(JSON.stringify({ level: 'error', msg: 'handler failure', requestId: id, error: e instanceof Error ? e.name : 'unknown' }));
-      return toLambdaResult(errorResponse(new AcpError('internal_error', 'internal error', { status: 500 }), id));
+      return toLambdaResult(errorResponse(new AcpError('internal_error', 'internal error'), id));
     }
   };
 }

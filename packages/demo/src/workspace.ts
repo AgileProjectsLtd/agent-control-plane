@@ -3,7 +3,7 @@
 // virtual clock, synthetic providers only (no Bedrock, SES, IAM or AWS clients), a fictional
 // people directory and simulated, labelled verifiers.
 import type { AppContext, BlobStore, DirectoryUser, IdentityDirectory, InstallationInfo, Logger, TableStore } from '@acp/core';
-import { AcpError, SimulatedDeploymentVerifier, SimulatedIamController } from '@acp/core';
+import { SimulatedDeploymentVerifier, SimulatedIamController, forbidden } from '@acp/core';
 import { ScopedBlobStore, ScopedTableStore } from './scope';
 
 export interface Person {
@@ -27,10 +27,10 @@ export class DemoDirectory implements IdentityDirectory {
     return [...this.byId.values()];
   }
   async invite(): Promise<DirectoryUser> {
-    throw new AcpError('forbidden', 'user administration is not available in the demo', { status: 403 });
+    throw forbidden('user administration is not available in the demo');
   }
   async setGroups(): Promise<DirectoryUser> {
-    throw new AcpError('forbidden', 'user administration is not available in the demo', { status: 403 });
+    throw forbidden('user administration is not available in the demo');
   }
 }
 

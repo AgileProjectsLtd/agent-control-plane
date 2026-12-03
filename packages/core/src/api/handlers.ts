@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // Route handlers for every route in the canonical table. Each handler performs
 // object-level authorisation (IDOR prevention) in addition to route permissions.
-import { kindForDocId } from '@acp/config';
-import type { AgentSummary, AuditEvent, BenefitRecord, Permission, ReleaseVersion } from '@acp/contracts';
-import { AcpError, conflict, forbidden, invalid, notFound } from '../errors';
+import { kindForDocId, validateMarkdown } from '@acp/config';
+import { DASHBOARD_ROLES, type AgentSummary, type AuditEvent, type BenefitRecord, type Permission } from '@acp/contracts';
+import { AcpError, forbidden, invalid, notFound, unauthenticated } from '../errors';
 import { pageParams, type RouteContext, type RouteHandler, type RouteResult } from '../http';
-import { can, require as requirePerm, type HumanPrincipal } from '../rbac';
-import { utcDay } from '../ids';
+import { can, parseRoleArn, require as requirePerm, type HumanPrincipal } from '../rbac';
+import { pad, utcDay } from '../ids';
 import { listAudit } from '../services/audit';
 import * as config from '../services/config';
 import * as registry from '../services/registry';
@@ -22,15 +22,16 @@ import * as models from '../services/models';
 import * as benefits from '../services/benefits';
 import * as reporting from '../services/reporting';
 import * as admin from '../services/admin';
+import { eligibleRelease, resolveWorkload } from '../services/workload';
 import { toCsv } from '@acp/metrics';
 import { queryAll } from '../store';
 
 const human = (rc: RouteContext): HumanPrincipal => {
-  if (!rc.human) throw new AcpError('unauthenticated', 'authentication required', { status: 401 });
+  if (!rc.human) throw unauthenticated();
   return rc.human;
 };
 const workload = (rc: RouteContext) => {
-  if (!rc.workload) throw new AcpError('unauthenticated', 'authentication required', { status: 401 });
+  if (!rc.workload) throw unauthenticated();
   return rc.workload;
 };
 const str = (v: unknown, name: string): string => {
@@ -52,12 +53,23 @@ async function scopedAgent(rc: RouteContext, permission: Permission): Promise<re
   return a;
 }
 
+/** Finance validators see benefits in the business units they hold `benefits.validate` for. */
+const benefitScope = (p: HumanPrincipal) => (b: { businessUnitId: string }) => can(p, 'benefits.validate', { businessUnitId: b.businessUnitId });
+
+const isDashboardRole = (role: string): role is (typeof DASHBOARD_ROLES)[number] => (DASHBOARD_ROLES as readonly string[]).includes(role);
+const dashboardPermission = (role: string) => `dashboards.${role}` as Permission;
+
 const reportScope = (p: HumanPrincipal, permission: Permission): reporting.ReportScope => ({
   agentVisible: (a) => can(p, permission, resourceOf(a)) || can(p, 'agents.read', resourceOf(a)),
   unitVisible: (u) => can(p, permission, { businessUnitId: u }),
 });
 
 const ok = (data: unknown, status = 200, meta?: Record<string, unknown>): RouteResult => ({ status, data, meta });
+/** Passes through a service result that already carries its own HTTP status. */
+const withStatus = (r: { status: number; body: unknown }): RouteResult => ok(r.body, r.status);
+const raw = (body: string, contentType: string, filename: string): RouteResult => ({ raw: { body, contentType, filename } });
+const MARKDOWN = 'text/markdown; charset=utf-8';
+const CSV = 'text/csv; charset=utf-8';
 
 export const handlers: Record<string, RouteHandler> = {
   // ---------------- identity, setup, health ----------------
@@ -106,7 +118,6 @@ export const handlers: Record<string, RouteHandler> = {
     const p = human(rc);
     const markdown = str(rc.body.markdown, 'markdown');
     // Object-level check happens after parsing: the actor must be allowed in the card's unit (and be an owner if owner-scoped).
-    const { validateMarkdown } = await import('@acp/config');
     const parsed = validateMarkdown(markdown);
     if (!parsed.valid || !parsed.document || parsed.document.kind !== 'AgentCard') throw invalid('Agent Card failed validation', { issues: parsed.issues });
     const card = parsed.document.data as { businessUnitId: string; businessOwnerUserId?: string; technicalOwnerUserId?: string };
@@ -125,7 +136,7 @@ export const handlers: Record<string, RouteHandler> = {
   'GET /api/v1/agents/{id}/card': async (rc) => {
     const a = await scopedAgent(rc, 'agents.read');
     const { markdown } = await registry.loadCard(rc.ctx, a.agentId, a.cardRevision, a.cardHash);
-    return { raw: { body: markdown, contentType: 'text/markdown; charset=utf-8', filename: `${a.agentId}.md` } };
+    return raw(markdown, MARKDOWN, `${a.agentId}.md`);
   },
   'POST /api/v1/agents/{id}/bindings': async (rc) => {
     const a = await scopedAgent(rc, 'permissions.apply');
@@ -139,7 +150,6 @@ export const handlers: Record<string, RouteHandler> = {
     if (kind !== 'deployer') throw invalid('kind must be workload or deployer');
     let roleId: string | undefined;
     if (rc.ctx.iam) {
-      const { parseRoleArn } = await import('../rbac');
       const parsed = parseRoleArn(roleArn);
       const observed = await rc.ctx.iam.observe(parsed.roleName, parsed.path);
       if (!observed.exists) throw invalid('deployment role not found');
@@ -268,7 +278,7 @@ export const handlers: Record<string, RouteHandler> = {
     const manifest = await config.getManifest(rc.ctx);
     const docs = [];
     for (const [docId, ref] of Object.entries(manifest?.documents ?? {})) {
-      const meta = await rc.ctx.store.get('config', `DOC#${docId}`, `REV#${String(ref.revision).padStart(10, '0')}`);
+      const meta = await rc.ctx.store.get('config', `DOC#${docId}`, `REV#${pad(ref.revision)}`);
       const head = await rc.ctx.store.get('config', `DOC#${docId}`, 'HEAD');
       docs.push({ ...(meta ? config.toMeta(meta) : { docId, ...ref }), status: 'active', latestRevision: head?.latestRevision ?? ref.revision });
     }
@@ -299,7 +309,6 @@ export const handlers: Record<string, RouteHandler> = {
     const revision = rc.body.revision as number | undefined;
     if (rc.body.markdown !== undefined) {
       // Validate without storing: parse only (snapshot check requires a stored revision).
-      const { validateMarkdown } = await import('@acp/config');
       const r = validateMarkdown(str(rc.body.markdown, 'markdown'));
       if (!r.valid || r.document?.docId !== rc.params.id) return ok({ valid: false, issues: r.valid ? [{ path: '/', message: `document id ${r.document?.docId} does not match ${rc.params.id}`, severity: 'error' }] : r.issues });
       return ok({ valid: true, issues: r.issues, note: 'syntax and schema only; upload a draft to check referential integrity and impact' });
@@ -317,8 +326,8 @@ export const handlers: Record<string, RouteHandler> = {
     if (!Number.isInteger(revision) || !Number.isInteger(expected)) throw invalid('revision and expectedManifestRevision are required');
     const active = await config.loadActiveConfig(rc.ctx);
     if (active.organisation.requireIndependentConfigApprover) {
-      const meta = await rc.ctx.store.get('config', `DOC#${docId}`, `REV#${String(revision).padStart(10, '0')}`);
-      if (meta?.author === p.userId) throw new AcpError('self_approval_forbidden', 'configuration must be activated by someone other than its author', { status: 403 });
+      const meta = await rc.ctx.store.get('config', `DOC#${docId}`, `REV#${pad(revision as number)}`);
+      if (meta?.author === p.userId) throw new AcpError('self_approval_forbidden', 'configuration must be activated by someone other than its author');
     }
     return ok(await config.activate(rc.ctx, [{ docId, revision: revision as number }], expected as number, p.userId, { requestId: rc.requestId, reason: rc.body.reason as string | undefined }));
   },
@@ -326,7 +335,7 @@ export const handlers: Record<string, RouteHandler> = {
     const docs = await config.exportActive(rc.ctx);
     if (rc.req.query.format === 'json') return ok(docs);
     const body = docs.map((d) => `<!-- acp:document ${d.docId} revision=${d.revision} sha256=${d.hash} -->\n${d.markdown}`).join('\n');
-    return { raw: { body, contentType: 'text/markdown; charset=utf-8', filename: `acp-config-${utcDay(rc.ctx.clock.now())}.md` } };
+    return raw(body, MARKDOWN, `acp-config-${utcDay(rc.ctx.clock.now())}.md`);
   },
   'GET /api/v1/models': async (rc) => ok(await models.listModels(rc.ctx)),
   'POST /api/v1/models/{id}/preflight': async (rc) => ok(await models.preflightModel(rc.ctx, rc.params.id!, human(rc).userId)),
@@ -354,24 +363,24 @@ export const handlers: Record<string, RouteHandler> = {
   'GET /api/v1/dashboards/{role}': async (rc) => {
     const p = human(rc);
     const role = rc.params.role!;
-    const perm = `dashboards.${role}` as Permission;
-    if (!['ceo', 'cfo', 'cto', 'compliance'].includes(role)) throw notFound('dashboard');
+    if (!isDashboardRole(role)) throw notFound('dashboard');
+    const perm = dashboardPermission(role);
     if (!p.permissions.has(perm)) throw forbidden(`missing permission ${perm}`);
     return ok(await reporting.buildDashboard(rc.ctx, role, rc.req.query, reportScope(p, perm)));
   },
   'GET /api/v1/metrics/{metric}': async (rc) => {
     const p = human(rc);
-    const perm = (['dashboards.ceo', 'dashboards.cfo', 'dashboards.cto', 'dashboards.compliance'] as Permission[]).find((x) => p.permissions.has(x));
+    const perm = DASHBOARD_ROLES.map(dashboardPermission).find((x) => p.permissions.has(x));
     if (!perm) throw forbidden('a dashboard permission is required');
     return ok(await reporting.metricDrilldown(rc.ctx, rc.params.metric!, rc.req.query, reportScope(p, perm)));
   },
   'GET /api/v1/metrics-export': async (rc) => {
     const p = human(rc);
     const role = rc.req.query.dashboard ?? '';
-    const perm = `dashboards.${role}` as Permission;
-    if (!['ceo', 'cfo', 'cto', 'compliance'].includes(role) || !p.permissions.has(perm)) throw forbidden('dashboard permission required');
+    const perm = dashboardPermission(role);
+    if (!isDashboardRole(role) || !p.permissions.has(perm)) throw forbidden('dashboard permission required');
     const d = await reporting.buildDashboard(rc.ctx, role, rc.req.query, reportScope(p, perm));
-    return { raw: { body: reporting.dashboardCsv(d), contentType: 'text/csv; charset=utf-8', filename: `acp-${role}-${d.period.from}-${d.period.to}.csv` } };
+    return raw(reporting.dashboardCsv(d), CSV, `acp-${role}-${d.period.from}-${d.period.to}.csv`);
   },
   'GET /api/v1/agents/{id}/benefits': async (rc) => {
     const a = await scopedAgent(rc, 'agents.read');
@@ -382,18 +391,18 @@ export const handlers: Record<string, RouteHandler> = {
     return ok(await benefits.createBenefit(rc.ctx, a.agentId, rc.body, human(rc).userId), 201);
   },
   'GET /api/v1/benefits': async (rc) => {
-    const p = human(rc);
+    const inScope = benefitScope(human(rc));
     const all = await benefits.listBenefits(rc.ctx);
     const state = rc.req.query.state;
-    return ok(all.filter((b: BenefitRecord) => can(p, 'benefits.validate', { businessUnitId: b.businessUnitId }) && (!state || b.state === state)));
+    return ok(all.filter((b: BenefitRecord) => inScope(b) && (!state || b.state === state)));
   },
   'POST /api/v1/benefits/{id}/validate': async (rc) => {
     const p = human(rc);
-    return ok(await benefits.validateBenefit(rc.ctx, p, rc.params.id!, rc.body as never, (b) => can(p, 'benefits.validate', { businessUnitId: b.businessUnitId })));
+    return ok(await benefits.validateBenefit(rc.ctx, p, rc.params.id!, rc.body as never, benefitScope(p)));
   },
   'POST /api/v1/benefits/{id}/realise': async (rc) => {
     const p = human(rc);
-    return ok(await benefits.realiseBenefit(rc.ctx, p, rc.params.id!, rc.body as never, (b) => can(p, 'benefits.validate', { businessUnitId: b.businessUnitId })));
+    return ok(await benefits.realiseBenefit(rc.ctx, p, rc.params.id!, rc.body as never, benefitScope(p)));
   },
   'GET /api/v1/audit': async (rc) => {
     const p = human(rc);
@@ -417,7 +426,7 @@ export const handlers: Record<string, RouteHandler> = {
     for (const e of res.data as AuditEvent[]) {
       rows.push([e.eventId, e.at, e.actor.type, e.actor.id, e.action, e.target.type, e.target.id, e.outcome, e.reason, e.agentId, e.stage, e.beforeHash, e.afterHash, e.policyRevision]);
     }
-    return { raw: { body: toCsv(rows), contentType: 'text/csv; charset=utf-8', filename: 'acp-audit.csv' } };
+    return raw(toCsv(rows), CSV, 'acp-audit.csv');
   },
 
   // ---------------- machine API (/agent/v1) ----------------
@@ -426,20 +435,13 @@ export const handlers: Record<string, RouteHandler> = {
     return ok(r.body, r.replayed ? 200 : 201, r.replayed ? { replayed: true } : undefined);
   },
   'POST /agent/v1/runs/{id}/model-permits': async (rc) => replayAware(await modelPermits.requestModelPermit(rc.ctx, workload(rc), rc.params.id!, rc.body as never)),
-  'POST /agent/v1/runs/{id}/model-permits/{permitId}/usage': async (rc) => {
-    const r = await modelPermits.reportModelUsage(rc.ctx, workload(rc), rc.params.id!, rc.params.permitId!, rc.body as never);
-    return ok(r.body, r.status);
-  },
+  'POST /agent/v1/runs/{id}/model-permits/{permitId}/usage': async (rc) => withStatus(await modelPermits.reportModelUsage(rc.ctx, workload(rc), rc.params.id!, rc.params.permitId!, rc.body as never)),
   'POST /agent/v1/runs/{id}/tools/{toolId}': async (rc) => replayAware(await gateway.invokeTool(rc.ctx, workload(rc), rc.params.id!, rc.params.toolId!, rc.body as never)),
   'GET /agent/v1/runs/{id}/actions/{actionId}': async (rc) => ok(await gateway.getActionForWorkload(rc.ctx, workload(rc), rc.params.id!, rc.params.actionId!)),
   'POST /agent/v1/runs/{id}/heartbeat': async (rc) => ok(await runs.heartbeat(rc.ctx, workload(rc), rc.params.id!, (rc.body.events as never) ?? []), 202),
   'POST /agent/v1/runs/{id}/complete': async (rc) => ok(await runs.completeRun(rc.ctx, workload(rc), rc.params.id!, rc.body as never)),
-  'POST /agent/v1/runs/{id}/outcomes': async (rc) => {
-    const r = await runs.reportOutcome(rc.ctx, workload(rc), rc.params.id!, rc.body as never);
-    return ok(r.body, r.status);
-  },
+  'POST /agent/v1/runs/{id}/outcomes': async (rc) => withStatus(await runs.reportOutcome(rc.ctx, workload(rc), rc.params.id!, rc.body as never)),
   'GET /agent/v1/config': async (rc) => {
-    const { resolveWorkload, eligibleRelease } = await import('../services/workload');
     const w = await resolveWorkload(rc.ctx, workload(rc));
     const c = await config.loadActiveConfig(rc.ctx);
     const rel = await eligibleRelease(rc.ctx, w).catch(() => undefined);
@@ -457,10 +459,7 @@ export const handlers: Record<string, RouteHandler> = {
   // ---------------- deployment API (/deploy/v1) ----------------
   'GET /deploy/v1/agents/{id}/releases/{v}/manifest': async (rc) => ok(await releases.deployManifest(rc.ctx, workload(rc), rc.params.id!, rc.params.v!)),
   'POST /deploy/v1/agents/{id}/releases/{v}/evidence': async (rc) => ok(await releases.submitDeploymentEvidence(rc.ctx, workload(rc), rc.params.id!, rc.params.v!, rc.body as never)),
-  'POST /deploy/v1/agents/{id}/releases/{v}/evaluations': async (rc) => {
-    const r = await releases.submitEvaluation(rc.ctx, workload(rc), rc.params.id!, rc.params.v!, rc.body as never);
-    return ok(r.body, r.status);
-  },
+  'POST /deploy/v1/agents/{id}/releases/{v}/evaluations': async (rc) => withStatus(await releases.submitEvaluation(rc.ctx, workload(rc), rc.params.id!, rc.params.v!, rc.body as never)),
 };
 
 /** Converts a replayed idempotent error result back into the stable error shape. */
@@ -472,5 +471,3 @@ function replayAware(r: { status: number; body: unknown; replayed?: boolean }): 
   return { status: r.status, data: r.body, meta: r.replayed ? { replayed: true } : undefined };
 }
 
-export type { ReleaseVersion };
-void conflict;

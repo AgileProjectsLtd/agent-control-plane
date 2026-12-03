@@ -14,9 +14,9 @@ import type {
 import { hashCanonical } from '@acp/config';
 import type { AppContext } from '../ports';
 import type { HumanPrincipal, WorkloadPrincipal } from '../rbac';
-import { AcpError, ConditionFailedError, conflict, invalid, notFound } from '../errors';
+import { AcpError, conflict, forbidden, invalid, notFound } from '../errors';
 import { prefixedId } from '../ids';
-import { notExists, queryAll, revisionIs } from '../store';
+import { notExists, orConflict, queryAll, revisionIs } from '../store';
 import { audit, stripKeys } from './audit';
 import { loadActiveConfig } from './config';
 import { activeWorkloadBinding, getBinding, loadCard, mutateAgent, requireAgent, updateBinding, type AgentItem } from './registry';
@@ -47,12 +47,7 @@ export async function findVersion(ctx: AppContext, agentId: string, v: string): 
 
 async function saveVersion(ctx: AppContext, v: VersionItem, patch: Partial<VersionItem>): Promise<VersionItem> {
   const next = { ...v, ...patch, revision: v.revision + 1 } as VersionItem;
-  try {
-    await ctx.store.put('registry', next, revisionIs(v.revision));
-  } catch (e) {
-    if (e instanceof ConditionFailedError) throw conflict('version changed concurrently');
-    throw e;
-  }
+  await orConflict(ctx.store.put('registry', next, revisionIs(v.revision)), () => conflict('version changed concurrently'));
   return next;
 }
 
@@ -146,9 +141,9 @@ export async function requireDeployer(ctx: AppContext, p: WorkloadPrincipal, age
   const b = await getBinding(ctx, p.accountId, p.roleName);
   if (!b || b.kind !== 'deployer' || b.status === 'revoked' || b.agentId !== agentId) {
     await audit(ctx, { actor: { type: 'deployer', id: p.sourceArn }, action: 'deploy.authenticate', target: { type: 'agent', id: agentId }, outcome: 'denied', reason: 'unregistered_principal', agentId });
-    throw new AcpError('unregistered_principal', 'caller is not a registered deployment identity for this agent', { status: 403 });
+    throw new AcpError('unregistered_principal', 'caller is not a registered deployment identity for this agent');
   }
-  if (b.roleId && p.roleId && b.roleId !== p.roleId) throw new AcpError('principal_id_mismatch', 'deployment role was recreated', { status: 403 });
+  if (b.roleId && p.roleId && b.roleId !== p.roleId) throw new AcpError('principal_id_mismatch', 'deployment role was recreated');
   return { stage: b.stage };
 }
 
@@ -196,7 +191,7 @@ export function summariseEvaluation(template: { id: string; version: number; eva
 /** Sandbox pipeline submits evaluation evidence (self-reported by the external pipeline). */
 export async function submitEvaluation(ctx: AppContext, p: WorkloadPrincipal, agentId: string, v: string, req: EvaluationEvidenceRequest): Promise<{ status: number; body: EvaluationSummary }> {
   const { stage } = await requireDeployer(ctx, p, agentId);
-  if (stage !== 'sandbox') throw new AcpError('forbidden', 'evaluation evidence must come from the sandbox deployment identity', { status: 403 });
+  if (stage !== 'sandbox') throw forbidden('evaluation evidence must come from the sandbox deployment identity');
   if (typeof req?.evaluationRunId !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(req.evaluationRunId)) throw invalid('evaluationRunId required');
   if (!Array.isArray(req.results) || req.results.length > 1000) throw invalid('results must be an array of up to 1000 items');
   for (const r of req.results) if (typeof r?.caseId !== 'string' || !['pass', 'fail', 'unknown'].includes(r.status)) throw invalid('each result needs caseId and status pass|fail|unknown');
@@ -288,7 +283,7 @@ export async function approveVersion(ctx: AppContext, p: HumanPrincipal, agentId
  */
 export async function submitDeploymentEvidence(ctx: AppContext, p: WorkloadPrincipal, agentId: string, v: string, req: DeploymentEvidenceRequest): Promise<DeploymentEvidence> {
   const { stage } = await requireDeployer(ctx, p, agentId);
-  if (stage !== 'production') throw new AcpError('forbidden', 'production evidence must come from the production deployment identity', { status: 403 });
+  if (stage !== 'production') throw forbidden('production evidence must come from the production deployment identity');
   if (typeof req?.functionArn !== 'string' || !/^arn:(aws|aws-cn|aws-us-gov):lambda:[a-z0-9-]+:\d{12}:function:[A-Za-z0-9_-]{1,64}$/.test(req.functionArn)) throw invalid('functionArn must be an unqualified Lambda function ARN');
   if (typeof req.functionVersion !== 'string' || !/^\d{1,10}$/.test(req.functionVersion)) throw invalid('functionVersion must be a published numeric version (not $LATEST)');
   if (typeof req.codeSha256 !== 'string' || !/^[A-Za-z0-9+/]{43}=$/.test(req.codeSha256)) throw invalid('codeSha256 must be base64 SHA-256 as reported by Lambda');

@@ -4,14 +4,36 @@
 import { BENEFIT_TYPES, type BenefitRecord } from '@acp/contracts';
 import type { AppContext } from '../ports';
 import type { HumanPrincipal } from '../rbac';
-import { AcpError, ConditionFailedError, conflict, invalid, notFound } from '../errors';
+import { AcpError, conflict, invalid, notFound } from '../errors';
 import { prefixedId } from '../ids';
-import { notExists, queryAll, revisionIs, type Item } from '../store';
+import { notExists, orConflict, queryAll, revisionIs, type Item } from '../store';
 import { audit, stripKeys } from './audit';
 import { loadActiveConfig } from './config';
 import { requireAgent } from './registry';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Storage item → API record (keys and the optimistic-concurrency revision are internal). */
+function toBenefitRecord(item: Record<string, unknown>): BenefitRecord {
+  const s = stripKeys(item) as Record<string, unknown>;
+  delete s.revision;
+  return s as unknown as BenefitRecord;
+}
+
+/** Latest version of a benefit, or 404 when it does not exist or is outside the caller's scope. */
+async function latestInScope(ctx: AppContext, benefitId: string, scopeCheck: (b: BenefitRecord) => boolean): Promise<Item> {
+  const all = (await queryAll(ctx.store, 'registry', { index: 'gsi1', pk: 'BENEFITS' }, 5000)).filter((i) => i.benefitId === benefitId);
+  const current = all.sort((a, b) => (b.version as number) - (a.version as number))[0];
+  if (!current || !scopeCheck(current as unknown as BenefitRecord)) throw notFound('benefit');
+  return current;
+}
+
+/** Writes the next state of a benefit version, guarded by its revision. */
+async function saveBenefit(ctx: AppContext, current: Item, patch: Record<string, unknown>): Promise<BenefitRecord> {
+  const next = { ...current, ...patch, revision: (current.revision as number) + 1 };
+  await orConflict(ctx.store.put('registry', next, revisionIs(current.revision as number)), () => conflict('benefit changed concurrently'));
+  return toBenefitRecord(next);
+}
 
 export async function createBenefit(ctx: AppContext, agentId: string, body: Record<string, unknown>, actor: string): Promise<BenefitRecord> {
   const agent = await requireAgent(ctx, agentId);
@@ -76,12 +98,7 @@ export async function createBenefit(ctx: AppContext, agentId: string, body: Reco
   ];
   if (!supersedes) ops.push({ type: 'put', table: 'registry', item: { pk: `BENEFITREF#${record.attributionRef}`, sk: 'LOCK', benefitId, agentId }, condition: notExists });
   else ops.push({ type: 'put', table: 'registry', item: { ...prior!, state: 'superseded', gsi1pk: 'BENEFITS#closed', revision: (prior!.revision as number) + 1 }, condition: revisionIs(prior!.revision as number) });
-  try {
-    await ctx.store.transact(ops);
-  } catch (e) {
-    if (e instanceof ConditionFailedError) throw conflict('attributionRef already used: duplicate benefit attribution is not permitted');
-    throw e;
-  }
+  await orConflict(ctx.store.transact(ops), () => conflict('attributionRef already used: duplicate benefit attribution is not permitted'));
   await audit(ctx, { actor: { type: 'human', id: actor }, action: 'benefit.create', target: { type: 'benefit', id: benefitId }, outcome: 'success', agentId, details: { type, version, amountMicroUsd: amount } });
   return record;
 }
@@ -90,21 +107,15 @@ export async function listBenefits(ctx: AppContext, filter: { agentId?: string }
   const items = filter.agentId
     ? await queryAll(ctx.store, 'registry', { pk: `AGENT#${filter.agentId}`, skPrefix: 'BENEFIT#' }, 2000)
     : await queryAll(ctx.store, 'registry', { index: 'gsi1', pk: 'BENEFITS' }, 5000);
-  return items.map((i) => {
-    const s = stripKeys(i) as Record<string, unknown>;
-    delete s.revision;
-    return s as unknown as BenefitRecord;
-  });
+  return items.map(toBenefitRecord);
 }
 
 export async function validateBenefit(ctx: AppContext, p: HumanPrincipal, benefitId: string, body: { decision: 'approve' | 'reject' | 'request_correction'; comment?: string; convertedAmountMicroUsd?: number | null }, scopeCheck: (b: BenefitRecord) => boolean): Promise<BenefitRecord> {
   if (!['approve', 'reject', 'request_correction'].includes(body?.decision)) throw invalid('decision must be approve, reject or request_correction');
-  const all = (await queryAll(ctx.store, 'registry', { index: 'gsi1', pk: 'BENEFITS' }, 5000)).filter((i) => i.benefitId === benefitId);
-  const current = all.sort((a, b) => (b.version as number) - (a.version as number))[0];
-  if (!current || !scopeCheck(current as unknown as BenefitRecord)) throw notFound('benefit');
+  const current = await latestInScope(ctx, benefitId, scopeCheck);
   if (current.state !== 'claimed') throw conflict(`benefit is ${current.state as string}`);
   const config = await loadActiveConfig(ctx);
-  if ((config.organisation.requireIndependentBenefitValidator ?? true) && current.createdBy === p.userId) throw new AcpError('self_approval_forbidden', 'benefits must be validated by someone other than the author', { status: 403 });
+  if ((config.organisation.requireIndependentBenefitValidator ?? true) && current.createdBy === p.userId) throw new AcpError('self_approval_forbidden', 'benefits must be validated by someone other than the author');
   let converted: number | null | undefined = undefined;
   if (body.convertedAmountMicroUsd !== undefined && body.convertedAmountMicroUsd !== null) {
     if (!Number.isSafeInteger(body.convertedAmountMicroUsd) || body.convertedAmountMicroUsd < 0) throw invalid('convertedAmountMicroUsd must be a non-negative integer');
@@ -114,35 +125,17 @@ export async function validateBenefit(ctx: AppContext, p: HumanPrincipal, benefi
   const validation = { by: p.userId, at: ctx.clock.now().toISOString(), decision: body.decision, comment: body.comment?.slice(0, 2000), convertedAmountMicroUsd: converted ?? null };
   const state = body.decision === 'approve' ? 'validated' : body.decision === 'reject' ? 'rejected' : 'correction_requested';
   const monetary = (current.monetary as boolean) || (converted !== undefined && converted !== null);
-  const next = { ...current, state, validation, monetary, gsi1pk: 'BENEFITS', revision: (current.revision as number) + 1 };
-  try {
-    await ctx.store.put('registry', next, revisionIs(current.revision as number));
-  } catch (e) {
-    if (e instanceof ConditionFailedError) throw conflict('benefit changed concurrently');
-    throw e;
-  }
+  const record = await saveBenefit(ctx, current, { state, validation, monetary, gsi1pk: 'BENEFITS' });
   await audit(ctx, { actor: { type: 'human', id: p.userId }, action: 'benefit.validate', target: { type: 'benefit', id: benefitId }, outcome: 'success', reason: body.decision, agentId: current.agentId as string });
-  const s = stripKeys(next) as Record<string, unknown>;
-  delete s.revision;
-  return s as unknown as BenefitRecord;
+  return record;
 }
 
 /** Finance confirms that a validated benefit was actually realised. Independent of the author. */
 export async function realiseBenefit(ctx: AppContext, p: HumanPrincipal, benefitId: string, body: { comment?: string }, scopeCheck: (b: BenefitRecord) => boolean): Promise<BenefitRecord> {
-  const all = (await queryAll(ctx.store, 'registry', { index: 'gsi1', pk: 'BENEFITS' }, 5000)).filter((i) => i.benefitId === benefitId);
-  const current = all.sort((a, b) => (b.version as number) - (a.version as number))[0];
-  if (!current || !scopeCheck(current as unknown as BenefitRecord)) throw notFound('benefit');
+  const current = await latestInScope(ctx, benefitId, scopeCheck);
   if (current.state !== 'validated') throw conflict(`benefit is ${current.state as string}; only validated benefits can be marked realised`);
-  if (current.createdBy === p.userId) throw new AcpError('self_approval_forbidden', 'benefits must be confirmed by someone other than the author', { status: 403 });
-  const next = { ...current, state: 'realised', realisation: { by: p.userId, at: ctx.clock.now().toISOString(), comment: typeof body?.comment === 'string' ? body.comment.slice(0, 2000) : undefined }, revision: (current.revision as number) + 1 };
-  try {
-    await ctx.store.put('registry', next, revisionIs(current.revision as number));
-  } catch (e) {
-    if (e instanceof ConditionFailedError) throw conflict('benefit changed concurrently');
-    throw e;
-  }
+  if (current.createdBy === p.userId) throw new AcpError('self_approval_forbidden', 'benefits must be confirmed by someone other than the author');
+  const record = await saveBenefit(ctx, current, { state: 'realised', realisation: { by: p.userId, at: ctx.clock.now().toISOString(), comment: typeof body?.comment === 'string' ? body.comment.slice(0, 2000) : undefined } });
   await audit(ctx, { actor: { type: 'human', id: p.userId }, action: 'benefit.realise', target: { type: 'benefit', id: benefitId }, outcome: 'success', agentId: current.agentId as string });
-  const s = stripKeys(next) as Record<string, unknown>;
-  delete s.revision;
-  return s as unknown as BenefitRecord;
+  return record;
 }

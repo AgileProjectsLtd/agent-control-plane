@@ -17,9 +17,9 @@ import { hashCanonical, validateToolInput } from '@acp/config';
 import { tokenCostMicroUsd } from '@acp/metrics';
 import type { AppContext } from '../ports';
 import type { WorkloadPrincipal } from '../rbac';
-import { AcpError, ConditionFailedError, invalid } from '../errors';
+import { AcpError, contention, invalid, notFound } from '../errors';
 import { epochSeconds, prefixedId, utcDay } from '../ids';
-import { notExists, revisionIs, type Item } from '../store';
+import { mutateRevisioned, notExists, type Item } from '../store';
 import { audit, stripKeys } from './audit';
 import { loadActiveConfig, type ActiveConfig } from './config';
 import { loadCard, recordEvidence } from './registry';
@@ -51,21 +51,17 @@ export async function writeAction(ctx: AppContext, action: ActionItem): Promise<
 }
 
 export async function updateAction(ctx: AppContext, runId: string, actionId: string, fn: (a: ActionItem) => ActionItem | null): Promise<ActionItem> {
-  for (let attempt = 0; attempt < 8; attempt++) {
-    const a = (await ctx.store.get('runs', `RUN#${runId}`, `ACTION#${actionId}`)) as ActionItem | undefined;
-    if (!a) throw new AcpError('not_found', 'action not found', { status: 404 });
-    const next = fn(structuredClone(a));
-    if (!next) return a;
-    next.revision = a.revision + 1;
-    next.updatedAt = ctx.clock.now().toISOString();
-    try {
-      await ctx.store.put('runs', next, revisionIs(a.revision));
-      return next;
-    } catch (e) {
-      if (!(e instanceof ConditionFailedError)) throw e;
-    }
-  }
-  throw new AcpError('conflict', 'action update contention', { status: 409, retryable: true });
+  return mutateRevisioned(ctx.store, 'runs', {
+    load: async () => {
+      const a = (await ctx.store.get('runs', `RUN#${runId}`, `ACTION#${actionId}`)) as ActionItem | undefined;
+      if (!a) throw notFound('action');
+      return a;
+    },
+    apply: fn,
+    attempts: 8,
+    exhausted: () => contention('action update contention'),
+    stamp: (next) => (next.updatedAt = ctx.clock.now().toISOString()),
+  });
 }
 
 export function baseAction(ctx: AppContext, w: WorkloadContext, run: RunItem, type: 'model' | 'tool', target: string, payloadHash: string, policyRevision: number, idempotencyKey: string): ActionItem {
@@ -130,7 +126,7 @@ export async function prepare(ctx: AppContext, principal: WorkloadPrincipal, run
   if (!ACTIVE_RUN_STATES.has(run.status)) throw new AcpError('run_not_running', `run is ${run.status}`, { status: 409 });
   const config = await loadActiveConfig(ctx);
   const releaseV = await eligibleRelease(ctx, w);
-  if (releaseV.releaseId !== run.releaseId) throw new AcpError('release_not_active', 'run was registered under a release that is no longer eligible', { status: 403 });
+  if (releaseV.releaseId !== run.releaseId) throw new AcpError('release_not_active', 'run was registered under a release that is no longer eligible');
   return { w, run, config, release: releaseV };
 }
 
@@ -206,7 +202,7 @@ export function toolAttrs(p: Prepared, tool: ToolEntry | undefined, granted: boo
 
 export async function invokeTool(ctx: AppContext, principal: WorkloadPrincipal, runId: string, toolId: string, req: InvokeToolRequest): Promise<{ status: number; body: unknown }> {
   const key = validateIdempotencyKey(req?.idempotencyKey);
-  if (!/^[a-z][a-z0-9-]{0,62}$/.test(toolId)) throw new AcpError('unsupported_tool', 'unsupported tool', { status: 404 });
+  if (!/^[a-z][a-z0-9-]{0,62}$/.test(toolId)) throw new AcpError('unsupported_tool', 'unsupported tool');
   if (typeof req.input !== 'object' || req.input === null || Array.isArray(req.input)) throw invalid('input must be an object');
   const pre = await prepare(ctx, principal, runId);
   const scope = `${pre.w.agent.agentId}#${pre.w.stage}#tool#${toolId}#${runId}`;
@@ -299,9 +295,9 @@ export async function getActionForWorkload(ctx: AppContext, principal: WorkloadP
   });
   const run = await getRun(ctx, runId);
   const binding = w?.binding ?? (await (await import('./registry')).getBinding(ctx, principal.accountId, principal.roleName));
-  if (!run || !binding || binding.status === 'revoked' || run.agentId !== binding.agentId || run.stage !== binding.stage) throw new AcpError('not_found', 'action not found', { status: 404 });
+  if (!run || !binding || binding.status === 'revoked' || run.agentId !== binding.agentId || run.stage !== binding.stage) throw notFound('action');
   const a = await ctx.store.get('runs', `RUN#${runId}`, `ACTION#${actionId}`);
-  if (!a) throw new AcpError('not_found', 'action not found', { status: 404 });
+  if (!a) throw notFound('action');
   return toActionRecord(a as ActionItem);
 }
 

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { HELP, parseCommand, UsageError, type ParsedCommand } from './lib/args';
 import { createAwsClients } from './lib/aws';
-import { CliError, consoleIo } from './lib/io';
+import { CliError, consoleIo, warnIfCredentialError } from './lib/io';
 import { REPO_ROOT, type Deps } from './lib/context';
 import { runInstall } from './install';
 import { runUpgrade } from './upgrade';
@@ -78,11 +78,7 @@ export async function main(argv: string[], deps: Deps = defaultDeps()): Promise<
       deps.io.warn(e.message);
       return e instanceof CliError ? e.exitCode : 64;
     }
-    const name = (e as Error)?.name ?? 'Error';
-    if (/CredentialsProviderError|ExpiredToken|UnrecognizedClient/i.test(name + String((e as Error)?.message))) {
-      deps.io.warn(`AWS credentials unavailable or expired (${name}). Run "aws sso login --profile <profile>" and pass --profile.`);
-      return 1;
-    }
+    if (warnIfCredentialError(deps.io, e)) return 1;
     throw e;
   }
   return 0;

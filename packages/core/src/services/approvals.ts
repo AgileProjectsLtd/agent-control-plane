@@ -6,9 +6,9 @@ import { hashCanonical } from '@acp/config';
 import { evaluate, selectLayers, type Decision } from '@acp/policy';
 import type { AppContext } from '../ports';
 import { can, hasRole, type HumanPrincipal } from '../rbac';
-import { AcpError, ConditionFailedError, invalid, notFound } from '../errors';
+import { AcpError, invalid, notFound } from '../errors';
 import { epochSeconds, prefixedId } from '../ids';
-import { notExists, queryAll, revisionIs, type Item } from '../store';
+import { conditionHeld, notExists, orConflict, queryAll, revisionIs, type Item } from '../store';
 import { audit, stripKeys } from './audit';
 import { loadActiveConfig } from './config';
 import { getAgentItem, getBinding, loadCard } from './registry';
@@ -138,12 +138,7 @@ async function transition(ctx: AppContext, a: ApprovalItem, patch: Partial<Appro
     next.gsi1sk = ctx.clock.now().toISOString();
   }
   if (closed) next.ttl = epochSeconds(ctx.clock.now()) + a.payloadRetentionDays * 86400;
-  try {
-    await ctx.store.put('approvals', next, revisionIs(a.revision));
-  } catch (e) {
-    if (e instanceof ConditionFailedError) throw new AcpError('approval_not_pending', 'approval changed concurrently (stale or duplicate decision)', { status: 409 });
-    throw e;
-  }
+  await orConflict(ctx.store.put('approvals', next, revisionIs(a.revision)), () => new AcpError('approval_not_pending', 'approval changed concurrently (stale or duplicate decision)'));
   return next;
 }
 
@@ -217,11 +212,8 @@ export async function decide(
 /** Transactional outbox entry + queue message; recovery re-publishes stuck entries. */
 export async function enqueueDispatch(ctx: AppContext, a: ApprovalItem): Promise<void> {
   const id = `dispatch-${a.approvalId}`;
-  try {
-    await ctx.store.put('outbox', { pk: `OUTBOX#${id}`, sk: 'META', id, type: 'approval.dispatch', approvalId: a.approvalId, status: 'pending', createdAt: ctx.clock.now().toISOString(), attempts: 0, gsi1pk: 'OUTBOX#pending', gsi1sk: ctx.clock.now().toISOString() }, notExists);
-  } catch (e) {
-    if (!(e instanceof ConditionFailedError)) throw e;
-  }
+  // An existing entry means this dispatch was already enqueued; publishing again is harmless.
+  await conditionHeld(ctx.store.put('outbox', { pk: `OUTBOX#${id}`, sk: 'META', id, type: 'approval.dispatch', approvalId: a.approvalId, status: 'pending', createdAt: ctx.clock.now().toISOString(), attempts: 0, gsi1pk: 'OUTBOX#pending', gsi1sk: ctx.clock.now().toISOString() }, notExists));
   if (ctx.queue) await ctx.queue.publish('approvals', { type: 'approval.dispatch', id, payload: { approvalId: a.approvalId } });
   else await dispatchApproval(ctx, a.approvalId);
 }

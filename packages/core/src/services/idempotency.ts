@@ -3,7 +3,7 @@
 import { LIMITS } from '@acp/contracts';
 import { hashCanonical } from '@acp/config';
 import type { AppContext } from '../ports';
-import { AcpError, ConditionFailedError } from '../errors';
+import { AcpError, ConditionFailedError, invalid, contention } from '../errors';
 import { epochSeconds } from '../ids';
 import { notExists, attrIs } from '../store';
 
@@ -15,7 +15,7 @@ export interface IdempotencyRecord {
 
 export function validateIdempotencyKey(key: unknown): string {
   if (typeof key !== 'string' || key.length < 1 || key.length > LIMITS.idempotencyKeyMaxLength || !/^[\x21-\x7e]+$/.test(key)) {
-    throw new AcpError('validation_failed', `idempotencyKey must be 1-${LIMITS.idempotencyKeyMaxLength} printable ASCII characters`, { status: 422 });
+    throw invalid(`idempotencyKey must be 1-${LIMITS.idempotencyKeyMaxLength} printable ASCII characters`);
   }
   return key;
 }
@@ -40,31 +40,28 @@ export async function withIdempotency<T>(
   } catch (e) {
     if (!(e instanceof ConditionFailedError)) throw e;
     const existing = await ctx.store.get('runs', pk, 'IDEM');
-    if (!existing) throw new AcpError('conflict', 'idempotency record changed; retry', { status: 409, retryable: true });
-    if (existing.requestHash !== requestHash) throw new AcpError('idempotency_conflict', 'idempotency key reused with a different payload', { status: 409 });
-    if (existing.status !== 'complete') throw new AcpError('conflict', 'a request with this idempotency key is still in progress', { status: 409, retryable: true });
+    if (!existing) throw contention('idempotency record changed; retry');
+    if (existing.requestHash !== requestHash) throw new AcpError('idempotency_conflict', 'idempotency key reused with a different payload');
+    if (existing.status !== 'complete') throw contention('a request with this idempotency key is still in progress');
     const result = existing.result as { status: number; body: unknown };
     return { status: result.status, body: result.body, replayed: true };
   }
+  const complete = (result: { status: number; body: unknown }) =>
+    ctx.store.put('runs', { pk, sk: 'IDEM', status: 'complete', requestHash, scope, result, ttl }, attrIs('status', 'in_progress'));
   let outcome: { status: number; body: T; store?: unknown };
   try {
     outcome = await fn();
   } catch (e) {
-    if (e instanceof AcpError && e.status < 500 && !e.retryable) {
-      // Definitive decisions (denials, validation) are replayed identically.
-      const body = { error: { code: e.code, message: e.message, retryable: false } };
-      await ctx.store.put('runs', { pk, sk: 'IDEM', status: 'complete', requestHash, scope, result: { status: e.status, body }, ttl }, attrIs('status', 'in_progress'));
-      throw e;
-    }
-    if (e instanceof AcpError && e.code === 'outcome_unknown') {
-      const body = { error: { code: e.code, message: e.message, retryable: false } };
-      await ctx.store.put('runs', { pk, sk: 'IDEM', status: 'complete', requestHash, scope, result: { status: e.status, body }, ttl }, attrIs('status', 'in_progress'));
+    // Definitive decisions (denials, validation) and unknown outcomes are replayed identically:
+    // retrying an unknown outcome could repeat a side effect.
+    if (e instanceof AcpError && ((e.status < 500 && !e.retryable) || e.code === 'outcome_unknown')) {
+      await complete({ status: e.status, body: { error: { code: e.code, message: e.message, retryable: false } } });
       throw e;
     }
     // Transient failure before any side effect: allow a retry with the same key.
     await ctx.store.delete('runs', pk, 'IDEM', attrIs('status', 'in_progress')).catch(() => undefined);
     throw e;
   }
-  await ctx.store.put('runs', { pk, sk: 'IDEM', status: 'complete', requestHash, scope, result: { status: outcome.status, body: outcome.store ?? outcome.body }, ttl }, attrIs('status', 'in_progress'));
+  await complete({ status: outcome.status, body: outcome.store ?? outcome.body });
   return { status: outcome.status, body: outcome.body, replayed: false };
 }

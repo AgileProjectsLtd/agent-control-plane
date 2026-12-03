@@ -7,7 +7,7 @@ import type { Stage } from '@acp/contracts';
 import { evaluate, selectLayers, type Attributes } from '@acp/policy';
 import type { ModelInvokeGrant } from '@acp/iam-policy-compiler';
 import type { AppContext } from '../ports';
-import { AcpError, invalid } from '../errors';
+import { invalid, conflict } from '../errors';
 import { audit } from './audit';
 import type { ActiveConfig } from './config';
 import type { AgentItem } from './registry';
@@ -137,7 +137,7 @@ export async function resetModelBreaker(ctx: AppContext, agentId: string, body: 
   if (stage !== 'sandbox' && stage !== 'production') throw invalid('stage must be sandbox or production');
   if (typeof body.reason !== 'string' || body.reason.trim().length < 3) throw invalid('reason must be at least 3 characters');
   const current = await getBreaker(ctx, agentId, stage);
-  if (!current.tripped) throw new AcpError('conflict', 'model access is not suspended for this stage', { status: 409 });
+  if (!current.tripped) throw conflict('model access is not suspended for this stage');
   const state: BreakerState = { agentId, stage, tripped: false, resetAt: ctx.clock.now().toISOString(), resetBy: actor };
   await ctx.store.put('registry', { ...breakerKey(agentId, stage), ...state, previousReason: current.reason, previousDetail: current.detail });
   let iamApplied = false;

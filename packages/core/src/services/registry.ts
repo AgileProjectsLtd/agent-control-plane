@@ -3,8 +3,8 @@
 import type { AgentCardDocument, AgentDetail, AgentState, AgentSummary, BindingRecord, Coverage, CoverageDimension, Stage } from '@acp/contracts';
 import { validateMarkdown } from '@acp/config';
 import type { AppContext } from '../ports';
-import { AcpError, ConditionFailedError, conflict, invalid, notFound } from '../errors';
-import { notExists, queryAll, revisionIs, type Item } from '../store';
+import { conflict, contention, invalid, notFound } from '../errors';
+import { mutateRevisioned, notExists, orConflict, queryAll, revisionIs, type Item } from '../store';
 import { audit, stripKeys } from './audit';
 import { loadActiveConfig, loadRevision, uploadRevision } from './config';
 import { parseRoleArn } from '../rbac';
@@ -129,12 +129,7 @@ export async function registerAgent(ctx: AppContext, markdown: string, actor: st
     updatedAt: now,
     createdBy: actor,
   };
-  try {
-    await ctx.store.put('registry', item, notExists);
-  } catch (e) {
-    if (e instanceof ConditionFailedError) throw conflict(`agent ${card.id} already exists`);
-    throw e;
-  }
+  await orConflict(ctx.store.put('registry', item, notExists), () => conflict(`agent ${card.id} already exists`));
   await audit(ctx, { actor: { type: 'human', id: actor }, action: 'agent.register', target: { type: 'agent', id: card.id }, outcome: 'success', agentId: card.id, afterHash: meta.hash, requestId });
   return item;
 }
@@ -158,32 +153,20 @@ export async function updateAgentCard(ctx: AppContext, agentId: string, markdown
     revision: agent.revision + 1,
     updatedAt: ctx.clock.now().toISOString(),
   };
-  try {
-    await ctx.store.put('registry', next, revisionIs(agent.revision));
-  } catch (e) {
-    if (e instanceof ConditionFailedError) throw conflict('agent was modified concurrently');
-    throw e;
-  }
+  await orConflict(ctx.store.put('registry', next, revisionIs(agent.revision)), () => conflict('agent was modified concurrently'));
   await audit(ctx, { actor: { type: 'human', id: actor }, action: 'agent.card.update', target: { type: 'agent', id: agentId }, outcome: 'success', agentId, beforeHash: agent.cardHash, afterHash: meta.hash, requestId });
   return next;
 }
 
 /** Conditionally transitions agent state with optimistic concurrency and bounded retries. */
 export async function mutateAgent(ctx: AppContext, agentId: string, fn: (a: AgentItem) => AgentItem | null): Promise<AgentItem> {
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const agent = await requireAgent(ctx, agentId);
-    const next = fn(structuredClone(agent));
-    if (!next) return agent;
-    next.revision = agent.revision + 1;
-    next.updatedAt = ctx.clock.now().toISOString();
-    try {
-      await ctx.store.put('registry', next, revisionIs(agent.revision));
-      return next;
-    } catch (e) {
-      if (!(e instanceof ConditionFailedError)) throw e;
-    }
-  }
-  throw new AcpError('conflict', 'agent update contention; retry', { status: 409, retryable: true });
+  return mutateRevisioned(ctx.store, 'registry', {
+    load: () => requireAgent(ctx, agentId),
+    apply: fn,
+    attempts: 5,
+    exhausted: () => contention('agent update contention; retry'),
+    stamp: (next) => (next.updatedAt = ctx.clock.now().toISOString()),
+  });
 }
 
 export async function listAgentItems(ctx: AppContext): Promise<AgentItem[]> {
@@ -264,24 +247,14 @@ export async function createBinding(
       condition: lock ? revisionIs(lock.revision as number) : notExists,
     });
   }
-  try {
-    await ctx.store.transact(ops);
-  } catch (e) {
-    if (e instanceof ConditionFailedError) throw conflict('binding changed concurrently');
-    throw e;
-  }
+  await orConflict(ctx.store.transact(ops), () => conflict('binding changed concurrently'));
   await audit(ctx, { actor: { type: 'human', id: actor }, action: 'binding.create', target: { type: 'binding', id: binding.bindingId }, outcome: 'success', agentId: input.agentId, stage: input.stage, details: { roleArn: input.roleArn, kind: input.kind } });
   return binding;
 }
 
 export async function updateBinding(ctx: AppContext, b: BindingItem, patch: Partial<BindingItem>): Promise<BindingItem> {
   const next = { ...b, ...patch, revision: (b.revision as number) + 1 } as BindingItem;
-  try {
-    await ctx.store.put('registry', next, revisionIs(b.revision as number));
-  } catch (e) {
-    if (e instanceof ConditionFailedError) throw conflict('binding changed concurrently');
-    throw e;
-  }
+  await orConflict(ctx.store.put('registry', next, revisionIs(b.revision as number)), () => conflict('binding changed concurrently'));
   return next;
 }
 

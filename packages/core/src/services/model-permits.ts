@@ -9,7 +9,7 @@ import { hashCanonical } from '@acp/config';
 import { latencyBucketIndex } from '@acp/metrics';
 import type { AppContext } from '../ports';
 import type { WorkloadPrincipal } from '../rbac';
-import { AcpError, invalid } from '../errors';
+import { AcpError, invalid, notFound } from '../errors';
 import { utcDay } from '../ids';
 import { queryAll } from '../store';
 import { audit } from './audit';
@@ -153,7 +153,7 @@ export async function reportModelUsage(ctx: AppContext, principal: WorkloadPrinc
   const w = await resolveWorkload(ctx, principal);
   await requireOwnRun(ctx, w, runId);
   const permit = (await ctx.store.get('runs', `RUN#${runId}`, `ACTION#${permitId}`)) as PermitItem | undefined;
-  if (!permit || permit.type !== 'model' || permit.agentId !== w.agent.agentId || permit.stage !== w.stage) throw new AcpError('not_found', 'permit not found', { status: 404 });
+  if (!permit || permit.type !== 'model' || permit.agentId !== w.agent.agentId || permit.stage !== w.stage) throw notFound('permit');
   if (permit.status === 'expired') throw new AcpError('permit_expired', 'permit expired before usage was reported; it was charged at the reserved amount', { status: 409 });
   if (permit.status !== 'permitted') return { status: 200, body: { permitId, status: 'already_settled', usage: permit.usage } satisfies ModelUsageResponse };
   const config = await (await import('./config')).loadActiveConfig(ctx);

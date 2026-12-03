@@ -4,7 +4,7 @@
 import { DATE_PRESETS, METRIC_IDS, metricDefinition, type DashboardResponse, type DashboardWidgetData, type DatePreset, type MetricValue, type Stage, type BenefitRecord } from '@acp/contracts';
 import { computeGrouped, computeMetric, emptyRollup, formatUsd, toCsv, type DailyRollup, type GroupBy, type MetricInputs } from '@acp/metrics';
 import type { AppContext } from '../ports';
-import { AcpError, invalid, notFound } from '../errors';
+import { invalid, notFound } from '../errors';
 import { utcDay, utcMonth } from '../ids';
 import { queryAll } from '../store';
 import { loadActiveConfig } from './config';
@@ -250,7 +250,7 @@ export async function metricDrilldown(ctx: AppContext, metric: string, query: { 
   if (!METRIC_IDS.includes(metric)) throw notFound('metric');
   const def = metricDefinition(metric)!;
   const groupBy = (query.groupBy ?? 'agent') as GroupBy;
-  if (!def.groupable.includes(groupBy)) throw new AcpError('validation_failed', `metric cannot be grouped by ${groupBy}`, { status: 422 });
+  if (!def.groupable.includes(groupBy)) throw invalid(`metric cannot be grouped by ${groupBy}`);
   const preset = (query.preset ?? 'last_30_days') as DatePreset;
   if (!DATE_PRESETS.includes(preset)) throw invalid('unknown preset');
   const stage = (query.stage ?? 'production') as 'production' | 'sandbox' | 'combined';

@@ -6,7 +6,7 @@
 // `/agent/v1` and `/deploy/v1` do not exist here: simulated agents act only through the
 // in-process scenario driver.
 import { DEMO_BANNER, DEMO_COOKIE, DEMO_CSRF_HEADER, DEMO_LIMITS, DEMO_ROLES, DEMO_ROUTES, type DemoRole, type DemoSessionView } from '@acp/contracts';
-import { AcpError, audit, createRouter, errorResponse, handlers, matchRoute, queryAll, releaseService, type HttpResponse } from '@acp/core';
+import { AcpError, audit, createRouter, errorResponse, handlers, matchRoute, queryAll, releaseService, type HttpResponse, invalid, notFound, forbidden } from '@acp/core';
 import { buildBaseline, cloneBaseline, simAgents, simulateExternalDeployment, type Baseline, type DemoContent } from './baseline';
 import { EventLog, listEvents, loadState } from './driver';
 import { scopePrefix } from './scope';
@@ -105,32 +105,38 @@ export function createDemoApp(opts: DemoAppOptions & { content: DemoContent }): 
     }
   }
 
-  async function handleDemo(req: DemoHttpRequest, requestId: string, resolved: Awaited<ReturnType<DemoSessions['resolve']>>): Promise<DemoHttpResponse> {
+  type Resolved = NonNullable<Awaited<ReturnType<DemoSessions['resolve']>>>;
+  const csrfOk = (resolved: Resolved, req: DemoHttpRequest) => sessions.verifyCsrf(resolved.session, req.headers[DEMO_CSRF_HEADER]);
+  const csrfRefused = (requestId: string) => fail(forbidden('missing or invalid CSRF token'), requestId);
+  const noSession = (requestId: string) => json(401, { error: { code: 'unauthenticated', message: 'No active demo session. Start a new demo.', requestId, retryable: false } }, [clearCookie()]);
+  const demoUnavailable = (requestId: string) => fail(new AcpError('dependency_unavailable', 'The interactive demo is temporarily unavailable.'), requestId);
+
+  async function handleDemo(req: DemoHttpRequest, requestId: string, resolved: Resolved | undefined): Promise<DemoHttpResponse> {
     const route = DEMO_ROUTES.find((r) => r.method === req.method && r.path === req.path);
-    if (!route) return fail(new AcpError('not_found', 'route not found', { status: 404 }), requestId);
+    if (!route) return fail(notFound('route'), requestId);
     let body: Record<string, unknown> = {};
     if (req.rawBody) {
-      if (req.rawBody.length > 4096) return fail(new AcpError('payload_too_large', 'request body too large', { status: 413 }), requestId);
+      if (req.rawBody.length > 4096) return fail(new AcpError('payload_too_large', 'request body too large'), requestId);
       try {
         body = JSON.parse(req.rawBody) as Record<string, unknown>;
       } catch {
-        return fail(new AcpError('validation_failed', 'request body must be JSON', { status: 422 }), requestId);
+        return fail(invalid('request body must be JSON'), requestId);
       }
     }
     if (req.method === 'POST' && req.path === '/demo/v1/session') {
       if (resolved && body.fresh !== true) return json(200, { data: view(resolved.session, resolved.workspace, resolved.csrf) });
       if (resolved && body.fresh === true) {
-        if (!sessions.verifyCsrf(resolved.session, req.headers[DEMO_CSRF_HEADER])) return fail(new AcpError('forbidden', 'missing or invalid CSRF token', { status: 403 }), requestId);
-        return resetWorkspace(resolved, requestId);
+        if (!csrfOk(resolved, req)) return csrfRefused(requestId);
+        return resetWorkspace(resolved);
       }
-      if (await opts.killSwitch?.()) return fail(new AcpError('dependency_unavailable', 'The interactive demo is temporarily unavailable.', { status: 503 }), requestId);
+      if (await opts.killSwitch?.()) return demoUnavailable(requestId);
       await sessions.admit();
       const ws = await newWorkspace(1);
       const created = await sessions.createSession(ws, 'ceo');
       return json(201, { data: view(created.record, ws, created.csrf) }, [cookie(created.token, (Date.parse(ws.absoluteExpiresAt) - now().getTime()) / 1000)]);
     }
-    if (!resolved) return json(401, { error: { code: 'unauthenticated', message: 'No active demo session. Start a new demo.', requestId, retryable: false } }, [clearCookie()]);
-    if (route.csrf && !sessions.verifyCsrf(resolved.session, req.headers[DEMO_CSRF_HEADER])) return fail(new AcpError('forbidden', 'missing or invalid CSRF token', { status: 403 }), requestId);
+    if (!resolved) return noSession(requestId);
+    if (route.csrf && !csrfOk(resolved, req)) return csrfRefused(requestId);
     const ctx = await wsContext(resolved.workspace);
     const env = { ctx, agents: await agentsFor(ctx), realNow: now, limits };
     switch (`${req.method} ${req.path}`) {
@@ -141,7 +147,7 @@ export function createDemoApp(opts: DemoAppOptions & { content: DemoContent }): 
         return json(200, { data: { ended: true } }, [clearCookie()]);
       case 'PUT /demo/v1/session/role': {
         const role = String(body.role ?? '');
-        if (!(DEMO_ROLES as readonly string[]).includes(role)) return fail(new AcpError('validation_failed', `role must be one of ${DEMO_ROLES.join(', ')}`, { status: 422 }), requestId);
+        if (!(DEMO_ROLES as readonly string[]).includes(role)) return fail(invalid(`role must be one of ${DEMO_ROLES.join(', ')}`), requestId);
         const before = resolved.session.role;
         const next = await sessions.setRole(resolved.session, role);
         await audit(ctx, { actor: { type: 'human', id: `demo-${role}` }, action: 'demo.role.switch', target: { type: 'demo-session', id: 'current' }, outcome: 'success', details: { from: before, to: role } });
@@ -149,8 +155,8 @@ export function createDemoApp(opts: DemoAppOptions & { content: DemoContent }): 
         return json(200, { data: view(next, resolved.workspace, resolved.csrf) });
       }
       case 'POST /demo/v1/session/reset':
-        if (body.confirm !== true) return fail(new AcpError('validation_failed', 'reset requires {"confirm": true}', { status: 422 }), requestId);
-        return resetWorkspace(resolved, requestId);
+        if (body.confirm !== true) return fail(invalid('reset requires {"confirm": true}'), requestId);
+        return resetWorkspace(resolved);
       case 'GET /demo/v1/simulation': {
         const s = await loadState(ctx);
         return json(200, { data: s ? stateView(s, limits) : null });
@@ -161,7 +167,7 @@ export function createDemoApp(opts: DemoAppOptions & { content: DemoContent }): 
       }
       case 'POST /demo/v1/simulation/tick':
       case 'POST /demo/v1/simulation/step': {
-        if (await opts.killSwitch?.()) return fail(new AcpError('dependency_unavailable', 'Simulation is paused by the operators.', { status: 503 }), requestId);
+        if (await opts.killSwitch?.()) return fail(new AcpError('dependency_unavailable', 'Simulation is paused by the operators.'), requestId);
         await sessions.rateLimit(resolved.workspace.workspaceId, 'tick');
         await simulatePipelines(ctx, now());
         const r = await advance(env, req.path.endsWith('/step') ? 'step' : 'tick');
@@ -172,10 +178,10 @@ export function createDemoApp(opts: DemoAppOptions & { content: DemoContent }): 
         return json(200, { data: await listEvents(ctx, Number.isInteger(limit) ? limit : 50) });
       }
     }
-    return fail(new AcpError('not_found', 'route not found', { status: 404 }), requestId);
+    return fail(notFound('route'), requestId);
   }
 
-  async function resetWorkspace(resolved: NonNullable<Awaited<ReturnType<DemoSessions['resolve']>>>, _requestId: string): Promise<DemoHttpResponse> {
+  async function resetWorkspace(resolved: Resolved): Promise<DemoHttpResponse> {
     await sessions.revokeWorkspace(resolved.workspace.workspaceId);
     const ws = await newWorkspace(resolved.workspace.generation + 1);
     await sessions.rebind(resolved.session, ws);
@@ -192,18 +198,18 @@ export function createDemoApp(opts: DemoAppOptions & { content: DemoContent }): 
         const origin = req.headers.origin;
         // Fail closed: with no configured origins, no browser-originated mutation is accepted.
         if (MUTATING.has(method) && origin && !opts.allowedOrigins.includes(origin)) {
-          return fail(new AcpError('forbidden', 'cross-origin request refused', { status: 403 }), requestId);
+          return fail(forbidden('cross-origin request refused'), requestId);
         }
         if (await opts.killSwitch?.()) {
-          if (!(method === 'GET' && req.path === '/demo/v1/session')) return fail(new AcpError('dependency_unavailable', 'The interactive demo is temporarily unavailable.', { status: 503 }), requestId);
+          if (!(method === 'GET' && req.path === '/demo/v1/session')) return demoUnavailable(requestId);
         }
         const resolved = await sessions.resolve(parseCookies(req.headers.cookie)[DEMO_COOKIE]);
         if (req.path.startsWith('/demo/v1/')) return await handleDemo({ ...req, method }, requestId, resolved);
-        if (!req.path.startsWith('/api/v1/')) return fail(new AcpError('not_found', 'route not found', { status: 404 }), requestId);
+        if (!req.path.startsWith('/api/v1/')) return fail(notFound('route'), requestId);
         const match = matchRoute(method, req.path);
-        if (!match || match === 'method_not_allowed' || match.route.auth !== 'jwt') return fail(new AcpError('not_found', 'route not found', { status: 404 }), requestId);
-        if (!resolved) return json(401, { error: { code: 'unauthenticated', message: 'No active demo session. Start a new demo.', requestId, retryable: false } }, [clearCookie()]);
-        if (MUTATING.has(method) && !sessions.verifyCsrf(resolved.session, req.headers[DEMO_CSRF_HEADER])) return fail(new AcpError('forbidden', 'missing or invalid CSRF token', { status: 403 }), requestId);
+        if (!match || match === 'method_not_allowed' || match.route.auth !== 'jwt') return fail(notFound('route'), requestId);
+        if (!resolved) return noSession(requestId);
+        if (MUTATING.has(method) && !csrfOk(resolved, req)) return csrfRefused(requestId);
         await sessions.rateLimit(resolved.workspace.workspaceId, 'request');
         const ctx = await wsContext(resolved.workspace);
         const router = createRouter(ctx, { handlers });
@@ -214,7 +220,7 @@ export function createDemoApp(opts: DemoAppOptions & { content: DemoContent }): 
       } catch (e) {
         if (e instanceof AcpError) return fail(e, requestId);
         opts.log.error('demo request failed', { requestId, error: e instanceof Error ? e.name : 'unknown', where: e instanceof Error ? (e.stack ?? '').split('\n')[1]?.trim() : '' });
-        return fail(new AcpError('internal_error', 'internal error', { status: 500 }), requestId);
+        return fail(new AcpError('internal_error', 'internal error'), requestId);
       }
     },
   };

@@ -194,6 +194,72 @@ export class InMemoryTableStore implements TableStore {
   }
 }
 
+// ---- conditional-write helpers ----
+
+/** Awaits a conditional write; a failed condition becomes `onConflict()` (other errors propagate). */
+export async function orConflict<T>(write: Promise<T>, onConflict: () => Error): Promise<T> {
+  try {
+    return await write;
+  } catch (e) {
+    if (e instanceof ConditionFailedError) throw onConflict();
+    throw e;
+  }
+}
+
+/** Awaits a conditional write; resolves false when its condition failed (e.g. a duplicate), true when it applied. */
+export async function conditionHeld(write: Promise<unknown>): Promise<boolean> {
+  try {
+    await write;
+    return true;
+  } catch (e) {
+    if (e instanceof ConditionFailedError) return false;
+    throw e;
+  }
+}
+
+/**
+ * Optimistic-concurrency loop: runs `attempt` until it completes without a failed condition,
+ * at most `attempts` times, then throws `exhausted()`. `backoff` runs between attempts.
+ */
+export async function retryOnConflict<T>(
+  attempt: (n: number) => Promise<T>,
+  opts: { attempts: number; exhausted: () => Error; backoff?: (n: number) => Promise<void> },
+): Promise<T> {
+  for (let n = 0; n < opts.attempts; n++) {
+    try {
+      return await attempt(n);
+    } catch (e) {
+      if (!(e instanceof ConditionFailedError)) throw e;
+      if (opts.backoff) await opts.backoff(n);
+    }
+  }
+  throw opts.exhausted();
+}
+
+/**
+ * Read-modify-write of one revisioned item with bounded retries. `apply` returns the next
+ * item, or null for "no change" (the current item is returned). The revision is bumped and
+ * `stamp` (e.g. setting updatedAt) runs before the conditional put.
+ */
+export async function mutateRevisioned<T extends Item & { revision: number }>(
+  store: TableStore,
+  table: TableName,
+  opts: { load: () => Promise<T>; apply: (current: T) => T | null; attempts: number; exhausted: () => Error; stamp?: (next: T) => void },
+): Promise<T> {
+  return retryOnConflict(
+    async () => {
+      const current = await opts.load();
+      const next = opts.apply(structuredClone(current));
+      if (!next) return current;
+      next.revision = current.revision + 1;
+      opts.stamp?.(next);
+      await store.put(table, next, revisionIs(current.revision));
+      return next;
+    },
+    { attempts: opts.attempts, exhausted: opts.exhausted },
+  );
+}
+
 /** Reads every page of a query (bounded by maxItems). */
 export async function queryAll(store: TableStore, table: TableName, q: QueryInput, maxItems = 10_000): Promise<Item[]> {
   const out: Item[] = [];
