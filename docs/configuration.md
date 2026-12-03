@@ -193,11 +193,17 @@ into validated IAM documents; user-supplied IAM JSON is never accepted.
 kind: PermissionsBoundary
 schemaVersion: 1
 id: workload-boundary
-allowedCapabilities: [acp-agent-api, logs-write, xray-write, s3-read, dynamodb-read, sqs-consume]
-deniedServicePrefixes: [bedrock, bedrock-agentcore, sagemaker, ses, sesv2, iam, organizations, aws-marketplace, secretsmanager, kms, sts]
+allowedCapabilities: [acp-agent-api, logs-write, xray-write, s3-read, dynamodb-read, sqs-consume, bedrock-invoke]
+deniedServicePrefixes: [bedrock-agentcore, sagemaker, ses, sesv2, iam, organizations, aws-marketplace, secretsmanager, kms, sts]
 ```
 
 `permissions-boundary.md` is the ceiling for every ACP-managed workload role; `acp-agent-api` is mandatory.
+`bedrock-invoke` allows synchronous model invocation (`bedrock:InvokeModel` and
+`bedrock:InvokeModelWithResponseStream`, which also cover Converse and ConverseStream) on model and inference-profile
+resources in your account. It is a ceiling only: each role's own policy narrows it to the agent stage's approved
+models. The boundary must include this capability and must not deny the whole `bedrock` prefix; otherwise compiling the
+role of an agent with approved models fails. Asynchronous and batch inference, Bedrock agents and flows, knowledge-base
+generation, inference-profile creation and changes to invocation logging stay explicitly denied.
 
 ```yaml
 kind: AgentPermissions
@@ -210,13 +216,14 @@ grants:
     resources: [arn:aws:s3:::customer-invoices]
     stages: [production]
 mediated: [model.invoke, tool.invoke]
-prohibited: [direct-bedrock-inference, direct-email, system-of-record-write]
+prohibited: [unapproved-model-inference, direct-email, system-of-record-write]
 ```
 
-In `permissions/<id>.md`, direct grants are limited to `s3-read`, `dynamodb-read` and `sqs-consume` on exact ARNs of
-the matching service, per stage. Wildcards, ARNs outside the installation's partition, ACP's own tables, buckets and
-queues, and capabilities beyond the boundary are rejected. `mediated` lists actions that go through ACP; `prohibited`
-records direct paths the agent must not use. The shipped reference agent has `grants: []`.
+In `permissions/<id>.md`, direct grants are limited to `s3-read`, `dynamodb-read` and `sqs-consume` on exact ARNs of the
+matching service, per stage. Wildcards, ARNs outside the installation's partition, ACP's own tables, buckets and queues,
+and capabilities beyond the boundary are rejected. `mediated` lists actions that need ACP's decision first (a model
+permit or a tool request); `prohibited` records direct paths the agent must not use. Model invocation is not granted
+here: ACP adds it from the approved models (see [models](#models)). The shipped reference agent has `grants: []`.
 
 The compiled role:
 
@@ -224,18 +231,24 @@ The compiled role:
   `/acp/<installation>/workloads/` and tags `acp:installation`, `acp:agent-id`, `acp:stage`, `acp:managed`;
 - trusts `lambda.amazonaws.com` only, conditioned on your account (`aws:SourceAccount`); Lambda is the verified
   reference runtime, other runtimes are integration recipes;
-- allows `execute-api:Invoke` on the ACP agent API only, the function's own log groups and the compiled grants;
-- explicitly denies Bedrock inference (including streaming, asynchronous, batch, agents and flows), SageMaker endpoint
-  invocation, IAM, role assumption, Organizations, Marketplace, SES, changes to its own Lambda code or aliases,
-  invocation of other functions, KMS decrypt, and ACP tables, buckets, queues and secrets. Model calls from such a
-  role therefore go through the ACP model gateway. Because `kms:Decrypt` is denied, S3 objects encrypted with
-  customer-managed KMS keys cannot be read through a direct `s3-read` grant.
+- allows `execute-api:Invoke` on the ACP agent API only, the function's own log groups, the compiled grants and
+  synchronous model invocation on the exact foundation-model and inference-profile ARNs of the stage's approved
+  models (the model allowlist; see [models](#models));
+- explicitly denies asynchronous and batch inference, Bedrock agents, flows and RetrieveAndGenerate, inference-profile
+  creation, changes to Bedrock invocation logging, SageMaker endpoint invocation, IAM, role assumption,
+  Organizations, Marketplace, SES, changes to its own Lambda code or aliases, invocation of other functions, KMS
+  decrypt, and ACP tables, buckets, queues and secrets. Because `kms:Decrypt` is denied, S3 objects encrypted with
+  customer-managed KMS keys cannot be read through a direct `s3-read` grant;
+- when the agent stage's model circuit breaker is tripped, carries an explicit deny on all model invocation instead
+  of the model allowlist (see [circuit breaker](operations.md#circuit-breaker)).
 
 `POST /api/v1/agents/{id}/permissions/apply` with `{stage, mode: create}` asks the scoped IAM controller to create or
 update the ACP-owned role and binds it to the agent stage; `{mode: adopt, roleArn}` binds an existing customer role
 for verification only and ACP never modifies it. `POST .../permissions/reconcile` observes actual IAM and records
 drift without changing anything; `GET /api/v1/agents/{id}/permissions` shows desired and observed state, binding,
-drift and coverage. The IAM controller is scoped to ACP-owned role paths and tags, requires the boundary on creation
+drift and coverage. The desired role depends on the approved models and current policy, so after changing the model
+catalogue, an Agent Card's `modelRefs`, budgets confirmation or a model policy, apply permissions again; until then
+the role shows drift. The IAM controller is scoped to ACP-owned role paths and tags, requires the boundary on creation
 and cannot modify itself. Give your deployment pipelines `iam:PassRole` only for the exact workload role, conditioned
 on `iam:PassedToService: lambda.amazonaws.com`. See [security.md](security.md).
 
@@ -347,8 +360,22 @@ rules:
 ## Models
 
 `models.md` is the model allowlist: it maps aliases used in `modelRefs` to exact provider model IDs and records the
-metadata policies need. The ACP model gateway enforces it, with policy and budgets, before each call; agents that call
-models directly are only checked against what they declare (see [coverage levels](overview.md#coverage-levels)).
+metadata policies need. ACP enforces it in two places. It issues [model permits](agents.md#sdk) only for approved
+models, and it grants each agent stage's workload role IAM permission to invoke only those models: their
+foundation-model ARNs in the inference Region and any disclosed cross-Region destinations, and their inference
+profile when one is set (see [how model calls are governed](overview.md#how-model-calls-are-governed)).
+
+A model is approved for an agent stage when all of these hold, and the same checks gate both permits and IAM grants:
+
+- it is `enabled` in the active catalogue and granted in the Agent Card (permits check the revision the release
+  pins);
+- `deployment.md` has `inferenceMode: live` (the synthetic `demo-model` works only in `demo`);
+- an administrator has confirmed budget amounts (`confirmedByAdministrator: true` in `budgets.md`);
+- input and output prices are set;
+- preflight has passed for exactly the configured model ID and inference profile;
+- current policy allows `model.invoke` for that agent and stage.
+
+A change to any of these changes the desired workload role, so apply permissions again afterwards.
 
 ```yaml
 models:
@@ -380,17 +407,19 @@ models:
 | `originJurisdiction`, `hostingJurisdictions` | Distinct attributes; `unknown` never satisfies a known-value policy |
 | `weightAvailability` | `open`, `closed`, `unknown` |
 | `maxInputTokens`, `maxOutputTokens` | Optional; `maxOutputTokens` bounds the budget reservation |
-| `pricing` | Integer micro-USD per million tokens; optional `cacheReadMicroUsdPerMillionTokens` and `cacheWriteMicroUsdPerMillionTokens`; `sourceUrl` (`https://`) and `effectiveDate` (`YYYY-MM-DD`) are nullable. Unknown price ⇒ cost incomplete and budget-controlled inference blocked |
+| `pricing` | Integer micro-USD per million tokens; optional `cacheReadMicroUsdPerMillionTokens` and `cacheWriteMicroUsdPerMillionTokens`; `sourceUrl` (`https://`) and `effectiveDate` (`YYYY-MM-DD`) are nullable. Unknown price ⇒ no permits and no IAM grant for the model |
 
-Optional descriptive fields: `displayName`, `developer`. `demo-model` (provider `synthetic-demo`) returns
-deterministic text labelled synthetic, costs zero and works only with `inferenceMode: demo`, never for production
-agents, so a fresh installation can be exercised without model access or cost. Before enabling `primary-model`, set a
+Optional descriptive fields: `displayName`, `developer`. `demo-model` (provider `synthetic-demo`) is not a real
+model: ACP issues permits for it marked `synthetic`, at zero cost, and the agent produces placeholder output itself. It
+works only with `inferenceMode: demo`, never for production agents, so a fresh installation can be exercised without
+model access or cost. Before enabling `primary-model`, set a
 model ID verified for your Region, its jurisdictions and pricing, then run the model preflight from **Models &
 Tools**. There is no automatic fallback between models.
 
-Gateway inference is non-streaming, text-only (multimodal or tool-use content blocks are rejected) and uses the
-Bedrock Converse API. Clients pass an alias, never model IDs, provider URLs or tool definitions. Prompts and responses
-are not persisted.
+Preflight is metadata-only: it uses Bedrock's `GetFoundationModel` and `GetInferenceProfile`, and no ACP function
+holds any model invocation permission. Agents request permits by alias and then choose how to call the approved model
+(Converse, ConverseStream, InvokeModel or InvokeModelWithResponseStream). ACP never sees or stores prompts or
+responses.
 
 ## Tools
 
@@ -430,8 +459,7 @@ grant the tool to the agent. SES has no general idempotency guarantee, so an amb
 
 ## Budgets
 
-Budgets are **application-level admission limits** for model requests through the ACP gateway, not an AWS account
-spending cap.
+Budgets are **application-level admission limits** for model permits, not an AWS account spending cap.
 
 ```yaml
 kind: Budgets
@@ -450,18 +478,25 @@ budgets:
     sandbox: {monthlyLimitMicroUsd: 2000000}
 ```
 
-- Live inference stays blocked until an administrator sets `confirmedByAdministrator: true`.
+- No live model gets permits or IAM grants until an administrator sets `confirmedByAdministrator: true`.
 - Periods are **UTC calendar months**; reporting uses the organisation's timezone.
-- Before every model call ACP reserves the **worst-case** cost against both the organisation and the agent-stage
-  counter in one DynamoDB transaction, including outstanding reservations. The input bound is conservative (UTF-8
-  bytes of the request plus overhead); the output bound is `maxOutputTokens`.
-- Afterwards the reservation is settled with provider-reported usage in one idempotent transaction (the original
-  period is carried through month boundaries) and any unused amount is released. If the provider outcome is
-  ambiguous, the reservation is **retained** and flagged for operator reconciliation.
+- When it issues a model permit, ACP reserves the **worst-case** cost against both the organisation and the
+  agent-stage counter in one DynamoDB transaction, including outstanding reservations. The bound is the permit's
+  `maxInputTokens` and `maxOutputTokens` at the model's prices. Over budget, the permit is refused with 429
+  `budget_exceeded`.
+- The agent's usage report settles the reservation at actual cost in one idempotent transaction (the original period
+  is carried through month boundaries) and releases the unused amount; `not_called` releases all of it.
+- A permit not reported within 15 minutes is charged at the full reserved amount.
+- Bedrock's invocation logs are reconciled afterwards. A permit the agent has not reported is settled from the log.
+  Usage above what was reported or charged, and calls made without a permit, are charged to the agent stage as
+  adjustments; once a permit is settled, reconciliation only adds charges. A violation, or an adjustment that takes
+  spend past the limit, trips the [circuit breaker](operations.md#circuit-breaker).
 - Per-run limits and concurrent run limits are enforced as counters.
 
-Known requests through the gateway are admitted within the configured reservation limits. Provider billing,
-infrastructure, taxes, model calls that bypass the gateway and other external costs can differ.
+Permits are issued only within the configured limits. Spend can still pass a limit for the few minutes before
+invocation logs show calls an agent made without a permit or under-reported (see
+[how model calls are governed](overview.md#how-model-calls-are-governed)). Provider billing, infrastructure, taxes and
+other external costs can differ.
 
 ## Evaluations
 

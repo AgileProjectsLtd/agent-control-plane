@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Invoice Review reference agent: application logic owned by the agent team, not by ACP.
-// Every tool request is authorised and executed by the ACP gateway. Every model call needs an ACP permit first:
+// Every tool request is authorised and executed by the ACP tool gateway. Every model call needs an ACP permit first:
 // the agent then calls Amazon Bedrock itself (its role may invoke only the approved models) and reports the usage.
 import { PolicyDeniedError, withModelPermit, type AgentControlPlaneClient } from '@acp/sdk-js';
 import type { ModelFn } from './model';

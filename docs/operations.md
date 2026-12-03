@@ -1,6 +1,7 @@
 # Operations
 
-Approvals, suspension, releases, health, backup, upgrade and removal. The `pnpm ac` commands below have **not yet
+Approvals, suspension, model permits and the circuit breaker, Bedrock invocation logging, releases, health, backup,
+upgrade and removal. The `pnpm ac` commands below have **not yet
 been verified on AWS**. Replace `<region>` with your installation's region (`--region` has no default).
 
 ## Approvals
@@ -26,17 +27,73 @@ that stops mid-flight is marked `outcome_unknown` by scheduled maintenance after
 
 ## Suspension
 
-`POST /api/v1/agents/{id}/suspend` with a reason (3–500 characters) blocks, once committed, new runs, model calls and
-tool calls for the agent in every stage, and cancels pending and approved-but-not-dispatched approvals. It does
+`POST /api/v1/agents/{id}/suspend` with a reason (3–500 characters) blocks, once committed, new runs, model permits
+and tool calls for the agent in every stage, and cancels pending and approved-but-not-dispatched approvals. It does
 **not** stop external runtimes or in-flight work, or reverse actions already dispatched; agents may still report
 completion of runs already in progress (see [what ACP does not guarantee](overview.md#what-acp-does-not-guarantee)).
-Identity-level suspension (IAM denies on the workload role) and runtime adapters such as zero Lambda reserved
-concurrency are not provided.
+Suspension does not change IAM: the role can still invoke its approved models, but a call made without a permit
+trips the [circuit breaker](#circuit-breaker), which adds an IAM deny on ACP-owned roles. Other identity-level
+suspension and runtime adapters such as zero Lambda reserved concurrency are not provided.
 
 - **Bulk:** `POST /api/v1/suspensions` with exactly one of `businessUnitId`, `modelRef` or `toolId`.
 - **Resume:** `POST /api/v1/agents/{id}/resume` revalidates: the active configuration must load and neither stage
   role may have critical IAM drift.
 - **Retire:** `/retire` is permanent; history and metrics are kept.
+
+## Model permits and expiry
+
+ACP never calls a model. An agent asks for a permit before each Bedrock call, makes the call with its own role and
+reports the usage (see [integrating agents](agents.md#sdk)). A permit covers one call and expires after 15 minutes.
+Every five minutes a scheduled job charges expired, unreported permits at their full reserved amount (audited as
+`model.permit.expired`); a late report then gets 409 `permit_expired`. If Bedrock's log later shows the call, ACP
+charges only usage above that amount. Open permits count against budgets, so many unreported permits can make new
+ones fail with 429 `budget_exceeded`. Check the run's actions in the console to see each permit's status and usage
+source (agent report, invocation log or unreported worst case).
+
+## Circuit breaker
+
+The model circuit breaker suspends model access for one agent stage when ACP finds a violation:
+
+- a Bedrock call with no permit, someone else's permit, or a second call under one permit (`unpermitted_model_call`);
+- usage in Bedrock's log above what the agent reported (`usage_underreported`);
+- usage above the permit's token limits, reported or logged (`permit_exceeded`);
+- an adjustment that takes spend past the budget (`budget_exceeded`).
+
+Once tripped, new permits are refused with 403 `model_access_suspended`. For roles ACP owns, the IAM controller also
+applies an explicit deny on all model invocation; roles adopted from your account cannot be changed, so there only
+permits are refused. Calls already made are still reconciled and charged.
+
+**Investigate.** `GET /api/v1/agents/{id}/model-breaker` shows each stage's state, reason, detail (for example the
+Bedrock request ID and role) and whether the IAM deny is in place. The audit log has `model.breaker.trip` and
+`model.usage.violation` entries. Compare the agent's code and logs with the permit and usage records before resuming.
+
+**Reset.** In the console, open the agent and choose **Resume model access…**, or call
+`POST /api/v1/agents/{id}/model-breaker/reset` with `{stage, reason}`. It needs `agents.suspend`, is audited
+(`model.breaker.reset`), and for ACP-owned roles re-applies the role without the deny. IAM changes take a short time
+to propagate.
+
+## Bedrock invocation logging
+
+ACP's independent check of model usage reads Amazon Bedrock's model invocation logs. Turn it on once per region after
+installing:
+
+```bash
+pnpm ac bedrock-logging --profile my-aws-profile --region <region> --name agent-control-plane          # show
+pnpm ac bedrock-logging --profile my-aws-profile --region <region> --name agent-control-plane --enable # set
+```
+
+`--enable` asks for confirmation, then sets the region's logging to deliver metadata only (text, image, embedding and
+video delivery off) to `acp-<name>-mlogs-<account>-<region>`. Only Bedrock in your account may write to the bucket,
+and objects expire after 90 days. The setting is **account-wide per region** and replaces any existing configuration.
+
+A Lambda function reads each delivered log object, keeps the caller role, model and token counts and discards
+anything else. It matches calls to permits through the request metadata and ignores calls by roles not bound to an
+ACP agent.
+
+`pnpm ac doctor` checks the configuration, and the permit maintenance job records it every five minutes. If logging
+is turned off, pointed elsewhere or set to deliver content, ACP cannot detect calls made without a permit: model
+coverage drops to `integrated` with that limitation, and the doctor check fails. ACP cannot stop account
+administrators changing the setting; run `--enable` again to restore it.
 
 ## Releases
 
@@ -88,8 +145,8 @@ pnpm ac doctor --profile my-aws-profile --region <region> --name agent-control-p
 
 Read-only; never applies destructive fixes; exits non-zero if any check fails. It checks stack status and resource
 health, the active manifest and every active document's hash, aggregation freshness, ambiguous budget reservations
-and pending approval dispatches, dead-letter queues, IAM controller availability and binding drift, and model
-preflight and Bedrock access for enabled models. Administrators see the same at `GET /api/v1/health`.
+and pending approval dispatches, IAM controller availability, and whether Bedrock model invocation logging delivers
+metadata only to the installation's bucket. Administrators see the same at `GET /api/v1/health`.
 
 ## Troubleshooting
 
@@ -100,11 +157,15 @@ preflight and Bedrock access for enabled models. Administrators see the same at 
 | 403 `principal_id_mismatch` | Role deleted and recreated | Re-apply or re-adopt it so ACP records the new unique ID |
 | 403 `critical_iam_drift` | Boundary removed, policy changed or extra policy attached | Inspect drift findings, fix or re-apply the role, reconcile |
 | 403 `no_eligible_release` | No active production release, or no sandbox version under test | Activate a release or request a sandbox test |
-| 403 `model_not_approved` / `model_preflight_missing` / `price_unknown` | Model not usable yet | See [when a gateway model can be used](getting-started.md#when-a-gateway-model-can-be-used) |
+| 403 `model_not_approved` / `model_preflight_missing` / `price_unknown` | Model not usable yet | See [when a model can be used](getting-started.md#when-a-model-can-be-used) |
+| 403 `model_access_suspended` | The agent stage's model circuit breaker is tripped | See [circuit breaker](#circuit-breaker) |
+| Bedrock `AccessDeniedException` in the agent | Model not approved for the stage, permissions not re-applied after a change, circuit breaker deny, or IAM still propagating | Check `GET /api/v1/agents/{id}/permissions` for drift, apply permissions again, check the breaker |
+| 409 `permit_expired` | Usage reported more than 15 minutes after the permit | The permit was charged in full; report sooner or request permits closer to the call |
 | 403 `tool_not_granted` | Tool not in the release's pinned Agent Card | Update the card and create a new version |
-| 429 `budget_exceeded` | Organisation or agent-stage monthly limit reached | Review `budgets.md`; reservations include in-flight calls |
+| 429 `budget_exceeded` | Organisation or agent-stage monthly limit reached | Review `budgets.md`; reservations include open permits |
 | 409 `idempotency_conflict` | Idempotency key reused with a different payload | Use a new key per distinct request |
-| 502 `outcome_unknown` | Provider or external result ambiguous | Reconcile with the provider; ACP will not retry |
+| 502 `outcome_unknown` | Tool adapter's external result ambiguous | Reconcile with the external system; ACP will not retry |
+| Model coverage stays `integrated` | Bedrock invocation logging not verified, or IAM not verified | Run `pnpm ac doctor`; see [Bedrock invocation logging](#bedrock-invocation-logging) |
 | 503 `config_unavailable` | Active configuration missing or failed verification | Run `doctor`; controlled actions fail closed until fixed |
 | Dashboard shows "stale" | Aggregation has not run for 15 minutes | Check the aggregates schedule and its logs |
 
@@ -160,5 +221,9 @@ them permanently after a second typed confirmation; back up first. Non-interacti
 `--yes --confirm-name <name>` (with or without `--purge`).
 
 Your agent workloads and their IAM roles are not removed. ACP-owned workload roles (`/acp/<name>/workloads/`) are
-listed for you to delete deliberately; agents bound to them lose access to ACP's gateway once it is gone. Remove the
-standalone example agent with its own stack (`cdk destroy`).
+listed for you to delete deliberately; agents bound to them can no longer get permits or make tool requests once ACP
+is gone. The Bedrock invocation-log bucket (`acp-<name>-mlogs-<account>-<region>`) is retained and listed too
+(`--purge` deletes it). The Region's invocation logging is an account-wide setting that uninstall leaves as it is and
+warns about: if it still delivers to this installation's bucket and nothing else relies on it, turn it off with
+`aws bedrock delete-model-invocation-logging-configuration --region <region>`. Remove the standalone example agent
+with its own stack (`cdk destroy`).

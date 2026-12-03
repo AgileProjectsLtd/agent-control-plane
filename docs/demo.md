@@ -5,10 +5,11 @@ with 16 simulated agents, each visitor in a private, short-lived workspace. Noth
 it. It is tested locally (in-memory store) but **not yet deployed or load-tested on AWS**.
 
 Simulated agents are synthetic event producers sending the same controlled requests a real workload would; current
-policy, suspension, budgets and approvals decide every action. There is no real inference, email, IAM change, external
-call or customer data, and the scenario driver executes no code, prompts or workflows (see
-[design decisions](decisions.md)). Simulated IAM, deployment verification and providers are labelled as such and are
-never evidence of AWS enforcement.
+policy, suspension, budgets and approvals decide every action. For model calls they request permits and report synthetic
+usage against them: no model exists in the demo, and nothing calls one. There is no real inference, email, IAM change,
+Bedrock invocation log, external call or customer data, and the scenario driver executes no code, prompts or workflows
+(see [design decisions](decisions.md)). Simulated IAM, deployment verification and providers are labelled as such and
+are never evidence of AWS enforcement.
 
 ## Run it locally
 

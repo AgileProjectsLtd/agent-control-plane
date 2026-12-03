@@ -11,7 +11,7 @@ Customers already hosting agents on AgentCore Runtime can bring them under ACP g
    `kind: workload`). The trust policy must name the AgentCore service principal for your region — ACP
    compiler generates Lambda trust only, so adoption is the expected path and drift findings on the trust policy
    are expected until an AgentCore trust template is added.
-3. Route model and tool calls through the bridge (`src/acp-tools.ts`). Tool calls go through the ACP gateway.
+3. Route model and tool calls through the bridge (`src/acp-tools.ts`). Tool calls go through the ACP tool gateway.
    ACP never calls models: for each model call the bridge requests an ACP **permit** (policy, model grant and
    budget are checked), calls Amazon Bedrock itself (`ConverseCommand` with `modelId: permit.invokeModelId`,
    `requestMetadata: permit.requestMetadata`, `inferenceConfig.maxTokens: permit.maxOutputTokens`) and

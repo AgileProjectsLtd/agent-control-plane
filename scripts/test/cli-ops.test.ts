@@ -10,11 +10,13 @@ import { uninstall } from '../uninstall';
 import { doctor } from '../doctor';
 
 const REPO = join(__dirname, '..', '..');
-function io(answers: string[] = []): Io & { asked: number; execs: string[][] } {
-  const state = { asked: 0, execs: [] as string[][] };
+function io(answers: string[] = []): Io & { asked: number; execs: string[][]; warnings: string[] } {
+  const state = { asked: 0, execs: [] as string[][], warnings: [] as string[] };
   return Object.assign(state, {
     log: () => undefined,
-    warn: () => undefined,
+    warn: (m: string) => {
+      state.warnings.push(m);
+    },
     ask: async () => {
       state.asked++;
       return answers.shift() ?? '';
@@ -55,6 +57,7 @@ describe('non-interactive uninstall', () => {
     expect(r.purged).toBe(true);
     expect(ok.asked).toBe(0);
     expect(ok.execs[0]!.join(' ')).toContain('cdk destroy');
+    expect(ok.warnings.join(' ')).toMatch(/invocation logging for us-east-1 is an account-wide setting/);
   });
   it('keeps typed confirmations for humans', async () => {
     const i = io(['acp', 'PURGE acp']);

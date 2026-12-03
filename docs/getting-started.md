@@ -26,12 +26,13 @@ pnpm dev             # local demo server (simulated identities)
 - An identity, never root, that can create CloudFormation stacks and named IAM roles and policies.
 - CDK bootstrap in the target account and region. If it is missing the installer stops; re-run with `--bootstrap`
   to allow it. Existing bootstrap resources are never replaced or deleted.
-- Optional: Amazon Bedrock model access, only if agents will use ACP's model gateway. Complete any provider or AWS
-  Marketplace steps yourself.
+- Amazon Bedrock model access for the models your agents will use. Your agents call Bedrock with their own roles, so
+  the access (including any end-user licence agreement or AWS Marketplace step) is needed for those roles, not for
+  ACP. Complete these steps yourself. ACP installs and runs without it.
 - Optional: a verified Amazon SES identity if you later enable real outbound email.
 
-**Region.** Your choice, passed explicitly (`--region` has no default). It must have the models you plan to use
-available for your account. ACP is single-region with no automatic failover.
+**Region.** Your choice, passed explicitly (`--region` has no default). It must have the models your agents plan to
+use available for your account. ACP is single-region with no automatic failover.
 
 ## Install
 
@@ -68,6 +69,23 @@ EventBridge Scheduler jobs, IAM roles with a workload permissions boundary, and 
 gateway, database server or always-on compute. Everything is tagged `Project=AgentControlPlane`, `Installation`,
 `Environment` and `ManagedBy`; activating cost allocation tags is up to you.
 
+### Turn on Bedrock invocation logging
+
+ACP checks your agents' model calls against Amazon Bedrock's model invocation logs. After installing, point the
+region's logging at the installation:
+
+```bash
+pnpm ac bedrock-logging --profile my-aws-profile --region <region> --name agent-control-plane --enable
+```
+
+Without `--enable` the command only shows the current setting. With it, the command explains the change and asks for
+confirmation, then sets logging to deliver **metadata only** (caller role, model, token counts and request metadata;
+text, image, embedding and video delivery off) to the installation's bucket `acp-<name>-mlogs-<account>-<region>`, where
+objects expire after 90 days. Bedrock's logging setting is **account-wide per region**: it covers every caller in the
+account, not just your agents, and it **replaces** any existing configuration, so another team relying on it would lose
+its destination. Check with them first. Until logging is verified, model coverage stays `integrated`: ACP cannot detect
+model calls made without a permit. `pnpm ac doctor` checks the setting, and a scheduled job records it.
+
 ## First steps in the console
 
 Until each step is done the console shows the degraded feature (for example "live inference: no Bedrock model
@@ -75,34 +93,40 @@ enabled").
 
 1. Sign in and **confirm the organisation** (`organisation.md`): name, timezone, business units.
 2. **Review the baseline policy** (`policy.enterprise-baseline`).
-3. Optionally **configure a gateway model**: verified model ID and pricing in `models.md`, activate, run preflight.
+3. Optionally **configure a model**: verified model ID and pricing in `models.md`, activate, run preflight.
 4. **Choose inference mode** in `deployment.md`: `demo` (synthetic model only) or `live` after confirming budgets.
 5. **Run the sandbox example**: deploy [`examples/standalone-lambda-agent`](../examples/standalone-lambda-agent) as
    its own stack.
 6. **Invite users** and assign groups.
 7. **Register your first agent** from an Agent Card and take it through a [release](operations.md#releases).
 
-## When a gateway model can be used
+## When a model can be used
 
-All of these must hold (see [configuration](configuration.md)):
+ACP issues permits for a model, and grants agents' roles IAM permission to invoke it, only when all of these hold (see
+[models](configuration.md#models)):
 
-- the model is `enabled` in the active catalogue;
+- the model is `enabled` in the active catalogue and granted in the agent's Agent Card;
 - `deployment.md` has `inferenceMode: live` (the synthetic `demo-model` works only in `demo`);
 - an administrator has confirmed budget amounts (`confirmedByAdministrator: true` in `budgets.md`);
-- input and output prices are set (an unknown price blocks budget-controlled inference);
-- preflight has passed for exactly the configured model ID and inference profile.
+- input and output prices are set (an unknown price blocks the model);
+- preflight has passed for exactly the configured model ID and inference profile;
+- current policy allows the model for that agent and stage.
 
-Preflight runs from the console (Models & Tools) using Bedrock metadata APIs only; the control plane never holds
-inference permissions. There is no automatic fallback model, and the baseline policy denies cross-region inference.
-ACP never subscribes to paid models or accepts licence terms for you, and runtime roles never get Marketplace
-permissions.
+After changing any of these, apply each affected agent's permissions again so its role matches. Preflight runs from
+the console (Models & Tools) using Bedrock metadata APIs only; the control plane never holds model invocation
+permissions and never calls a model. There is no automatic fallback model, and the baseline policy denies
+cross-region inference. ACP never subscribes to paid models or accepts licence terms for you, and workload roles never
+get Marketplace permissions.
 
 ## Costs
 
 You pay AWS directly. There is no ACP subscription, licence server, licence check, telemetry or project-operated
 service. No fixed monthly cost is promised. Your agents' own compute is part of your workloads, not ACP.
 
-- **Gateway model inference (Amazon Bedrock):** usually the largest cost at meaningful usage; attributed per agent.
+- **Model inference (Amazon Bedrock):** paid by your agents' own calls, not by ACP, which makes none. Usually the
+  largest cost at meaningful usage; ACP attributes its estimate per agent.
+- **Bedrock invocation logs:** small S3 storage for metadata-only records, kept 90 days, plus the Lambda that reads
+  them.
 - **Usage-driven:** Lambda (per controlled request, API call and scheduled job), API Gateway requests, DynamoDB
   on-demand reads/writes, storage, PITR and backups, S3 and CloudFront, Cognito monthly active users and MFA,
   CloudWatch, SQS and EventBridge Scheduler.
@@ -111,8 +135,7 @@ service. No fixed monthly cost is promised. Your agents' own compute is part of 
 
 Estimate with the [AWS Pricing Calculator](https://calculator.aws/); measured examples (idle, 10 and 100 agents) are
 not yet published. Dashboards separate model cost from infrastructure cost and label figures as estimates unless
-reconciled with your bill. AWS Budgets alerts but does not enforce; ACP budgets are admission limits for gateway model
-calls.
+reconciled with your bill. AWS Budgets alerts but does not enforce; ACP budgets are admission limits for model permits.
 
 ## Other installation options
 
