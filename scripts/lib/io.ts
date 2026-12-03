@@ -58,3 +58,14 @@ export class CliError extends Error {
     this.name = 'CliError';
   }
 }
+
+/**
+ * Turns an AWS credential-chain failure into an operator hint. Returns true when `e` was one
+ * (the caller exits 1); false for any other error, which the caller should rethrow.
+ */
+export function warnIfCredentialError(io: Io, e: unknown): boolean {
+  const name = (e as Error)?.name ?? 'Error';
+  if (!/CredentialsProviderError|ExpiredToken|UnrecognizedClient/i.test(name + String((e as Error)?.message))) return false;
+  io.warn(`AWS credentials unavailable or expired (${name}). Run "aws sso login --profile <profile>" and pass --profile.`);
+  return true;
+}

@@ -62,7 +62,7 @@ async function saveState(ctx: AppContext, state: Omit<IamStateItem, 'pk' | 'sk' 
 export async function applyPermissions(ctx: AppContext, agentId: string, body: { stage: Stage; mode: 'create' | 'adopt'; roleArn?: string }, actor: string, requestId?: string) {
   if (body?.stage !== 'sandbox' && body?.stage !== 'production') throw invalid('stage must be sandbox or production');
   if (body.mode !== 'create' && body.mode !== 'adopt') throw invalid('mode must be create or adopt');
-  if (!ctx.iam) throw new AcpError('dependency_unavailable', 'IAM controller unavailable', { status: 503 });
+  if (!ctx.iam) throw new AcpError('dependency_unavailable', 'IAM controller unavailable');
   const agent = await requireAgent(ctx, agentId);
   if (agent.state === 'retired') throw conflict('agent is retired');
   const desired = await compileDesired(ctx, agentId, body.stage);
@@ -121,7 +121,7 @@ export async function applyPermissions(ctx: AppContext, agentId: string, body: {
 
 /** Observes actual AWS configuration and records drift. Never modifies IAM. */
 export async function reconcile(ctx: AppContext, agentId: string, actor: string): Promise<Record<string, unknown>> {
-  if (!ctx.iam) throw new AcpError('dependency_unavailable', 'IAM controller unavailable', { status: 503 });
+  if (!ctx.iam) throw new AcpError('dependency_unavailable', 'IAM controller unavailable');
   const result: Record<string, unknown> = {};
   for (const stage of ['sandbox', 'production'] as const) {
     const prev = await getIamState(ctx, agentId, stage);

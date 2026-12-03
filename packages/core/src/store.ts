@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Storage port. Separate logical tables mirror the DynamoDB tables (different
 // retention and IAM boundaries). All authoritative reads are strongly consistent.
-import { ConditionFailedError } from './errors';
+import { ConditionFailedError, invalid } from './errors';
 
 export const TABLES = ['registry', 'config', 'runs', 'approvals', 'ledger', 'audit', 'aggregates', 'outbox'] as const;
 export type TableName = (typeof TABLES)[number];
@@ -80,11 +80,19 @@ export function evaluateCondition(cond: Condition | undefined, item: Item | unde
 
 const clone = <T>(v: T): T => (v === undefined ? v : structuredClone(v));
 const encodeCursor = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url');
-const decodeCursor = (s: string): { pk: string; sk: string } => {
-  const v = JSON.parse(Buffer.from(s, 'base64url').toString('utf8')) as { pk: string; sk: string };
-  if (typeof v?.pk !== 'string' || typeof v?.sk !== 'string') throw new Error('invalid cursor');
+/** Decodes a client-supplied pagination cursor; anything malformed is a 422, never a 500. */
+export function decodeJsonCursor<T>(s: string, valid: (v: unknown) => v is T): T {
+  let v: unknown;
+  try {
+    v = JSON.parse(Buffer.from(s, 'base64url').toString('utf8'));
+  } catch {
+    throw invalid('invalid cursor');
+  }
+  if (!valid(v)) throw invalid('invalid cursor');
   return v;
-};
+}
+const isKeyCursor = (v: unknown): v is { pk: string; sk: string } => typeof (v as { pk?: unknown })?.pk === 'string' && typeof (v as { sk?: unknown })?.sk === 'string';
+const decodeCursor = (s: string) => decodeJsonCursor(s, isKeyCursor);
 
 /**
  * In-memory implementation with the same conditional and transactional semantics.
@@ -192,6 +200,72 @@ export class InMemoryTableStore implements TableStore {
       for (const item of items) t.set(InMemoryTableStore.key(item.pk, item.sk), clone(item));
     }
   }
+}
+
+// ---- conditional-write helpers ----
+
+/** Awaits a conditional write; a failed condition becomes `onConflict()` (other errors propagate). */
+export async function orConflict<T>(write: Promise<T>, onConflict: () => Error): Promise<T> {
+  try {
+    return await write;
+  } catch (e) {
+    if (e instanceof ConditionFailedError) throw onConflict();
+    throw e;
+  }
+}
+
+/** Awaits a conditional write; resolves false when its condition failed (e.g. a duplicate), true when it applied. */
+export async function conditionHeld(write: Promise<unknown>): Promise<boolean> {
+  try {
+    await write;
+    return true;
+  } catch (e) {
+    if (e instanceof ConditionFailedError) return false;
+    throw e;
+  }
+}
+
+/**
+ * Optimistic-concurrency loop: runs `attempt` until it completes without a failed condition,
+ * at most `attempts` times, then throws `exhausted()`. `backoff` runs between attempts.
+ */
+export async function retryOnConflict<T>(
+  attempt: (n: number) => Promise<T>,
+  opts: { attempts: number; exhausted: () => Error; backoff?: (n: number) => Promise<void> },
+): Promise<T> {
+  for (let n = 0; n < opts.attempts; n++) {
+    try {
+      return await attempt(n);
+    } catch (e) {
+      if (!(e instanceof ConditionFailedError)) throw e;
+      if (opts.backoff && n + 1 < opts.attempts) await opts.backoff(n);
+    }
+  }
+  throw opts.exhausted();
+}
+
+/**
+ * Read-modify-write of one revisioned item with bounded retries. `apply` returns the next
+ * item, or null for "no change" (the current item is returned). The revision is bumped and
+ * `stamp` (e.g. setting updatedAt) runs before the conditional put.
+ */
+export async function mutateRevisioned<T extends Item & { revision: number }>(
+  store: TableStore,
+  table: TableName,
+  opts: { load: () => Promise<T>; apply: (current: T) => T | null; attempts: number; exhausted: () => Error; stamp?: (next: T) => void },
+): Promise<T> {
+  return retryOnConflict(
+    async () => {
+      const current = await opts.load();
+      const next = opts.apply(structuredClone(current));
+      if (!next) return current;
+      next.revision = current.revision + 1;
+      opts.stamp?.(next);
+      await store.put(table, next, revisionIs(current.revision));
+      return next;
+    },
+    { attempts: opts.attempts, exhausted: opts.exhausted },
+  );
 }
 
 /** Reads every page of a query (bounded by maxItems). */

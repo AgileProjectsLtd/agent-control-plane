@@ -17,6 +17,7 @@ import {
 import {
   ConditionFailedError,
   StoreUnavailableError,
+  invalid,
   type Condition,
   type Item,
   type QueryInput,
@@ -106,15 +107,15 @@ export function decodeCursor(cursor: string): Record<string, string> {
   try {
     parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
   } catch {
-    throw new Error('invalid cursor');
+    throw invalid('invalid cursor');
   }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('invalid cursor');
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw invalid('invalid cursor');
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
-    if (!KEY_ATTRS.has(k) || typeof v !== 'string' || v.length > 2048) throw new Error('invalid cursor');
+    if (!KEY_ATTRS.has(k) || typeof v !== 'string' || v.length > 2048) throw invalid('invalid cursor');
     out[k] = v;
   }
-  if (!out.pk || !out.sk) throw new Error('invalid cursor');
+  if (!out.pk || !out.sk) throw invalid('invalid cursor');
   return out;
 }
 

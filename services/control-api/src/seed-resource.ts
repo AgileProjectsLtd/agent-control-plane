@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // CloudFormation custom resource: idempotently seeds missing default documents (never
 // overwrites customer edits) and invites the first administrator if absent. Delete retains data.
-import { createAwsContext, type Env } from '@acp/aws-adapters';
+import { createJobHandler } from '@acp/aws-adapters';
 import { configService, type AppContext } from '@acp/core';
 import { loadBundledDefaults, type DefaultDocument } from './defaults';
 import { createAdmin } from './ops';
@@ -22,7 +22,4 @@ export async function onEvent(ctx: AppContext, event: CustomResourceEvent, defau
   return { PhysicalResourceId: physicalId, Data: { Seeded: seeded.seeded.join(','), Skipped: String(seeded.skipped.length), AdminCreated: String(admin.created ?? false) } };
 }
 
-export const handler = async (event: CustomResourceEvent, context?: { invokedFunctionArn?: string }) => {
-  const ctx = createAwsContext(process.env as Env, { directory: true }, context?.invokedFunctionArn);
-  return onEvent(ctx, event, loadBundledDefaults);
-};
+export const handler = createJobHandler({ directory: true }, (ctx, event: CustomResourceEvent) => onEvent(ctx, event, loadBundledDefaults));

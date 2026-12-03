@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Human principals, role resolution from roles.md, and object-level scope checks.
 import { ADMIN_GROUP, ADMIN_RECOVERY_PERMISSIONS, type BuiltinRole, type Permission, type RolesDocument, type Stage } from '@acp/contracts';
-import { AcpError } from './errors';
+import { AcpError, invalid, notFound, forbidden, unauthenticated } from './errors';
 
 export interface RoleGrant {
   role: BuiltinRole;
@@ -53,12 +53,12 @@ export interface ClaimsExpectation {
 
 /** Re-validates access token claims at the application boundary. */
 export function checkClaims(claims: VerifiedClaims, expect: ClaimsExpectation): void {
-  if (!claims.sub) throw new AcpError('unauthenticated', 'missing subject', { status: 401 });
-  if (claims.token_use !== 'access') throw new AcpError('unauthenticated', 'access token required', { status: 401 });
+  if (!claims.sub) throw unauthenticated('missing subject');
+  if (claims.token_use !== 'access') throw unauthenticated('access token required');
   const clientIds = [expect.clientId ?? []].flat().filter((c) => c);
-  if (clientIds.length > 0 && !clientIds.includes(claims.client_id ?? '')) throw new AcpError('unauthenticated', 'token issued for another client', { status: 401 });
-  if (expect.issuer && claims.iss !== expect.issuer) throw new AcpError('unauthenticated', 'unexpected token issuer', { status: 401 });
-  if (claims.exp !== undefined && claims.exp * 1000 <= expect.now.getTime()) throw new AcpError('unauthenticated', 'token expired', { status: 401 });
+  if (clientIds.length > 0 && !clientIds.includes(claims.client_id ?? '')) throw unauthenticated('token issued for another client');
+  if (expect.issuer && claims.iss !== expect.issuer) throw unauthenticated('unexpected token issuer');
+  if (claims.exp !== undefined && claims.exp * 1000 <= expect.now.getTime()) throw unauthenticated('token expired');
 }
 
 export function resolveHumanPrincipal(claims: VerifiedClaims, roles: RolesDocument): HumanPrincipal {
@@ -99,11 +99,15 @@ export interface ScopedResource {
   ownerUserIds?: Array<string | undefined>;
 }
 
-/** True when any role grant gives `permission` over the resource's scope. */
+/**
+ * True when any role grant gives `permission` over the resource's scope. Without a resource it
+ * answers the route-level question "is this permission held in any scope?" (owner-scoped grants
+ * included); object-level checks must then pass the resource.
+ */
 export function can(p: HumanPrincipal, permission: Permission, resource?: ScopedResource): boolean {
   return p.grants.some((g) => {
     if (!g.permissions.has(permission)) return false;
-    if (!resource) return !g.ownedAgentsOnly || true;
+    if (!resource) return true;
     if (g.businessUnits !== '*' && !g.businessUnits.has(resource.businessUnitId)) return false;
     if (g.ownedAgentsOnly && !(resource.ownerUserIds ?? []).includes(p.userId)) return false;
     return true;
@@ -113,7 +117,7 @@ export function can(p: HumanPrincipal, permission: Permission, resource?: Scoped
 export function require(p: HumanPrincipal, permission: Permission, resource?: ScopedResource): void {
   if (!can(p, permission, resource)) {
     // Do not reveal existence of out-of-scope resources.
-    throw resource ? new AcpError('not_found', 'resource not found', { status: 404 }) : new AcpError('forbidden', `missing permission ${permission}`, { status: 403 });
+    throw resource ? notFound('resource') : forbidden(`missing permission ${permission}`);
   }
 }
 
@@ -140,9 +144,9 @@ export function visibleUnits(p: HumanPrincipal, permission: Permission): '*' | S
 export function parseWorkloadCaller(iam: { userArn?: string; userId?: string; accountId?: string; callerId?: string }): WorkloadPrincipal {
   const arn = iam.userArn ?? '';
   const m = /^arn:(aws|aws-cn|aws-us-gov):sts::(\d{12}):assumed-role\/([\w+=,.@-]{1,64})\/([\w+=,.@-]{2,64})$/.exec(arn);
-  if (!m) throw new AcpError('unregistered_principal', 'caller is not an assumed IAM role session', { status: 403 });
+  if (!m) throw new AcpError('unregistered_principal', 'caller is not an assumed IAM role session');
   const [, partition, accountId, roleName] = m;
-  if (iam.accountId && iam.accountId !== accountId) throw new AcpError('unregistered_principal', 'caller account mismatch', { status: 403 });
+  if (iam.accountId && iam.accountId !== accountId) throw new AcpError('unregistered_principal', 'caller account mismatch');
   const caller = iam.userId ?? iam.callerId;
   const roleId = caller && /^AROA[A-Z0-9]{8,}:/.test(caller) ? caller.split(':')[0] : undefined;
   return { kind: 'workload', partition: partition!, accountId: accountId!, roleName: roleName!, roleId, sourceArn: arn };
@@ -151,7 +155,7 @@ export function parseWorkloadCaller(iam: { userArn?: string; userId?: string; ac
 /** Parses an IAM role ARN (with optional path) into account, name and partition. */
 export function parseRoleArn(roleArn: string): { partition: string; accountId: string; roleName: string; path: string } {
   const m = /^arn:(aws|aws-cn|aws-us-gov):iam::(\d{12}):role(\/(?:[\w+=,.@-]+\/)*)?([\w+=,.@-]{1,64})$/.exec(roleArn);
-  if (!m) throw new AcpError('validation_failed', `invalid IAM role ARN ${roleArn}`, { status: 422 });
+  if (!m) throw invalid(`invalid IAM role ARN ${roleArn}`);
   return { partition: m[1]!, accountId: m[2]!, path: m[3] ?? '/', roleName: m[4]! };
 }
 

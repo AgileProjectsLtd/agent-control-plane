@@ -121,7 +121,8 @@ const MAX_ROLE_NAME = 64;
 const MAX_INLINE_POLICY_CHARS = 10240;
 const MAX_MANAGED_POLICY_CHARS = 6144;
 
-export const policyHash = (doc: unknown): string => createHash('sha256').update(stableStringify(doc)).digest('hex');
+/** SHA-256 of the canonical JSON. A missing document (undefined) hashes as `null`, so it can never match a real policy. */
+export const policyHash = (doc: unknown): string => createHash('sha256').update(stableStringify(doc) ?? 'null').digest('hex');
 
 export function stableStringify(v: unknown): string {
   if (Array.isArray(v)) return `[${v.map(stableStringify).join(',')}]`;

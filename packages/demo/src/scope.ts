@@ -5,7 +5,7 @@
 // on top of it, so tenant scope is enforced for every data path (queries, conditional
 // writes, transactions, exports, aggregates) without per-service code.
 import type { BlobStore, Condition, Item, QueryInput, QueryResult, TableName, TableStore, TransactOp } from '@acp/core';
-import { AcpError } from '@acp/core';
+import { AcpError, invalid } from '@acp/core';
 
 const KEY_ATTRS = ['pk', 'gsi1pk', 'gsi2pk'] as const;
 export const WORKSPACE_ID = /^[a-z0-9]{20,40}$/;
@@ -34,7 +34,7 @@ export class ScopedTableStore implements TableStore {
     for (const k of KEY_ATTRS) {
       const v = item[k];
       if (typeof v !== 'string') continue;
-      if (!v.startsWith(this.prefix)) throw new AcpError('internal_error', 'scope violation detected', { status: 500 });
+      if (!v.startsWith(this.prefix)) throw new AcpError('internal_error', 'scope violation detected');
       out[k] = v.slice(this.prefix.length);
     }
     return out;
@@ -46,12 +46,12 @@ export class ScopedTableStore implements TableStore {
     try {
       decoded = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
     } catch {
-      throw new AcpError('validation_failed', 'invalid pagination cursor', { status: 422 });
+      throw invalid('invalid pagination cursor');
     }
     const keys = decoded as Record<string, unknown>;
     const scoped = KEY_ATTRS.filter((k) => keys && typeof keys[k] === 'string');
     if (!keys || typeof keys !== 'object' || scoped.length === 0 || scoped.some((k) => !(keys[k] as string).startsWith(this.prefix))) {
-      throw new AcpError('validation_failed', 'pagination cursor does not belong to this workspace', { status: 422 });
+      throw invalid('pagination cursor does not belong to this workspace');
     }
     return cursor;
   }

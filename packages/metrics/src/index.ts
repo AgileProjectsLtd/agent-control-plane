@@ -267,7 +267,7 @@ export function computeMetric(metric: string, input: MetricInputs): MetricValue 
       return mv(metric, gross - operatingCost);
     case 'operating_roi':
       if (!validated.length || !costComplete || operatingCost <= 0) return mv(metric, null, costComplete, { note: 'N/A: insufficient validated benefit or cost data' });
-      return mv(metric, Math.round(((gross - operatingCost) / operatingCost) * 10000) / 100, true, { provisional: input.rollups.length < 7 });
+      return mv(metric, Math.round(((gross - operatingCost) / operatingCost) * 10000) / 100, true, { provisional: new Set(input.rollups.map((r) => r.day)).size < 7 });
     default:
       return mv(metric, null, false, { note: 'unknown metric' });
   }

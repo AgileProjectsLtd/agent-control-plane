@@ -5,9 +5,9 @@ import type { CompleteRunRequest, OutcomeRequest, RunRecord, StartRunRequest, St
 import { evaluate, selectLayers } from '@acp/policy';
 import type { AppContext } from '../ports';
 import type { WorkloadPrincipal } from '../rbac';
-import { AcpError, ConditionFailedError, conflict, invalid } from '../errors';
+import { AcpError, conflict, contention, invalid } from '../errors';
 import { epochSeconds, prefixedId, utcDay } from '../ids';
-import { notExists, revisionIs, type Item } from '../store';
+import { conditionHeld, mutateRevisioned, notExists, queryAll, type Item } from '../store';
 import { audit, stripKeys } from './audit';
 import { loadActiveConfig } from './config';
 import { acquireRunSlot, releaseRunSlot } from './budgets';
@@ -31,25 +31,21 @@ export async function getRun(ctx: AppContext, runId: string): Promise<RunItem | 
 /** Loads a run and verifies it belongs to the caller's bound agent and stage (prevents cross-agent IDOR). */
 export async function requireOwnRun(ctx: AppContext, w: WorkloadContext, runId: string): Promise<RunItem> {
   const run = await getRun(ctx, runId);
-  if (!run || run.agentId !== w.agent.agentId || run.stage !== w.stage) throw new AcpError('run_not_found', 'run not found', { status: 404 });
+  if (!run || run.agentId !== w.agent.agentId || run.stage !== w.stage) throw new AcpError('run_not_found', 'run not found');
   return run;
 }
 
 export async function mutateRun(ctx: AppContext, runId: string, fn: (r: RunItem) => RunItem | null): Promise<RunItem> {
-  for (let attempt = 0; attempt < 10; attempt++) {
-    const run = await getRun(ctx, runId);
-    if (!run) throw new AcpError('run_not_found', 'run not found', { status: 404 });
-    const next = fn(structuredClone(run));
-    if (!next) return run;
-    next.revision = run.revision + 1;
-    try {
-      await ctx.store.put('runs', next, revisionIs(run.revision));
-      return next;
-    } catch (e) {
-      if (!(e instanceof ConditionFailedError)) throw e;
-    }
-  }
-  throw new AcpError('conflict', 'run update contention', { status: 409, retryable: true });
+  return mutateRevisioned(ctx.store, 'runs', {
+    load: async () => {
+      const run = await getRun(ctx, runId);
+      if (!run) throw new AcpError('run_not_found', 'run not found');
+      return run;
+    },
+    apply: fn,
+    attempts: 10,
+    exhausted: () => contention('run update contention'),
+  });
 }
 
 export async function startRun(ctx: AppContext, principal: WorkloadPrincipal, req: StartRunRequest, requestId?: string): Promise<{ status: number; body: StartRunResponse; replayed: boolean }> {
@@ -145,17 +141,14 @@ function sanitiseEvent(e: TelemetryEvent): TelemetryEvent {
 
 /** Telemetry consumer: idempotent on (runId, eventId); duplicate deliveries are no-ops. */
 export async function ingestTelemetryEvent(ctx: AppContext, payload: { runId: string; agentId: string; stage: string; event: TelemetryEvent }): Promise<'stored' | 'duplicate'> {
-  try {
-    await ctx.store.put(
+  const stored = await conditionHeld(
+    ctx.store.put(
       'runs',
       { pk: `RUN#${payload.runId}`, sk: `EVENT#${payload.event.eventId}`, ...payload.event, selfReported: true, receivedAt: ctx.clock.now().toISOString(), ttl: epochSeconds(ctx.clock.now()) + 90 * 86400 },
       notExists,
-    );
-    return 'stored';
-  } catch (e) {
-    if (e instanceof ConditionFailedError) return 'duplicate';
-    throw e;
-  }
+    ),
+  );
+  return stored ? 'stored' : 'duplicate';
 }
 
 export async function completeRun(ctx: AppContext, principal: WorkloadPrincipal, runId: string, req: CompleteRunRequest): Promise<RunRecord> {
@@ -173,7 +166,7 @@ export async function completeRun(ctx: AppContext, principal: WorkloadPrincipal,
   else {
     const b = await getBinding(ctx, principal.accountId, principal.roleName);
     run = await getRun(ctx, runId);
-    if (!b || b.status === 'revoked' || !run || run.agentId !== b.agentId || run.stage !== b.stage) throw new AcpError('run_not_found', 'run not found', { status: 404 });
+    if (!b || b.status === 'revoked' || !run || run.agentId !== b.agentId || run.stage !== b.stage) throw new AcpError('run_not_found', 'run not found');
   }
   if (run.status !== 'running' && run.status !== 'unknown') {
     if (run.selfReportedStatus === req.technicalStatus) return stripKeys(run) as unknown as RunRecord;
@@ -212,15 +205,10 @@ export async function reportOutcome(ctx: AppContext, principal: WorkloadPrincipa
     source: 'self_reported',
     reportedAt: now.toISOString(),
   };
-  try {
-    await ctx.store.put('runs', item, notExists);
-    return { status: 201, body: stripKeys(item) };
-  } catch (e) {
-    if (!(e instanceof ConditionFailedError)) throw e;
-    const existing = await ctx.store.get('runs', `RUN#${runId}`, `OUTCOME#${req.outcomeId}`);
-    if (existing && existing.success === req.success && existing.type === req.type) return { status: 200, body: stripKeys(existing) };
-    throw new AcpError('idempotency_conflict', 'outcome already reported with different content', { status: 409 });
-  }
+  if (await conditionHeld(ctx.store.put('runs', item, notExists))) return { status: 201, body: stripKeys(item) };
+  const existing = await ctx.store.get('runs', `RUN#${runId}`, `OUTCOME#${req.outcomeId}`);
+  if (existing && existing.success === req.success && existing.type === req.type) return { status: 200, body: stripKeys(existing) };
+  throw new AcpError('idempotency_conflict', 'outcome already reported with different content');
 }
 
 /** Marks runs without heartbeats as unknown. ACP never asserts the external process stopped. */
@@ -228,7 +216,6 @@ export async function markStaleRuns(ctx: AppContext, staleMinutes: number): Prom
   const now = ctx.clock.now();
   const cutoff = new Date(now.getTime() - staleMinutes * 60000).toISOString();
   let marked = 0;
-  const { queryAll } = await import('../store');
   for (let i = 0; i < 3; i++) {
     const day = utcDay(new Date(now.getTime() - i * 86400000));
     const runs = (await queryAll(ctx.store, 'runs', { index: 'gsi2', pk: `DAY#${day}`, skPrefix: 'RUN#' }, 20000)) as RunItem[];

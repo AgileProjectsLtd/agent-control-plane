@@ -59,9 +59,15 @@ export function validateReleaseManifest(m: unknown): string[] {
   if (x.product !== 'agent-control-plane') p.push('product must be agent-control-plane');
   if (typeof x.version !== 'string' || !SEMVER.test(x.version)) p.push('version must be SemVer');
   if (typeof x.sourceCommit !== 'string' || !/^[0-9a-f]{40}$/.test(x.sourceCommit)) p.push('sourceCommit must be a full 40-character commit SHA');
-  if (!Array.isArray(x.artifacts) || x.artifacts.length === 0) p.push('artifacts must be a non-empty array');
+  const artifacts: unknown[] = Array.isArray(x.artifacts) ? x.artifacts : [];
+  if (artifacts.length === 0) p.push('artifacts must be a non-empty array');
   const seen = new Set<string>();
-  for (const a of x.artifacts ?? []) {
+  for (const item of artifacts) {
+    if (!item || typeof item !== 'object') {
+      p.push('each artifact must be an object');
+      continue;
+    }
+    const a = item as Partial<ReleaseArtifact>;
     if (typeof a?.path !== 'string' || a.path.startsWith('/') || a.path.split('/').includes('..') || a.path.includes('\\')) p.push(`unsafe artifact path ${String(a?.path)}`);
     else if (seen.has(a.path)) p.push(`duplicate artifact ${a.path}`);
     else seen.add(a.path);
@@ -69,6 +75,6 @@ export function validateReleaseManifest(m: unknown): string[] {
     if (!Number.isSafeInteger(a?.bytes) || (a?.bytes ?? -1) < 0) p.push(`artifact ${String(a?.path)} has an invalid size`);
   }
   if (typeof x.sbom !== 'string' || !seen.has(x.sbom)) p.push('sbom must reference a listed artifact');
-  if (!x.artifacts?.some((a) => a.kind === 'source-archive')) p.push('a source archive artifact is required');
+  if (!artifacts.some((a) => (a as Partial<ReleaseArtifact> | null)?.kind === 'source-archive')) p.push('a source archive artifact is required');
   return p;
 }

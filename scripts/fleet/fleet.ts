@@ -3,7 +3,7 @@
 // account → up → start → status/report → stop → down. See `pnpm fleet help`.
 import { UsageError } from '../lib/args';
 import { REPO_ROOT } from '../lib/context';
-import { CliError, consoleIo } from '../lib/io';
+import { CliError, consoleIo, warnIfCredentialError } from '../lib/io';
 import { account } from './account';
 import { FLEET_HELP, parseFleetArgs, type FleetArgs } from './args';
 import { createFleetClients, sleep } from './aws';
@@ -65,11 +65,7 @@ export async function fleetMain(argv: string[], deps: FleetDeps = defaultFleetDe
       deps.io.warn(e.message);
       return e.exitCode;
     }
-    const name = (e as Error)?.name ?? 'Error';
-    if (/CredentialsProviderError|ExpiredToken|UnrecognizedClient/i.test(name + String((e as Error)?.message))) {
-      deps.io.warn(`AWS credentials unavailable or expired (${name}). Run "aws sso login --profile <profile>" and pass --profile.`);
-      return 1;
-    }
+    if (warnIfCredentialError(deps.io, e)) return 1;
     throw e;
   }
 }

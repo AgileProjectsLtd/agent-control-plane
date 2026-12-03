@@ -21,9 +21,9 @@ import {
 } from '@acp/contracts';
 import { validateMarkdown, validateSnapshot, type ValidatedDocument, kindForDocId } from '@acp/config';
 import type { AppContext } from '../ports';
-import { AcpError, ConditionFailedError, StoreUnavailableError, conflict, invalid, notFound } from '../errors';
+import { AcpError, StoreUnavailableError, conflict, contention, invalid, notFound } from '../errors';
 import { pad } from '../ids';
-import { notExists, queryAll, revisionIs } from '../store';
+import { notExists, orConflict, queryAll, revisionIs, retryOnConflict } from '../store';
 import { audit } from './audit';
 
 /** Immutable documents cached only by content hash. */
@@ -77,7 +77,7 @@ export async function loadRevision(ctx: AppContext, docId: string, revision: num
   if (expectedHash && expectedHash !== hash) throw new AcpError('config_invalid', `hash mismatch for ${docId}@${revision}`, { status: 503 });
   const cached = docCache.get(hash);
   const markdown = await ctx.blobs.get(meta.blobKey as string);
-  if (markdown === undefined) throw new AcpError('config_unavailable', `content missing for ${docId}@${revision}`, { status: 503 });
+  if (markdown === undefined) throw new AcpError('config_unavailable', `content missing for ${docId}@${revision}`);
   if (cached) return { doc: cached, markdown, meta: toMeta(meta) };
   const result = validateMarkdown(markdown);
   if (!result.valid || !result.document || result.document.hash !== hash) {
@@ -97,7 +97,7 @@ async function loadDocByHash(ctx: AppContext, docId: string, revision: number, h
 function buildActive(manifest: ConfigManifest, documents: Map<string, ValidatedDocument>): ActiveConfig {
   const req = <T>(id: string): T => {
     const d = documents.get(id);
-    if (!d) throw new AcpError('config_unavailable', `active configuration lacks ${id}`, { status: 503 });
+    if (!d) throw new AcpError('config_unavailable', `active configuration lacks ${id}`);
     return d.data as T;
   };
   const policies = [...documents.values()].filter((d) => d.kind === 'PolicySet').map((d) => d.data as unknown as PolicySetDocument);
@@ -128,10 +128,10 @@ export async function loadActiveConfig(ctx: AppContext): Promise<ActiveConfig> {
   try {
     manifest = await getManifest(ctx);
   } catch (e) {
-    if (e instanceof StoreUnavailableError) throw new AcpError('config_unavailable', 'configuration store unavailable', { status: 503 });
+    if (e instanceof StoreUnavailableError) throw new AcpError('config_unavailable', 'configuration store unavailable');
     throw e;
   }
-  if (!manifest) throw new AcpError('config_unavailable', 'no active configuration; run installation seeding', { status: 503 });
+  if (!manifest) throw new AcpError('config_unavailable', 'no active configuration; run installation seeding');
   const documents = new Map<string, ValidatedDocument>();
   try {
     await Promise.all(
@@ -141,7 +141,7 @@ export async function loadActiveConfig(ctx: AppContext): Promise<ActiveConfig> {
     );
   } catch (e) {
     if (e instanceof AcpError) throw e;
-    throw new AcpError('config_unavailable', 'configuration could not be verified', { status: 503 });
+    throw new AcpError('config_unavailable', 'configuration could not be verified');
   }
   return buildActive(manifest, documents);
 }
@@ -159,14 +159,14 @@ export async function uploadRevision(
   if (opts.expectedDocId && doc.docId !== opts.expectedDocId) throw invalid(`document id ${doc.docId} does not match ${opts.expectedDocId}`);
   if (doc.kind === 'AgentCard' && !opts.allowAgentCard) throw invalid('Agent Cards are managed through the agent registry API');
   if (doc.kind === 'Release') throw invalid('Release documents are created through the release API');
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const head = await ctx.store.get('config', `DOC#${doc.docId}`, 'HEAD');
-    const latest = (head?.latestRevision as number | undefined) ?? 0;
-    const revision = latest + 1;
-    const key = blobKey(doc.docId, revision, doc.hash);
-    const now = ctx.clock.now().toISOString();
-    await ctx.blobs.putImmutable(key, markdown, 'text/markdown; charset=utf-8');
-    try {
+  return retryOnConflict(
+    async () => {
+      const head = await ctx.store.get('config', `DOC#${doc.docId}`, 'HEAD');
+      const latest = (head?.latestRevision as number | undefined) ?? 0;
+      const revision = latest + 1;
+      const key = blobKey(doc.docId, revision, doc.hash);
+      const now = ctx.clock.now().toISOString();
+      await ctx.blobs.putImmutable(key, markdown, 'text/markdown; charset=utf-8');
       await ctx.store.transact([
         {
           type: 'put',
@@ -199,12 +199,9 @@ export async function uploadRevision(
       docCache.set(doc.hash, doc);
       const meta = toMeta({ docId: doc.docId, kind: doc.kind, schemaVersion: 1, revision, hash: doc.hash, author, createdAt: now, status: 'draft', sizeBytes: doc.sizeBytes });
       return { meta, doc, issues: result.issues };
-    } catch (e) {
-      if (e instanceof ConditionFailedError) continue;
-      throw e;
-    }
-  }
-  throw new AcpError('conflict', 'concurrent revision upload; retry', { status: 409, retryable: true });
+    },
+    { attempts: 5, exhausted: () => contention('concurrent revision upload; retry') },
+  );
 }
 
 export async function listRevisions(ctx: AppContext, docId: string): Promise<ConfigDocumentMeta[]> {
@@ -336,15 +333,13 @@ export async function activate(
   const now = ctx.clock.now().toISOString();
   const revision = currentRevision + 1;
   const manifest: ConfigManifest = { revision, activatedAt: now, activatedBy: actor, documents };
-  try {
-    await ctx.store.transact([
+  await orConflict(
+    ctx.store.transact([
       { type: 'put', table: 'config', item: { pk: 'MANIFEST', sk: 'ACTIVE', ...manifest }, condition: revisionIs(currentRevision) },
       { type: 'put', table: 'config', item: { pk: 'MANIFEST', sk: `REV#${pad(revision)}`, ...manifest, changes }, condition: notExists },
-    ]);
-  } catch (e) {
-    if (e instanceof ConditionFailedError) throw conflict('configuration was activated concurrently; reload and retry');
-    throw e;
-  }
+    ]),
+    () => conflict('configuration was activated concurrently; reload and retry'),
+  );
   for (const ch of changes) {
     await audit(ctx, {
       actor: { type: actor === 'system' ? 'system' : 'human', id: actor },

@@ -5,7 +5,7 @@
 // request, independent of asynchronous DynamoDB TTL deletion.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { DEMO_LIMITS, DEMO_ROLES, type DemoRole } from '@acp/contracts';
-import { AcpError, ConditionFailedError, notExists, revisionIs, type TableStore } from '@acp/core';
+import { AcpError, ConditionFailedError, notExists, revisionIs, type TableStore, invalid, unauthenticated } from '@acp/core';
 
 export type Limits = typeof DEMO_LIMITS;
 
@@ -49,7 +49,7 @@ export class DemoSessions {
     for (let attempt = 0; attempt < 8; attempt++) {
       const c = await this.store.get('registry', `DEMOADMIT#${hour}`, 'META');
       const count = (c?.count as number | undefined) ?? 0;
-      if (count >= this.limits.newSessionsPerHour) throw new AcpError('rate_limited', 'The demo is at capacity. Please try again later.', { status: 429, retryable: true });
+      if (count >= this.limits.newSessionsPerHour) throw new AcpError('rate_limited', 'The demo is at capacity. Please try again later.');
       try {
         await this.store.put('registry', { pk: `DEMOADMIT#${hour}`, sk: 'META', count: count + 1, revision: ((c?.revision as number) ?? 0) + 1, ttl: epoch(this.now()) + 7200 }, revisionIs((c?.revision as number) ?? 0));
         return;
@@ -57,7 +57,7 @@ export class DemoSessions {
         if (!(e instanceof ConditionFailedError)) throw e;
       }
     }
-    throw new AcpError('rate_limited', 'The demo is busy. Please try again shortly.', { status: 429, retryable: true });
+    throw new AcpError('rate_limited', 'The demo is busy. Please try again shortly.');
   }
 
   /** Claims one of a bounded number of active-workspace slots (lease = inactivity window). */
@@ -74,7 +74,7 @@ export class DemoSessions {
         if (!(e instanceof ConditionFailedError)) throw e;
       }
     }
-    throw new AcpError('rate_limited', 'The demo is at capacity (all workspaces in use). Please try again in a few minutes.', { status: 429, retryable: true });
+    throw new AcpError('rate_limited', 'The demo is at capacity (all workspaces in use). Please try again in a few minutes.');
   }
 
   async renewSlot(ws: WorkspaceRecord): Promise<void> {
@@ -168,9 +168,9 @@ export class DemoSessions {
   }
 
   async setRole(session: SessionRecord, role: string): Promise<SessionRecord> {
-    if (!(DEMO_ROLES as readonly string[]).includes(role)) throw new AcpError('validation_failed', `role must be one of ${DEMO_ROLES.join(', ')}`, { status: 422 });
+    if (!(DEMO_ROLES as readonly string[]).includes(role)) throw invalid(`role must be one of ${DEMO_ROLES.join(', ')}`);
     const item = await this.store.get('registry', `DEMOSESSION#${session.tokenHash}`, 'META');
-    if (!item) throw new AcpError('unauthenticated', 'session expired', { status: 401 });
+    if (!item) throw unauthenticated('session expired');
     const next = { ...item, role, revision: (item.revision as number) + 1 };
     await this.store.put('registry', next, revisionIs(item.revision as number));
     return next as unknown as SessionRecord;
@@ -179,7 +179,7 @@ export class DemoSessions {
   /** Rebinds a session to a new workspace (reset / start fresh). */
   async rebind(session: SessionRecord, ws: WorkspaceRecord): Promise<void> {
     const item = await this.store.get('registry', `DEMOSESSION#${session.tokenHash}`, 'META');
-    if (!item) throw new AcpError('unauthenticated', 'session expired', { status: 401 });
+    if (!item) throw unauthenticated('session expired');
     await this.store.put('registry', { ...item, workspaceId: ws.workspaceId, generation: ws.generation, absoluteExpiresAt: ws.absoluteExpiresAt, revision: (item.revision as number) + 1 }, revisionIs(item.revision as number));
   }
 
@@ -195,7 +195,7 @@ export class DemoSessions {
     for (let attempt = 0; attempt < 6; attempt++) {
       const c = await this.store.get('registry', `DEMORATE#${workspaceId}#${minute}`, kind);
       const n = (c?.n as number | undefined) ?? 0;
-      if (n >= limit) throw new AcpError('rate_limited', kind === 'tick' ? 'Simulation is advancing as fast as allowed.' : 'Too many requests; slow down.', { status: 429, retryable: true });
+      if (n >= limit) throw new AcpError('rate_limited', kind === 'tick' ? 'Simulation is advancing as fast as allowed.' : 'Too many requests; slow down.');
       try {
         await this.store.put('registry', { pk: `DEMORATE#${workspaceId}#${minute}`, sk: kind, n: n + 1, revision: ((c?.revision as number) ?? 0) + 1, ttl: epoch(this.now()) + 300 }, revisionIs((c?.revision as number) ?? 0));
         return;
@@ -203,5 +203,7 @@ export class DemoSessions {
         if (!(e instanceof ConditionFailedError)) throw e;
       }
     }
+    // Fail closed: a counter we cannot update must not become a free pass.
+    throw new AcpError('rate_limited', 'The demo is busy. Please try again shortly.');
   }
 }

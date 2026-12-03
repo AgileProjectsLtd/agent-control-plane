@@ -59,15 +59,13 @@ export function kindForDocId(docId: string): ConfigKind | undefined {
 }
 
 function ajvIssues(errors: ErrorObject[] | null | undefined): ValidationIssue[] {
-  return (errors ?? [])
-    .filter((e) => e.keyword !== 'oneOf' || true)
-    .map((e) => {
-      let message = e.message ?? 'invalid';
-      if (e.keyword === 'additionalProperties') message = `unknown field "${(e.params as { additionalProperty: string }).additionalProperty}"`;
-      if (e.keyword === 'enum') message = `must be one of: ${((e.params as { allowedValues: unknown[] }).allowedValues ?? []).join(', ')}`;
-      if (e.keyword === 'const') message = `must equal ${JSON.stringify((e.params as { allowedValue: unknown }).allowedValue)}`;
-      return { path: e.instancePath || '/', message, severity: 'error' as const };
-    });
+  return (errors ?? []).map((e) => {
+    let message = e.message ?? 'invalid';
+    if (e.keyword === 'additionalProperties') message = `unknown field "${(e.params as { additionalProperty: string }).additionalProperty}"`;
+    if (e.keyword === 'enum') message = `must be one of: ${((e.params as { allowedValues: unknown[] }).allowedValues ?? []).join(', ')}`;
+    if (e.keyword === 'const') message = `must equal ${JSON.stringify((e.params as { allowedValue: unknown }).allowedValue)}`;
+    return { path: e.instancePath || '/', message, severity: 'error' as const };
+  });
 }
 
 function dedupeIssues(issues: ValidationIssue[]): ValidationIssue[] {

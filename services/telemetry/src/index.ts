@@ -1,30 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 // SQS telemetry consumer. Idempotent on (runId, eventId): duplicate deliveries are no-ops.
-import { createAwsContext, type Env } from '@acp/aws-adapters';
+import { createAwsContext, createSqsBatchHandler, type Env, type SqsRecord } from '@acp/aws-adapters';
 import { runService, type AppContext } from '@acp/core';
 
-export interface SqsEvent {
-  Records: Array<{ messageId: string; body: string }>;
+/**
+ * Ingests one `telemetry.event` message. Well-formed JSON of any other shape (other types,
+ * missing fields, `null`) is dropped; a body that is not JSON at all throws, so SQS redelivers
+ * it and it ends in the dead-letter queue for inspection.
+ */
+export async function ingestRecord(ctx: AppContext, record: SqsRecord): Promise<void> {
+  const msg = JSON.parse(record.body) as { type?: string; payload?: Record<string, unknown> } | null;
+  const p = msg?.payload;
+  if (msg?.type !== 'telemetry.event' || !p || typeof p.runId !== 'string' || typeof p.event !== 'object' || p.event === null) return;
+  await runService.ingestTelemetryEvent(ctx, p as never);
 }
 
-export function createTelemetryHandler(build: () => AppContext) {
-  let ctx: AppContext | undefined;
-  return async (event: SqsEvent) => {
-    ctx ??= build();
-    const failures: Array<{ itemIdentifier: string }> = [];
-    for (const r of event.Records ?? []) {
-      try {
-        const msg = JSON.parse(r.body) as { type?: string; payload?: Record<string, unknown> };
-        const p = msg.payload;
-        if (msg.type !== 'telemetry.event' || !p || typeof p.runId !== 'string' || typeof p.event !== 'object' || p.event === null) continue;
-        await runService.ingestTelemetryEvent(ctx, p as never);
-      } catch {
-        failures.push({ itemIdentifier: r.messageId });
-      }
-    }
-    return { batchItemFailures: failures };
-  };
-}
+export const createTelemetryHandler = (build: () => AppContext) => createSqsBatchHandler(build, ingestRecord);
 
-export const handler = (event: SqsEvent, context?: { invokedFunctionArn?: string }) =>
-  createTelemetryHandler(() => createAwsContext(process.env as Env, {}, context?.invokedFunctionArn))(event);
+export const handler = createSqsBatchHandler((arn) => createAwsContext(process.env as Env, {}, arn), ingestRecord);

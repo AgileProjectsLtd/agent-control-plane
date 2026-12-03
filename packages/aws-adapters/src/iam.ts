@@ -91,7 +91,10 @@ export function validateDesired(d: CompiledWorkloadRole, cfg: ControllerConfig):
     Statement: [{ Sid: 'LambdaRuntimeOnly', Effect: 'Allow', Action: ['sts:AssumeRole'], Principal: { Service: 'lambda.amazonaws.com' }, Condition: { StringEquals: { 'aws:SourceAccount': cfg.accountId } } }],
   };
   if (policyHash(normalisePolicy(d.trustPolicy)) !== policyHash(normalisePolicy(expectedTrust))) problems.push('trust policy must trust only the Lambda service in this account');
-  const stmts = (d.inlinePolicy?.Statement ?? []) as PolicyDocument['Statement'];
+  if (!d.inlinePolicy || typeof d.inlinePolicy !== 'object' || !Array.isArray(d.inlinePolicy.Statement)) problems.push('inline policy with a Statement array is required');
+  const rawStatements: unknown[] = Array.isArray(d.inlinePolicy?.Statement) ? d.inlinePolicy.Statement : [];
+  if (rawStatements.some((s) => !s || typeof s !== 'object')) problems.push('every policy statement must be an object');
+  const stmts = rawStatements.filter((s) => s && typeof s === 'object') as PolicyDocument['Statement'];
   for (const s of stmts) {
     const actions = Array.isArray(s.Action) ? s.Action : [s.Action];
     const resources = Array.isArray(s.Resource) ? s.Resource : [s.Resource];
@@ -104,7 +107,7 @@ export function validateDesired(d: CompiledWorkloadRole, cfg: ControllerConfig):
   const denied = new Set(deny ? (Array.isArray(deny.Action) ? deny.Action : [deny.Action]) : []);
   for (const a of DENIED_INFERENCE_ACTIONS) if (!denied.has(a)) problems.push(`required deny of ${a} missing`);
   if (!stmts.some((s) => s.Sid === 'DenyEscalationAndMediatedServices' && s.Effect === 'Deny')) problems.push('required escalation deny missing');
-  if (JSON.stringify(d.inlinePolicy).length > 10240) problems.push('inline policy too large');
+  if ((JSON.stringify(d.inlinePolicy ?? null) ?? '').length > 10240) problems.push('inline policy too large');
   if (problems.length) throw new IamRequestRejected(problems.join('; '));
 }
 

@@ -68,13 +68,13 @@ export async function resolveWorkload(ctx: AppContext, p: WorkloadPrincipal): Pr
 /** The release a workload may currently act under for its bound stage. */
 export async function eligibleRelease(ctx: AppContext, w: WorkloadContext): Promise<VersionItem> {
   const releaseId = w.stage === 'production' ? w.agent.activeReleaseId : w.binding.releaseId;
-  if (!releaseId) throw new AcpError('no_eligible_release', `no eligible ${w.stage} release for this agent`, { status: 403 });
+  if (!releaseId) throw new AcpError('no_eligible_release', `no eligible ${w.stage} release for this agent`);
   if (w.stage === 'production' && w.binding.releaseId !== releaseId) {
-    throw new AcpError('release_not_active', 'production binding is not verified for the active release', { status: 403 });
+    throw new AcpError('release_not_active', 'production binding is not verified for the active release');
   }
   const v = await getVersion(ctx, w.agent.agentId, releaseId);
-  if (!v) throw new AcpError('no_eligible_release', 'release not found', { status: 403 });
+  if (!v) throw new AcpError('no_eligible_release', 'release not found');
   const ok = w.stage === 'production' ? v.state === 'active' : SANDBOX_ELIGIBLE.includes(v.state);
-  if (!ok) throw new AcpError('release_not_active', `release ${v.version} is ${v.state}`, { status: 403 });
+  if (!ok) throw new AcpError('release_not_active', `release ${v.version} is ${v.state}`);
   return v;
 }

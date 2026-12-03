@@ -2,7 +2,10 @@
 import type { AuditEvent } from '@acp/contracts';
 import type { AppContext } from '../ports';
 import { ulid, utcDay } from '../ids';
-import { notExists, queryAll } from '../store';
+import { decodeJsonCursor, notExists, queryAll } from '../store';
+
+const isAuditCursor = (v: unknown): v is { day: string; sk: string } =>
+  typeof (v as { day?: unknown })?.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test((v as { day: string }).day) && typeof (v as { sk?: unknown })?.sk === 'string';
 
 export type AuditInput = Omit<AuditEvent, 'eventId' | 'at'>;
 
@@ -42,7 +45,7 @@ export async function listAudit(ctx: AppContext, q: AuditQuery, visible: (e: Aud
   let cursorDay: string | undefined;
   let cursorSk: string | undefined;
   if (q.cursor) {
-    const parsed = JSON.parse(Buffer.from(q.cursor, 'base64url').toString('utf8')) as { day: string; sk: string };
+    const parsed = decodeJsonCursor(q.cursor, isAuditCursor);
     cursorDay = parsed.day;
     cursorSk = parsed.sk;
   }

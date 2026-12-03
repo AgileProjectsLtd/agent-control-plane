@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Operator actions invoked directly with AWS credentials (lambda:InvokeFunction on this
 // function is an administrator/break-glass permission). Never routed through API Gateway.
-import { createAwsContext, type Env } from '@acp/aws-adapters';
+import { createJobHandler } from '@acp/aws-adapters';
 import { ADMIN_GROUP, type OpsAction } from '@acp/contracts';
 import { validateMarkdown } from '@acp/config';
 import { adminService, audit, configService, permissionService, registryService, reportingService, type AppContext } from '@acp/core';
@@ -73,7 +73,7 @@ export async function runOps(ctx: AppContext, event: OpsAction, defaults: () => 
 /** Creates the first administrator, or ensures admin group membership. Never resets an existing invitation. */
 export async function createAdmin(ctx: AppContext, email: string): Promise<Record<string, unknown>> {
   if (!ctx.directory) throw new Error('directory unavailable');
-  if (typeof email !== 'string' || !/^[^@\s]{1,64}@[^@\s]{1,255}\.[^@\s]{2,}$/.test(email)) throw new Error('valid email required');
+  if (typeof email !== 'string' || !adminService.EMAIL_RE.test(email)) throw new Error('valid email required');
   const existing = (await ctx.directory.listUsers()).find((u) => u.email.toLowerCase() === email.toLowerCase());
   if (existing) {
     if (!existing.groups.includes(ADMIN_GROUP)) await ctx.directory.setGroups(existing.userId, [...existing.groups, ADMIN_GROUP]);
@@ -84,7 +84,4 @@ export async function createAdmin(ctx: AppContext, email: string): Promise<Recor
   return { userId: user.userId, created: true, status: user.status };
 }
 
-export const handler = async (event: OpsAction, context?: { invokedFunctionArn?: string }) => {
-  const ctx = createAwsContext(process.env as Env, { iam: true, directory: true }, context?.invokedFunctionArn);
-  return runOps(ctx, event, loadBundledDefaults);
-};
+export const handler = createJobHandler({ iam: true, directory: true }, (ctx, event: OpsAction) => runOps(ctx, event, loadBundledDefaults));
