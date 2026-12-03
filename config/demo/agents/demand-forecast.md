@@ -2,7 +2,7 @@
 kind: AgentCard
 schemaVersion: 1
 id: demand-forecast
-name: "Demand Forecast Agent (fictional)"
+name: "Demand Forecast Agent"
 businessUnitId: operations
 businessOwnerUserId: ravi.kapoor
 technicalOwnerUserId: felix.okonkwo
@@ -21,14 +21,14 @@ successMetric: forecast_within_tolerance
 benefitMethod: avoided_cost
 tags: [demo, fictional]
 ---
-# Demand Forecast Agent (fictional)
+# Demand Forecast Agent
 
 ## Purpose
 Produce weekly demand forecasts from historical sales to reduce waste.
 
 ## Limitations
-7400000
+Produces forecasts for planners. It never places or changes orders.
 
 ## Notes
-Fictional agent used by the Agent Control Plane interactive demo. Its runs are produced by an external synthetic
-scenario driver; Agent Control Plane does not run agent code.
+Runs in the owning team's own workload. Agent Control Plane governs its model and tool access and does not run its
+code.

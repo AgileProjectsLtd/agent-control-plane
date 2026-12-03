@@ -2,7 +2,7 @@
 kind: AgentCard
 schemaVersion: 1
 id: customer-support-triage
-name: "Customer Support Triage Agent (fictional)"
+name: "Customer Support Triage Agent"
 businessUnitId: customer-service
 businessOwnerUserId: sofia.lindqvist
 technicalOwnerUserId: chloe.marchetti
@@ -21,14 +21,14 @@ successMetric: ticket_routed_correctly
 benefitMethod: capacity_released
 tags: [demo, fictional]
 ---
-# Customer Support Triage Agent (fictional)
+# Customer Support Triage Agent
 
 ## Purpose
 Classify incoming support tickets, set priority and route them to the right queue.
 
 ## Limitations
-4400000
+Sets priority and queue only. It never replies to customers or closes tickets.
 
 ## Notes
-Fictional agent used by the Agent Control Plane interactive demo. Its runs are produced by an external synthetic
-scenario driver; Agent Control Plane does not run agent code.
+Runs in the owning team's own workload. Agent Control Plane governs its model and tool access and does not run its
+code.

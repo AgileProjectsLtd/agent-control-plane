@@ -2,7 +2,7 @@
 kind: AgentCard
 schemaVersion: 1
 id: finance-reconciliation
-name: "Finance Reconciliation Agent (fictional)"
+name: "Finance Reconciliation Agent"
 businessUnitId: finance
 businessOwnerUserId: hannah.kowal
 technicalOwnerUserId: daniel.mensah
@@ -21,14 +21,14 @@ successMetric: discrepancy_flag_confirmed
 benefitMethod: capacity_released
 tags: [demo, fictional]
 ---
-# Finance Reconciliation Agent (fictional)
+# Finance Reconciliation Agent
 
 ## Purpose
 Read ledger and bank feeds and flag reconciliation discrepancies for accountants.
 
 ## Limitations
-3900000
+Flags discrepancies for accountants. It never posts journals or changes ledger entries.
 
 ## Notes
-Fictional agent used by the Agent Control Plane interactive demo. Its runs are produced by an external synthetic
-scenario driver; Agent Control Plane does not run agent code.
+Runs in the owning team's own workload. Agent Control Plane governs its model and tool access and does not run its
+code.

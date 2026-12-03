@@ -34,7 +34,7 @@ outcome:
   benefitType: capacity_released
   unit: "purchase order"
   hoursPerSuccess: 0.25
-  attribution: "Buyer hours released (fictional)"
+  attribution: "Buyer hours released"
 humanReviewDelayMinutes: 30
 dependencies: [erp-read]
 history:

@@ -63,7 +63,7 @@ test('suspending an agent explains in-flight limitations (A29/A40)', async ({ pa
   await dialog.getByLabel('Reason (required)').fill('E2E emergency stop');
   await dialog.getByRole('button', { name: 'Suspend now' }).click();
   await expect(page.getByTestId('suspension-notice')).toContainText('Actions already dispatched to external systems may still complete');
-  await expect(page.locator('.page-head .acp-badge', { hasText: 'suspended' })).toBeVisible();
+  await expect(page.getByTestId('agent-card-full').getByTestId('agent-status')).toContainText('suspended');
   await expect(page.getByRole('button', { name: 'Resume (revalidate)' })).toBeVisible();
 });
 

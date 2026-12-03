@@ -73,7 +73,7 @@ test('two browser contexts are isolated; two tabs of one context share a workspa
   const dialog = pa.getByRole('dialog');
   await dialog.getByLabel('Reason (required)').fill('Context A investigation');
   await dialog.getByRole('button', { name: 'Suspend now' }).click();
-  await expect(pa.locator('.page-head .acp-badge', { hasText: 'suspended' })).toBeVisible();
+  await expect(pa.getByTestId('agent-card-full').getByTestId('agent-status')).toContainText('suspended');
   // A (CFO) lowers the organisation budget.
   await pa.goto('/overview');
   await viewAs(pa, 'cfo', 'CFO');
@@ -90,7 +90,7 @@ test('two browser contexts are isolated; two tabs of one context share a workspa
   // B still sees the baseline in the UI and through the API (its own cookie only).
   await viewAs(pb, 'cto', 'CTO');
   await pb.goto('/agents/sales-proposal-assistant');
-  await expect(pb.locator('.page-head .acp-badge', { hasText: 'production active' })).toBeVisible();
+  await expect(pb.getByTestId('agent-card-full').getByTestId('agent-status')).toContainText('production active');
   const bAgent = await pb.request.get('/api/v1/agents/sales-proposal-assistant');
   expect((await bAgent.json()).data.state).toBe('production_active');
   const aAgent = await pa.request.get('/api/v1/agents/sales-proposal-assistant');
@@ -98,7 +98,7 @@ test('two browser contexts are isolated; two tabs of one context share a workspa
   // Same context, second tab: sees A's change.
   const pa2 = await a.newPage();
   await pa2.goto('/agents/sales-proposal-assistant');
-  await expect(pa2.locator('.page-head .acp-badge', { hasText: 'suspended' })).toBeVisible();
+  await expect(pa2.getByTestId('agent-card-full').getByTestId('agent-status')).toContainText('suspended');
   // Direct API mutation without the CSRF token is refused.
   const forged = await pb.request.post('/api/v1/agents/sales-proposal-assistant/suspend', { data: { reason: 'no csrf token' } });
   expect(forged.status()).toBe(403);
@@ -134,13 +134,13 @@ test('reset with confirmation restores the baseline', async ({ page }) => {
   await page.getByRole('button', { name: 'Suspend', exact: true }).click();
   await page.getByRole('dialog').getByLabel('Reason (required)').fill('Before reset');
   await page.getByRole('dialog').getByRole('button', { name: 'Suspend now' }).click();
-  await expect(page.locator('.page-head .acp-badge', { hasText: 'suspended' })).toBeVisible();
+  await expect(page.getByTestId('agent-card-full').getByTestId('agent-status')).toContainText('suspended');
   await page.getByTestId('demo-reset').click();
   await expect(page.getByRole('dialog', { name: 'Reset the demo?' })).toBeVisible();
   await page.getByTestId('demo-reset-confirm').click();
   await expect(page.getByTestId('current-user')).toContainText('CTO');
   await page.goto('/agents/sales-proposal-assistant');
-  await expect(page.locator('.page-head .acp-badge', { hasText: 'production active' })).toBeVisible();
+  await expect(page.getByTestId('agent-card-full').getByTestId('agent-status')).toContainText('production active');
 });
 
 test('guided tour is optional and explains rather than changes settings', async ({ page }) => {

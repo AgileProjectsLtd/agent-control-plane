@@ -10,6 +10,10 @@ call or customer data, and the scenario driver executes no code, prompts or work
 [design decisions](decisions.md)). Simulated IAM, deployment verification and providers are labelled as such and are
 never evidence of AWS enforcement.
 
+The console header shows a persistent "Demo" marker (the full notice is its tooltip and accessible text), the role
+selector (CEO by default), the simulation clock with pause, step and 1×/5×/20× speed (5× by default), an activity feed,
+an optional tour and a reset.
+
 ## Run it locally
 
 ```bash

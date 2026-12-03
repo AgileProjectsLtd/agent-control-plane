@@ -136,11 +136,19 @@ async function governedRelease(ctx: ReturnType<typeof workspaceContext>, content
   });
   await releaseService.submitVersion(ctx, card.id, version, owner);
   if (!activate) return v.releaseId;
-  await releaseService.approveVersion(ctx, cto, card.id, version, { decision: 'approve', comment: 'Baseline release (fictional history)' });
+  await releaseService.approveVersion(ctx, cto, card.id, version, { decision: 'approve', comment: 'Baseline release' });
   await simulateExternalDeployment(ctx, card.id, version, v.releaseId);
   await releaseService.activateVersion(ctx, cto, card.id, version);
   return v.releaseId;
 }
+
+/** Why a synthetic historical run was blocked, as percentage shares. All are policy reasons a governed agent meets. */
+const BLOCK_REASONS = [
+  ['policy_denied', 46],
+  ['tool_not_granted', 26],
+  ['model_not_granted', 16],
+  ['no_matching_rule', 12],
+] as const;
 
 function historyFor(profile: ScenarioProfileDocument, card: AgentCardDocument, day: string, pricing: { inputMicroUsdPerMillionTokens: number | null; outputMicroUsdPerMillionTokens: number | null }): importService.DailySummaryImport {
   const r = rng(hash32(profile.seed, 'history', day));
@@ -167,6 +175,14 @@ function historyFor(profile: ScenarioProfileDocument, card: AgentCardDocument, d
   const outputTokens = Math.round(calls * avg(profile.tokens.output) * (0.9 + r() * 0.2));
   const cost = tokenCostMicroUsd(inputTokens, pricing.inputMicroUsdPerMillionTokens ?? 0) + tokenCostMicroUsd(outputTokens, pricing.outputMicroUsdPerMillionTokens ?? 0);
   const emails = profile.steps.some((s) => s.toolId.includes('email')) ? Math.round(succeeded * 0.8) : 0;
+  // Reasons come from their own sequence, so every count above is unchanged by how the blocks are split.
+  const why = rng(hash32(profile.seed, 'block-reason', day));
+  const policyBlocks: Record<string, number> = {};
+  for (let i = 0; i < blocked; i++) {
+    let pick = why() * 100;
+    const reason = BLOCK_REASONS.find(([, share]) => (pick -= share) < 0)?.[0] ?? 'policy_denied';
+    policyBlocks[reason] = (policyBlocks[reason] ?? 0) + 1;
+  }
   return {
     agentId: profile.agentId,
     businessUnitId: card.businessUnitId,
@@ -177,7 +193,7 @@ function historyFor(profile: ScenarioProfileDocument, card: AgentCardDocument, d
     functional: { evaluated: succeeded, passed: fPassed },
     business: { verified: succeeded, success: bSuccess },
     usage: { modelCalls: calls, inputTokens, outputTokens, costMicroUsd: cost, modelRef: profile.model.primary, typicalLatencyBucket: 3 },
-    policyBlocks: blocked ? { policy_denied: blocked } : {},
+    policyBlocks,
     approvalsRequested: emails,
   };
 }

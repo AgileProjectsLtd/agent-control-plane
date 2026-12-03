@@ -145,7 +145,7 @@ export function createDemoApp(opts: DemoAppOptions & { content: DemoContent }): 
         const before = resolved.session.role;
         const next = await sessions.setRole(resolved.session, role);
         await audit(ctx, { actor: { type: 'human', id: `demo-${role}` }, action: 'demo.role.switch', target: { type: 'demo-session', id: 'current' }, outcome: 'success', details: { from: before, to: role } });
-        await new EventLog(ctx, now, new Map()).add({ key: `role:${now().getTime()}`, agentId: '-', kind: 'role.switched', summary: `Viewing as ${ROLE_LABEL[role as DemoRole]} (a different fictional user; same workspace and data)` });
+        await new EventLog(ctx, now, new Map()).add({ key: `role:${now().getTime()}`, agentId: '-', kind: 'role.switched', summary: `Now viewing as ${ROLE_LABEL[role as DemoRole]}` });
         return json(200, { data: view(next, resolved.workspace, resolved.csrf) });
       }
       case 'POST /demo/v1/session/reset':

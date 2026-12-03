@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { BENEFIT_TYPES, type AgentDetail, type ApprovalRecord, type AuditEvent, type BenefitRecord, type ReleaseManifest, type ReleaseVersion, type RunRecord } from '@acp/contracts';
-import { Alert, Badge, Button, Dialog, EmptyState, ErrorState, Field, Spinner, StatusPill, TabPanel, Table, Tabs, useAsync } from '@acp/ui';
+import { Alert, Badge, Button, Dialog, EmptyState, ErrorState, Field, Icon, Spinner, StatusPill, TabPanel, Table, Tabs, useAsync } from '@acp/ui';
 import { api, download, issuesOf, qs } from '../api';
 import { dateTime, label, relative, short, usd } from '../format';
-import { MarkdownDocument } from '../markdown';
+import { AgentCard, useAgentStats } from '../components/AgentCard';
+import { Markdown, splitFrontMatter } from '../markdown';
 import { useSession } from '../session';
 import { IssueList } from './Agents';
 
@@ -45,56 +46,65 @@ function useAction(after: () => void) {
 
 // ---------------- Overview ----------------
 
+/** The card's free-text sections other than its title and purpose, which the Agent Card already shows. */
+function cardNotes(markdown: string): string {
+  return splitFrontMatter(markdown)
+    .body.split(/^(?=## )/m)
+    .filter((section) => section.startsWith('## ') && !/^## +purpose\s*$/i.test(section.split('\n')[0] ?? ''))
+    .join('')
+    .trim();
+}
+
 function OverviewTab({ agent }: { agent: AgentDetail }) {
   const c = agent.coverage;
+  const notes = cardNotes(agent.cardMarkdown);
   return (
     <div className="acp-stack">
-      <div className="acp-split">
-        <section className="acp-card">
-          <h2>Summary</h2>
-          <dl className="acp-dl">
-            <dt>Purpose</dt>
-            <dd>{agent.purpose}</dd>
-            <dt>Active release</dt>
-            <dd>{agent.activeVersion ? `${agent.activeVersion} (${short(agent.activeReleaseId, 16)})` : 'none'}</dd>
-            <dt>Access profile</dt>
-            <dd>{agent.accessProfile}</dd>
-            <dt>Models</dt>
-            <dd>{agent.modelRefs.join(', ') || '—'}</dd>
-            <dt>Tools</dt>
-            <dd>{agent.toolRefs.join(', ') || '—'}</dd>
-            <dt>Last run</dt>
-            <dd>{relative(agent.lastRunAt)}</dd>
-            <dt>Card revision</dt>
-            <dd>
-              {agent.cardRevision} <code className="acp-small">{short(agent.cardHash, 12)}</code>
-            </dd>
-            <dt>Registered</dt>
-            <dd>{dateTime(agent.createdAt)}</dd>
-          </dl>
+      <section className="acp-card">
+        <h2>Control coverage</h2>
+        <Table
+          rows={(['model', 'tool', 'approvals', 'telemetry'] as const).map((k) => ({ k, d: c[k] }))}
+          rowKey={(r) => r.k}
+          columns={[
+            { key: 'k', header: 'Capability', render: (r) => r.k },
+            { key: 'l', header: 'Level', render: (r) => <StatusPill status={r.d.level} /> },
+            { key: 'e', header: 'Evidence', render: (r) => <span className="acp-small">{r.d.evidence ?? '—'}</span> },
+            { key: 't', header: 'Last verified', render: (r) => relative(r.d.lastVerifiedAt) },
+          ]}
+        />
+        <p className="acp-small">
+          Network non-bypass: <Badge tone="warn">{c.networkNonBypass.replace('_', ' ')}</Badge>
+        </p>
+        <ul className="acp-small" data-testid="coverage-limitations">
+          {c.limitations.map((l) => (
+            <li key={l}>{l}</li>
+          ))}
+        </ul>
+      </section>
+      {notes ? (
+        <section className="acp-card acp-md">
+          <Markdown source={notes} />
         </section>
-        <section className="acp-card">
-          <h2>Control coverage</h2>
-          <Table
-            rows={(['model', 'tool', 'approvals', 'telemetry'] as const).map((k) => ({ k, d: c[k] }))}
-            rowKey={(r) => r.k}
-            columns={[
-              { key: 'k', header: 'Capability', render: (r) => r.k },
-              { key: 'l', header: 'Level', render: (r) => <StatusPill status={r.d.level} /> },
-              { key: 'e', header: 'Evidence', render: (r) => <span className="acp-small">{r.d.evidence ?? '—'}</span> },
-              { key: 't', header: 'Last verified', render: (r) => relative(r.d.lastVerifiedAt) },
-            ]}
-          />
-          <p className="acp-small">
-            Network non-bypass: <Badge tone="warn">{c.networkNonBypass.replace('_', ' ')}</Badge>
-          </p>
-          <ul className="acp-small" data-testid="coverage-limitations">
-            {c.limitations.map((l) => (
-              <li key={l}>{l}</li>
-            ))}
-          </ul>
-        </section>
-      </div>
+      ) : null}
+      <section className="acp-card">
+        <h2>Record</h2>
+        <dl className="acp-dl">
+          <dt>Agent ID</dt>
+          <dd>
+            <code>{agent.agentId}</code>
+          </dd>
+          <dt>Active release</dt>
+          <dd>{agent.activeVersion ? `${agent.activeVersion} (${short(agent.activeReleaseId, 16)})` : 'none'}</dd>
+          <dt>Access profile</dt>
+          <dd>{agent.accessProfile}</dd>
+          <dt>Card revision</dt>
+          <dd>
+            {agent.cardRevision} <code className="acp-small">{short(agent.cardHash, 12)}</code>
+          </dd>
+          <dt>Registered</dt>
+          <dd>{dateTime(agent.createdAt)}</dd>
+        </dl>
+      </section>
       <section className="acp-card">
         <h2>Workload and deployment bindings</h2>
         <Table
@@ -114,76 +124,34 @@ function OverviewTab({ agent }: { agent: AgentDetail }) {
   );
 }
 
-// ---------------- Agent Card ----------------
+// ---------------- Agent Card editor ----------------
 
-function CardTab({ agent, reload }: { agent: AgentDetail; reload: () => void }) {
-  const s = useSession();
-  const [editing, setEditing] = useState(false);
+function EditCardDialog({ agent, onClose, onSaved }: { agent: AgentDetail; onClose: () => void; onSaved: () => void }) {
   const [md, setMd] = useState(agent.cardMarkdown);
-  const act = useAction(() => {
-    setEditing(false);
-    reload();
-  });
+  const act = useAction(onSaved);
   return (
-    <div className="acp-stack">
-      <div className="acp-row">
-        <Button onClick={() => download(`/api/v1/agents/${agent.agentId}/card`, `${agent.agentId}.md`)}>Export Markdown</Button>
-        {s.can('agents.write') && agent.state !== 'retired' ? (
-          <Button onClick={() => setEditing((e) => !e)}>{editing ? 'Cancel edit' : 'Edit draft card'}</Button>
-        ) : null}
+    <Dialog
+      open
+      wide
+      title="Edit Agent Card"
+      onClose={onClose}
+      actions={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" disabled={act.busy} onClick={() => act.run(() => api.patch(`/api/v1/agents/${agent.agentId}`, { markdown: md, expectedRevision: agent.revision }))}>
+            Save draft revision
+          </Button>
+        </>
+      }
+    >
+      <div className="acp-stack">
+        <p className="acp-small acp-muted">Saving creates a new card revision. The active production release stays pinned to the revision it was approved with.</p>
+        <Field label="Agent Card Markdown" htmlFor="card-edit">
+          <textarea id="card-edit" className="acp-textarea" value={md} onChange={(e) => setMd(e.target.value)} spellCheck={false} />
+        </Field>
+        <ActionError error={act.error} />
       </div>
-      <Alert tone="info">
-        <p className="acp-small">Edits create a new card revision. The active production release stays pinned to the card revision it was approved with.</p>
-      </Alert>
-      {act.message ? <Alert tone="ok">{act.message}</Alert> : null}
-      <ActionError error={act.error} />
-      {editing ? (
-        <div className="acp-split">
-          <Field label="Agent Card Markdown" htmlFor="card-edit">
-            <textarea id="card-edit" className="acp-textarea" value={md} onChange={(e) => setMd(e.target.value)} spellCheck={false} />
-          </Field>
-          <section className="acp-card">
-            <h3>Preview</h3>
-            <MarkdownDocument source={md} />
-          </section>
-          <div>
-            <Button variant="primary" disabled={act.busy} onClick={() => act.run(() => api.patch(`/api/v1/agents/${agent.agentId}`, { markdown: md, expectedRevision: agent.revision }), 'Draft card saved')}>
-              Save draft revision
-            </Button>
-          </div>
-        </div>
-      ) : (
-        <div className="acp-split">
-          <section className="acp-card">
-            <h3>Rendered</h3>
-            <dl className="acp-dl">
-              <dt>ID</dt>
-              <dd>{agent.agentId}</dd>
-              <dt>Name</dt>
-              <dd>{agent.name}</dd>
-              <dt>Business unit</dt>
-              <dd>{agent.businessUnitId}</dd>
-              <dt>Risk</dt>
-              <dd>{agent.risk}</dd>
-              <dt>Business owner</dt>
-              <dd>{agent.businessOwnerUserId ?? '—'}</dd>
-              <dt>Technical owner</dt>
-              <dd>{agent.technicalOwnerUserId ?? '—'}</dd>
-              <dt>Models</dt>
-              <dd>{agent.modelRefs.join(', ')}</dd>
-              <dt>Tools</dt>
-              <dd>{agent.toolRefs.join(', ')}</dd>
-            </dl>
-            <hr />
-            <MarkdownDocument source={agent.cardMarkdown} />
-          </section>
-          <section className="acp-card">
-            <h3>Markdown source</h3>
-            <pre data-testid="card-source">{agent.cardMarkdown}</pre>
-          </section>
-        </div>
-      )}
-    </div>
+    </Dialog>
   );
 }
 
@@ -830,14 +798,13 @@ function SuspendDialog({ agent, onClose, onDone }: { agent: AgentDetail; onClose
 
 const TABS = [
   { id: 'overview', label: 'Overview' },
-  { id: 'card', label: 'Agent Card' },
   { id: 'runs', label: 'Runs' },
   { id: 'models', label: 'Models & Tools' },
   { id: 'evaluations', label: 'Evaluations' },
-  { id: 'value', label: 'Cost & Value' },
+  { id: 'value', label: 'Value' },
   { id: 'versions', label: 'Versions' },
   { id: 'permissions', label: 'Permissions' },
-  { id: 'audit', label: 'Policies & Audit' },
+  { id: 'audit', label: 'Audit' },
 ];
 
 export function AgentDetailPage() {
@@ -845,9 +812,14 @@ export function AgentDetailPage() {
   const s = useSession();
   const [tab, setTab] = useState('overview');
   const [suspendOpen, setSuspendOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
   const [notice, setNotice] = useState<string>();
   const agent = useAsync(() => api.data<AgentDetail>(`/api/v1/agents/${encodeURIComponent(id)}`), [id]);
   const versions = useAsync(() => api.data<ReleaseVersion[]>(`/api/v1/agents/${encodeURIComponent(id)}/versions`), [id]);
+  const canReadConfig = s.can('config.read');
+  const toolCatalogue = useAsync(async () => (canReadConfig ? api.data<Array<{ id: string; approval?: unknown }>>('/api/v1/tools') : []), [canReadConfig]);
+  const approvalTools = useMemo(() => new Set((toolCatalogue.data ?? []).filter((t) => t.approval).map((t) => t.id)), [toolCatalogue.data]);
+  const stats = useAgentStats();
   const act = useAction(() => agent.reload());
   const reloadAll = () => {
     agent.reload();
@@ -857,70 +829,100 @@ export function AgentDetailPage() {
   if (agent.error) return <ErrorState error={agent.error} onRetry={agent.reload} />;
   const a = agent.data!;
   const tabs = TABS.filter((t) => (t.id === 'permissions' ? s.can('permissions.read') : t.id === 'runs' ? s.can('runs.read') : true));
+  const canSuspend = s.can('agents.suspend');
+  const canRetire = s.can('agents.retire') && a.state !== 'retired';
   return (
-    <div className="acp-stack">
-      <div className="page-head">
-        <div>
-          <div className="acp-small acp-muted">
-            <Link to="/agents">Agents</Link> / {a.agentId}
+    <div>
+      <p className="crumb">
+        <Link to="/agents">Agents</Link>
+        <span className="acp-muted">/ {a.agentId}</span>
+      </p>
+      <div className="agent-layout">
+        <AgentCard
+          variant="full"
+          agent={a}
+          stats={stats === null ? null : stats.get(a.agentId)}
+          purpose={a.purpose}
+          approvalTools={approvalTools}
+          note={a.suspendedReason ? <p className="agent-card__sub">Suspended: {a.suspendedReason}</p> : null}
+          actions={
+            canSuspend || canRetire ? (
+              <>
+                {canSuspend && a.state !== 'suspended' && a.state !== 'retired' ? (
+                  <Button variant="danger" onClick={() => setSuspendOpen(true)}>
+                    Suspend
+                  </Button>
+                ) : null}
+                {canSuspend && a.state === 'suspended' ? (
+                  <Button variant="primary" disabled={act.busy} onClick={() => act.run(() => api.post(`/api/v1/agents/${a.agentId}/resume`), 'Agent resumed after revalidation')}>
+                    Resume (revalidate)
+                  </Button>
+                ) : null}
+                {canRetire ? (
+                  <Button
+                    disabled={act.busy}
+                    onClick={() => {
+                      if (window.confirm(`Retire ${a.name}? Historical metrics are retained; the agent can no longer run.`)) act.run(() => api.post(`/api/v1/agents/${a.agentId}/retire`), 'Agent retired');
+                    }}
+                  >
+                    Retire
+                  </Button>
+                ) : null}
+              </>
+            ) : undefined
+          }
+          footer={
+            <div className="acp-row acp-row--between">
+              <span className="acp-small acp-muted">Last run {relative(a.lastRunAt)}</span>
+              <span className="acp-row">
+                {s.can('agents.write') && a.state !== 'retired' ? (
+                  <Button size="small" onClick={() => setEditOpen(true)}>
+                    <Icon name="edit" size={14} />
+                    Edit card
+                  </Button>
+                ) : null}
+                <Button size="small" variant="ghost" onClick={() => download(`/api/v1/agents/${a.agentId}/card`, `${a.agentId}.md`)}>
+                  <Icon name="download" size={14} />
+                  Export
+                </Button>
+              </span>
+            </div>
+          }
+        />
+        <div className="acp-stack">
+          {notice ? (
+            <Alert tone="warn" role="status">
+              <p data-testid="suspension-notice">{notice}</p>
+            </Alert>
+          ) : null}
+          {act.message ? <Alert tone="ok">{act.message}</Alert> : null}
+          <ActionError error={act.error} />
+          <div>
+            <Tabs label="Agent sections" tabs={tabs} active={tab} onChange={setTab} />
+            <TabPanel id={tab}>
+              {tab === 'overview' ? <OverviewTab agent={a} /> : null}
+              {tab === 'runs' ? <RunsTab agentId={a.agentId} /> : null}
+              {tab === 'models' ? <ModelsToolsTab agent={a} /> : null}
+              {tab === 'evaluations' ? <EvaluationsTab versions={versions.data ?? []} /> : null}
+              {tab === 'value' ? <ValueTab agentId={a.agentId} /> : null}
+              {tab === 'versions' ? (versions.error ? <ErrorState error={versions.error} /> : <VersionsTab agent={a} versions={versions.data ?? []} reload={reloadAll} />) : null}
+              {tab === 'permissions' ? <PermissionsTab agent={a} reload={agent.reload} /> : null}
+              {tab === 'audit' ? <AuditTab agentId={a.agentId} /> : null}
+            </TabPanel>
           </div>
-          <h1>{a.name}</h1>
-          <div className="acp-row">
-            <StatusPill status={a.state} />
-            <span className="acp-small">
-              Coverage: <StatusPill status={a.coverage.overall} />
-            </span>
-            <span className="acp-small">Risk: {a.risk}</span>
-            <span className="acp-small">Unit: {a.businessUnitId}</span>
-            <span className="acp-small">
-              Owners: {a.businessOwnerUserId ?? '—'} (business), {a.technicalOwnerUserId ?? '—'} (technical)
-            </span>
-          </div>
-          {a.suspendedReason ? <p className="acp-small">Suspended: {a.suspendedReason}</p> : null}
-        </div>
-        <div className="acp-row">
-          {s.can('agents.suspend') && a.state !== 'suspended' && a.state !== 'retired' ? (
-            <Button variant="danger" onClick={() => setSuspendOpen(true)}>
-              Suspend
-            </Button>
-          ) : null}
-          {s.can('agents.suspend') && a.state === 'suspended' ? (
-            <Button disabled={act.busy} onClick={() => act.run(() => api.post(`/api/v1/agents/${a.agentId}/resume`), 'Agent resumed after revalidation')}>
-              Resume (revalidate)
-            </Button>
-          ) : null}
-          {s.can('agents.retire') && a.state !== 'retired' ? (
-            <Button
-              variant="ghost"
-              disabled={act.busy}
-              onClick={() => {
-                if (window.confirm(`Retire ${a.name}? Historical metrics are retained; the agent can no longer run.`)) act.run(() => api.post(`/api/v1/agents/${a.agentId}/retire`), 'Agent retired');
-              }}
-            >
-              Retire
-            </Button>
-          ) : null}
         </div>
       </div>
-      {notice ? (
-        <Alert tone="warn" role="status">
-          <p data-testid="suspension-notice">{notice}</p>
-        </Alert>
+      {editOpen ? (
+        <EditCardDialog
+          agent={a}
+          onClose={() => setEditOpen(false)}
+          onSaved={() => {
+            setEditOpen(false);
+            act.setMessage('Draft card saved');
+            agent.reload();
+          }}
+        />
       ) : null}
-      {act.message ? <Alert tone="ok">{act.message}</Alert> : null}
-      <ActionError error={act.error} />
-      <Tabs label="Agent sections" tabs={tabs} active={tab} onChange={setTab} />
-      <TabPanel id={tab}>
-        {tab === 'overview' ? <OverviewTab agent={a} /> : null}
-        {tab === 'card' ? <CardTab agent={a} reload={agent.reload} /> : null}
-        {tab === 'runs' ? <RunsTab agentId={a.agentId} /> : null}
-        {tab === 'models' ? <ModelsToolsTab agent={a} /> : null}
-        {tab === 'evaluations' ? <EvaluationsTab versions={versions.data ?? []} /> : null}
-        {tab === 'value' ? <ValueTab agentId={a.agentId} /> : null}
-        {tab === 'versions' ? (versions.error ? <ErrorState error={versions.error} /> : <VersionsTab agent={a} versions={versions.data ?? []} reload={reloadAll} />) : null}
-        {tab === 'permissions' ? <PermissionsTab agent={a} reload={agent.reload} /> : null}
-        {tab === 'audit' ? <AuditTab agentId={a.agentId} /> : null}
-      </TabPanel>
       {suspendOpen ? (
         <SuspendDialog
           agent={a}

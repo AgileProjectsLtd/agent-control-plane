@@ -33,7 +33,7 @@ outcome:
   unit: "account"
   valuePerSuccessMicroUsd: 4000000000
   marginPercent: 30
-  attribution: "Retained annual revenue on flagged accounts (fictional)"
+  attribution: "Retained annual revenue on flagged accounts"
 humanReviewDelayMinutes: 120
 dependencies: [crm-read]
 history:

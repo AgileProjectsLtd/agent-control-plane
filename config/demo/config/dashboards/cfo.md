@@ -20,6 +20,10 @@ widgets:
     metric: cost_per_success
     title: Cost per verified success
   - type: line
+    metrics: [model_cost_usd]
+    groupBy: day
+    title: Model inference spend by day (estimate)
+  - type: line
     metrics: [model_cost_usd, verified_gross_benefit_usd]
     groupBy: month
     title: Spend and validated benefit by month

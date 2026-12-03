@@ -32,7 +32,7 @@ outcome:
   benefitType: capacity_released
   unit: "contract"
   hoursPerSuccess: 2.0
-  attribution: "Legal review hours released (fictional)"
+  attribution: "Legal review hours released"
 humanReviewDelayMinutes: 360
 dependencies: [contract-repo-read]
 history:

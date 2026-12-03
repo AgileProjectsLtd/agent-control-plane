@@ -32,7 +32,7 @@ outcome:
   benefitType: quality
   unit: "review"
   hoursPerSuccess: 0.5
-  attribution: "Defects caught before merge (fictional)"
+  attribution: "Defects caught before merge"
 humanReviewDelayMinutes: 0
 dependencies: [code-repo-read]
 history:

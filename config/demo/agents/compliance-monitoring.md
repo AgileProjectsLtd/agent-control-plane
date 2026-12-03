@@ -2,7 +2,7 @@
 kind: AgentCard
 schemaVersion: 1
 id: compliance-monitoring
-name: "Compliance Monitoring Agent (fictional)"
+name: "Compliance Monitoring Agent"
 businessUnitId: risk
 businessOwnerUserId: mei.tanaka-ross
 technicalOwnerUserId: daniel.mensah
@@ -21,14 +21,14 @@ successMetric: finding_confirmed
 benefitMethod: risk
 tags: [demo, fictional]
 ---
-# Compliance Monitoring Agent (fictional)
+# Compliance Monitoring Agent
 
 ## Purpose
 Inspect audit evidence for control exceptions and draft findings for the compliance team.
 
 ## Limitations
-43400000
+Drafts findings for human review. It never closes a control exception or alters evidence.
 
 ## Notes
-Fictional agent used by the Agent Control Plane interactive demo. Its runs are produced by an external synthetic
-scenario driver; Agent Control Plane does not run agent code.
+Runs in the owning team's own workload. Agent Control Plane governs its model and tool access and does not run its
+code.

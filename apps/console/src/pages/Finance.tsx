@@ -2,9 +2,11 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { BenefitRecord } from '@acp/contracts';
-import { Alert, Button, EmptyState, ErrorState, Field, Spinner, StatusPill, Table, useAsync } from '@acp/ui';
+import { Button, EmptyState, ErrorState, Field, Spinner, Table, useAsync } from '@acp/ui';
 import { api, qs } from '../api';
-import { label, usd } from '../format';
+import { useAgentNames } from '../components/agentNames';
+import { personName } from '../components/AgentCard';
+import { label, title, usd } from '../format';
 
 function Review({ b, onDone }: { b: BenefitRecord; onDone: () => void }) {
   const [comment, setComment] = useState('');
@@ -60,12 +62,13 @@ export function FinancePage() {
   const [state, setState] = useState('claimed');
   const { data, error, loading, reload } = useAsync(() => api.data<BenefitRecord[]>(`/api/v1/benefits${qs({ state })}`), [state]);
   const [open, setOpen] = useState<string>();
+  const names = useAgentNames();
   return (
     <div className="acp-stack">
       <div className="page-head">
         <div>
           <h1>Finance</h1>
-          <p className="acp-muted">Benefit validation queue. Only validated monetary benefits count towards verified value and ROI.</p>
+          <p className="acp-muted acp-small">Only validated benefits count towards verified value and ROI. Capacity released stays in hours unless you convert it; validators must be independent of the claimant.</p>
         </div>
         <Field label="State" htmlFor="ben-state">
           <select id="ben-state" className="acp-select" value={state} onChange={(e) => setState(e.target.value)}>
@@ -77,9 +80,6 @@ export function FinancePage() {
           </select>
         </Field>
       </div>
-      <Alert tone="info">
-        <p className="acp-small">Capacity released stays in hours unless you explicitly convert it. Working-capital improvements are not P&amp;L benefit. Validators must be independent of the claim author.</p>
-      </Alert>
       {loading && !data ? <Spinner /> : null}
       {error ? <ErrorState error={error} onRetry={reload} /> : null}
       {data ? (
@@ -88,24 +88,28 @@ export function FinancePage() {
           rowKey={(b) => `${b.benefitId}-${b.version}`}
           empty={<EmptyState title={`No ${label(state)} benefits`} />}
           columns={[
-            { key: 'agent', header: 'Agent', render: (b) => <Link to={`/agents/${b.agentId}`}>{b.agentId}</Link> },
-            { key: 'type', header: 'Type', render: (b) => label(b.type) },
-            { key: 'period', header: 'Period', render: (b) => `${b.periodStart} → ${b.periodEnd}` },
+            { key: 'agent', header: 'Agent', sortValue: (b) => names.get(b.agentId) ?? b.agentId, render: (b) => <Link to={`/agents/${b.agentId}`}>{names.get(b.agentId) ?? b.agentId}</Link> },
+            { key: 'type', header: 'Type', sortValue: (b) => b.type, render: (b) => title(b.type) },
+            { key: 'period', header: 'Period', sortValue: (b) => b.periodStart, render: (b) => (
+                <>
+                  <span className="nowrap">{b.periodStart} →</span> <span className="nowrap">{b.periodEnd}</span>
+                </>
+              ),
+            },
             { key: 'qty', header: 'Quantity', numeric: true, render: (b) => `${b.quantity} ${b.unit}` },
-            { key: 'amt', header: 'Claimed amount', numeric: true, render: (b) => (b.monetary ? usd(b.amountMicroUsd) : 'non-cash') },
+            { key: 'amt', header: 'Claimed amount', numeric: true, sortValue: (b) => (b.monetary ? b.amountMicroUsd : null), render: (b) => (b.monetary ? usd(b.amountMicroUsd) : 'Non-cash') },
             {
               key: 'ev',
               header: 'Evidence / assumptions',
               render: (b) => (
-                <span className="acp-small">
+                <span className="acp-small cell-wide">
                   {b.evidence}
                   <br />
                   <em>{b.assumptions}</em>
                 </span>
               ),
             },
-            { key: 'by', header: 'Claimed by', render: (b) => b.createdBy },
-            { key: 'state', header: 'State', render: (b) => <StatusPill status={b.state} /> },
+            { key: 'by', header: 'Claimed by', sortValue: (b) => b.createdBy, render: (b) => personName(b.createdBy) },
             {
               key: 'act',
               header: 'Review',
