@@ -46,10 +46,10 @@ describe('parseFunctionArn', () => {
 
 describe('installationFromEnv', () => {
   it('falls back to AWS_REGION / ACP_ACCOUNT_ID, then to placeholders, when no ARN is given', () => {
-    expect(installationFromEnv({ ...BASE, AWS_REGION: 'ap-southeast-2', ACP_ACCOUNT_ID: '210987654321', [LAMBDA_ENV.agentApiId]: 'api123', [LAMBDA_ENV.version]: '1.4.0' })).toEqual({
+    expect(installationFromEnv({ ...BASE, AWS_REGION: 'ap-southeast-2', ACP_ACCOUNT_ID: '222222222222', [LAMBDA_ENV.agentApiId]: 'api123', [LAMBDA_ENV.version]: '1.4.0' })).toEqual({
       installationName: 'acp',
       region: 'ap-southeast-2',
-      accountId: '210987654321',
+      accountId: '222222222222',
       partition: 'aws',
       agentApiId: 'api123',
       tablePrefix: 'acp-acp-',
@@ -61,7 +61,7 @@ describe('installationFromEnv', () => {
   });
 
   it('prefers the function ARN over environment fallbacks and requires the table prefix', () => {
-    expect(installationFromEnv({ ...BASE, AWS_REGION: 'us-west-2', ACP_ACCOUNT_ID: '210987654321' }, ARN)).toMatchObject({ partition: 'aws-cn', region: 'cn-north-1', accountId: '123456789012' });
+    expect(installationFromEnv({ ...BASE, AWS_REGION: 'us-west-2', ACP_ACCOUNT_ID: '222222222222' }, ARN)).toMatchObject({ partition: 'aws-cn', region: 'cn-north-1', accountId: '123456789012' });
     expect(() => installationFromEnv({ [LAMBDA_ENV.installationName]: 'acp' })).toThrow(`missing environment variable ${LAMBDA_ENV.tablePrefix}`);
     expect(() => installationFromEnv({ ...BASE, [LAMBDA_ENV.installationName]: '' })).toThrow(LAMBDA_ENV.installationName);
   });

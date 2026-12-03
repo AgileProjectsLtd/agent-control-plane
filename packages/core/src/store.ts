@@ -230,7 +230,7 @@ export async function retryOnConflict<T>(
       return await attempt(n);
     } catch (e) {
       if (!(e instanceof ConditionFailedError)) throw e;
-      if (opts.backoff) await opts.backoff(n);
+      if (opts.backoff && n + 1 < opts.attempts) await opts.backoff(n);
     }
   }
   throw opts.exhausted();

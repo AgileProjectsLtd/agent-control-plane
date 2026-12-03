@@ -306,7 +306,7 @@ describe('machine and deployment APIs', () => {
     const r = await w.h.role(b.roleArn, b.roleId).get('/agent/v1/config');
     expect(r.status, r.text).toBe(200);
     expect(r.body.data).toMatchObject({ agentId: 'ops-bot', stage: 'sandbox', releaseId: null, models: [], tools: [] });
-    const stranger = await w.h.role('arn:aws:iam::111111111111:role/unbound-role', 'AROAUNBOUND000000001').get('/agent/v1/config');
+    const stranger = await w.h.role('arn:aws:iam::111111111111:role/unbound-role', 'AROAOTHER00000000001').get('/agent/v1/config');
     expect(stranger.status).toBe(403);
     expect(stranger.body.error.code).toBe('unregistered_principal');
   });

@@ -254,7 +254,7 @@ describe('rbac helpers', () => {
     expect(parseWorkloadCaller({ userArn: 'arn:aws-us-gov:sts::123456789012:assumed-role/r1/sess', callerId: 'AROAABCDEFGHIJKL:sess' })).toMatchObject({ partition: 'aws-us-gov', roleName: 'r1', roleId: 'AROAABCDEFGHIJKL' });
     expect(parseWorkloadCaller({ userArn: 'arn:aws:sts::123456789012:assumed-role/r1/sess', userId: 'AIDAUSER:sess' }).roleId).toBeUndefined();
     expect(parseWorkloadCaller({ userArn: 'arn:aws:sts::123456789012:assumed-role/r1/sess' }).roleId).toBeUndefined();
-    expect(() => parseWorkloadCaller({ userArn: 'arn:aws:sts::123456789012:assumed-role/r1/sess', accountId: '210987654321' })).toThrow('caller account mismatch');
+    expect(() => parseWorkloadCaller({ userArn: 'arn:aws:sts::123456789012:assumed-role/r1/sess', accountId: '222222222222' })).toThrow('caller account mismatch');
     expect(() => parseWorkloadCaller({})).toThrow(expect.objectContaining({ code: 'unregistered_principal' }));
     expect(parseRoleArn('arn:aws-cn:iam::123456789012:role/plain')).toEqual({ partition: 'aws-cn', accountId: '123456789012', path: '/', roleName: 'plain' });
     expect(() => parseRoleArn('arn:aws:iam::123:role/x')).toThrow(expect.objectContaining({ status: 422, code: 'validation_failed' }));
