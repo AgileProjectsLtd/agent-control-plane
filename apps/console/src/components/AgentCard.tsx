@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom';
 import type { AgentSummary, MetricValue, Permission } from '@acp/contracts';
 import { Avatar, Badge, Chip, Icon, Meter, StatusPill, dataRefresh, type Tone } from '@acp/ui';
 import { api } from '../api';
+import { CONTROL, IAM_STATUS } from '../agentText';
 import { headline, metric, title } from '../format';
 import { useSession } from '../session';
 
@@ -78,6 +79,24 @@ export function personName(userId: string): string {
 
 const RISK_TONE: Record<string, Tone> = { low: 'ok', medium: 'warn', high: 'danger', critical: 'danger' };
 const TOP_VARIANT: Record<string, string> = { suspended: ' agent-card__top--suspended', draft: ' agent-card__top--draft', retired: ' agent-card__top--retired' };
+
+/**
+ * How the agent is controlled, and whether that has been checked: "IAM managed by ACP" with the state of its
+ * role, or "Registered only". The shield is filled only for a managed agent, so the two read apart at a glance.
+ */
+export function ControlValue({ agent: a }: { agent: Pick<AgentSummary, 'accessProfile' | 'coverage'> }) {
+  const control = CONTROL[a.accessProfile];
+  const status = IAM_STATUS[a.coverage.iam ?? (control.managed ? 'unverified' : 'not_managed')];
+  return (
+    <span className={`control control--${control.managed ? 'managed' : 'registered'}`} data-testid="agent-control" data-control={control.managed ? 'managed' : 'registered'} title={control.summary}>
+      <Icon name={control.managed ? 'shield' : 'eye'} size={15} />
+      <span>
+        <span className="control__type">{control.short}</span>
+        <span className={`control__status control__status--${status.tone}`}>{status.text}</span>
+      </span>
+    </span>
+  );
+}
 
 function Owner({ userId, role, tone }: { userId: string | undefined; role: string; tone: 'sky' | 'violet' }) {
   const name = userId ? personName(userId) : 'Not assigned';
@@ -184,6 +203,12 @@ export function AgentCard({ agent: a, stats, variant = 'mini', purpose, approval
             <dt>Risk</dt>
             <dd>
               <Badge tone={RISK_TONE[a.risk] ?? 'neutral'}>{a.risk}</Badge>
+            </dd>
+          </div>
+          <div>
+            <dt>Control</dt>
+            <dd>
+              <ControlValue agent={a} />
             </dd>
           </div>
           <div>

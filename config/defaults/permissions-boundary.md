@@ -11,7 +11,7 @@ Every ACP-managed workload role is created with this boundary. The boundary is a
 ACP agent API, logging/tracing, bounded read-only data access and synchronous model invocation
 (`bedrock-invoke`, limited to model and inference-profile resources). Each role's own policy then narrows model
 invocation to the exact models approved for that agent. It explicitly denies asynchronous and batch inference,
-Bedrock agents, flows and knowledge-base generation, SES, IAM and role assumption, secrets, KMS and marketplace
-actions.
+Bedrock agents, flows and knowledge-base generation, Bedrock API keys, the OpenAI-compatible endpoint, SES, IAM and
+role assumption, secrets, KMS and marketplace actions.
 
 `sts` is denied to prevent assuming other roles. Agents receive their own role credentials from the Lambda runtime.

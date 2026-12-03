@@ -34,15 +34,7 @@ demo installations), and one `services/demo-api` Lambda serves all visitors with
 The stack is a separate CDK app (`infra/cdk/bin/demo.ts`, `infra/cdk/lib/demo-stack.ts`) that the customer app never
 references.
 
-```mermaid
-flowchart LR
-  V[Visitor browser] --> CF[CloudFront]
-  CF -->|/ static| S3[(Console bucket)]
-  CF -->|/api/* /demo/*, no cache, cookies forwarded| API[HTTP API, no authorizer]
-  API --> L[demo-api Lambda]
-  L --> D[(DynamoDB: workspace-scoped items, TTL)]
-  L --> B[(S3: workspace config blobs, 1-day expiry)]
-```
+![A visitor's browser reaches CloudFront, which serves the console build from a private S3 bucket and sends /api/* and /demo/* to an HTTP API with no authorizer; one demo-api Lambda serves every visitor and keeps each visitor's workspace in DynamoDB and S3.](images/demo-architecture.svg)
 
 - **Isolation.** One shared installation, no per-visitor stacks, roles or processes. The storage layer prefixes every
   key, index and pagination cursor with the visitor's workspace scope, so every data path is scoped.
@@ -101,7 +93,9 @@ For example `https://www.example.org/demo/` from an existing CloudFront distribu
   the static site stays up.
 - **Limits** (defaults, configurable via `ACP_DEMO_LIMITS`): 50 active workspaces, 100 new sessions per hour, 6 ticks
   and 120 other requests per minute per workspace, 50 events per tick, 5,000 events per workspace. Protection is
-  per-workspace and global; add per-IP limits or AWS WAF in front of CloudFront if needed.
+  per-workspace and global; add per-IP limits or AWS WAF in front of CloudFront if needed. A visitor refused a new
+  session is told the demo is at capacity. A visitor whose own workspace has used its minute's requests is told
+  "Too many requests in the last minute", and the console retries by itself.
 - **Alarms.** Lambda errors, throttles, p95 duration; API 5xx and 4xx spikes. Visible in CloudWatch, or notify a topic
   you own with `-c demoAlarmTopicArn=<existing SNS topic ARN>`.
 - **Teardown.** `cdk destroy --app "npx tsx bin/demo.ts" -c installationName=<name>`. Tables go with the stack; the

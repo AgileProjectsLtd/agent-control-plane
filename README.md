@@ -20,7 +20,7 @@ agents; it never runs them.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/how-acp-fits-dark.svg">
-  <img alt="People use ACP's console; ACP sits above your agents, which run on your own compute and ask ACP before controlled actions." src="docs/images/how-acp-fits.svg" width="100%">
+  <img alt="Agent Control Plane sits on top of your agents, providing registry, identity, policies, budgets, approvals and dashboards, all in your own AWS account. It controls your agents and never runs them." src="docs/images/how-acp-fits.svg" width="100%">
 </picture>
 
 ## What you get
@@ -43,6 +43,11 @@ models approved for them. Before each call the agent asks ACP for a permit, whic
 worst-case cost; afterwards it reports the usage. Bedrock's own invocation logs (metadata only) let ACP check
 independently what was really called, and a circuit breaker stops an agent's model access if they disagree. See
 [how model calls are governed](docs/overview.md#how-model-calls-are-governed).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/control-layers-dark.svg">
+  <img alt="Four layers of control: AWS IAM limits each agent to its approved models; a permit before every model call; Bedrock's own logs as a second record; a circuit breaker on a violation." src="docs/images/control-layers.svg" width="100%">
+</picture>
 
 ## What's inside
 

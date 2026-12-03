@@ -21,8 +21,10 @@ permission, and ACP never sees prompts or outputs. Four controls replace calling
    foundation-model ARNs, and inference-profile ARN with a `bedrock:InferenceProfileArn` condition, of models that
    are granted, enabled, approved in the catalogue and allowed by policy. Other models are simply absent. The
    permissions boundary has a `bedrock-invoke` ceiling instead of denying the `bedrock` prefix, and still denies
-   asynchronous and batch inference, agents, flows, RetrieveAndGenerate, inference-profile creation and logging
-   changes. Model or policy changes change the desired role, so they show as drift until applied.
+   asynchronous and batch inference, agents, flows, RetrieveAndGenerate, inference-profile creation, logging
+   changes, Bedrock API keys and the OpenAI-compatible endpoint (see
+   [inference paths](#inference-paths-are-denied-by-what-aws-authorises-not-by-operation-name)). Model or policy
+   changes change the desired role, so they show as drift until applied.
 2. **Permits.** `POST /agent/v1/runs/{id}/model-permits` checks identity, release, suspension, the circuit breaker,
    grant, catalogue approval, policy and per-run limits, reserves the worst-case cost and returns a permit for one call
    with request metadata to pass to Bedrock. The agent reports usage to settle it; unreported permits expire after
@@ -172,3 +174,75 @@ a push channel: the console has few concurrent users, dashboard figures change o
 API would add connection state and infrastructure for no visible gain. ACP does not notify approvers outside the
 console today; a request that cannot wait 15 seconds is a case for that, not for a faster poll. The interactive demo
 keeps its own clock-driven refresh.
+
+## Policy is read and amended as rules, with the Markdown behind it
+The console shows a policy set as rules in plain words ("Needs approval when the tool's capability is external email")
+grouped by action and ordered by precedence, because the people who own policy are not the people who write YAML. Rules
+are amended through forms limited to the closed policy vocabulary and to things the installation knows; reviewing
+saves a draft revision, validates it on the server and lists the changes as sentences; publishing activates that draft
+and records the same summary as the audit reason. The page needs no new API: it reads the parsed document the
+configuration API already returns and writes ordinary Markdown revisions, so the document stays the source of truth
+and the server stays the only validator. The sentences and summaries are deterministic functions of the document;
+no model writes or interprets policy. A "not in" condition on a restrictive rule is read out as also matching an
+unknown value, as the evaluator treats it. The YAML is shown, downloaded and edited as text only on request, and
+other configuration documents keep the text editor. A test holds the console's document writer to the server parser:
+the shipped policies rewritten by it must parse to the same front matter, body and hash. Publishing through the forms
+rewrites the front matter, so YAML comments there are not preserved. A review is published against the configuration
+it was made against: if anything was activated in between, the server refuses and the draft is reviewed again.
+
+## Inference paths are denied by what AWS authorises, not by operation name
+The workload role and boundary used to deny `bedrock:StartAsyncInvoke`. AWS's service authorization reference lists no
+such action: the `StartAsyncInvoke` operation is authorised as `bedrock:InvokeModel` on an `async-invoke` resource. A
+role limited to exact model ARNs has no allow on that resource, so asynchronous invocation was already refused, but
+by omission, not by the explicit deny the documentation described. The deny list now drops the name that is not an
+action and adds a statement denying `bedrock:InvokeModel` on `async-invoke/*`. Two paths that a role could otherwise
+gain from another policy are also denied outright: Bedrock API keys (`bedrock:CallWithBearerToken`), so a workload
+signs requests with its role only, and the OpenAI-compatible endpoint's own IAM namespace (`bedrock-mantle:*`), whose
+calls are not in the invocation logs ACP's independent check reads.
+
+AWS's pages disagree on whether synchronous invocation also needs permission on the account's default Bedrock
+project. Adding it to every role would widen each role on the strength of one page, so it is an opt-in boundary
+capability, `bedrock-default-project`, off by default and conditioned on the model being one of the agent's approved
+models (see [permissions](configuration.md#permissions)).
+
+These changes alter every compiled role and the boundary. After upgrading, deployed roles show as drifted until
+permissions are applied again. None of this has been verified on AWS: it follows AWS's published reference.
+
+## Agents are added and edited through a form; the role is read out, not written
+An agent used to be registered by pasting an Agent Card, and its control type was a code under "Record". The people
+who own agents do not write YAML, and "is this agent's IAM managed or not" is the first thing a reader needs. The
+console now adds and edits agents through a form that writes the card's Markdown, as the policy builder does for
+policy; the server stays the only validator and a test holds the writer to the server's parser for every shipped card.
+The agent detail response carries the parsed card so the browser never parses YAML.
+
+There is deliberately no editor for IAM policy. A role is compiled from three things people do decide: the control
+type, the approved models, and the data grants in the agent's permissions document. The "builder" is therefore the
+form (control type and models, with a preview of what the role will contain) and the agent's IAM role tab, which
+reads the compiled role out in words, shows the JSON on request and is where the role is created, checked or an
+existing one bound. A test checks that every statement the compiler writes has words, so none is shown as raw
+actions. Data grants are still edited as a permissions document; a form for them is the natural next step.
+
+Control is shown wherever an agent is: a filled shield and "IAM managed by ACP" with the state of the role, or
+"Registered only". The state comes from a new `coverage.iam` value (`verified`, `simulated`, `unverified`,
+`not_managed`) so that a simulated check is never worded as verified. Three demo agents are registered only, so both
+kinds are visible there. Changing an agent's control type takes effect when the card is saved, as it already did
+through the API; the form says so.
+
+## A screen asks once for what it shows; too many requests is not "at capacity"
+Sandbox & Releases asked for every agent's versions and runs one agent at a time, about fifty requests each time
+it refreshed. In the interactive demo, where each visitor has 120 requests a minute, leaving that screen open used
+the allowance, and the next page load failed. `GET /api/v1/releases` now returns the versions of every agent the
+caller may read, and their runs in progress when the caller may read runs, in one response; the screen makes two
+requests. The allowance itself is unchanged: it protects a public, anonymous service.
+
+The demo also reported any 429 while starting as "at capacity", which was untrue when the cause was the visitor's
+own request allowance. Capacity is now said only when the demo service refuses a new session (every workspace
+taken, or the hourly admission quota used). Any other 429 while starting reads "Too many requests in the last
+minute. Retrying in a few seconds." and is retried every five seconds without a button, for a little over the
+minute the allowance is counted in. Inside the console, a refused first load of a screen says the same in words
+with a Retry button; a refused background refresh keeps the data already shown, as before.
+
+The navigation shows how many approvals are waiting. That is the list the Approvals screen already reads, so the
+console shares identical reads that are asked for at the same moment: one request, both callers answered. Nothing
+is kept after the response arrives, and a read made after a change (or as another identity) never shares a request
+that began before it, so nobody is shown what was true before their own action.

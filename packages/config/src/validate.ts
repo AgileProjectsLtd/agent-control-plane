@@ -237,6 +237,7 @@ function semanticIssues(kind: ConfigKind, fm: Record<string, unknown>): Validati
     case 'PermissionsBoundary': {
       const d = fm as unknown as PermissionsBoundaryDocument;
       if (!d.allowedCapabilities.includes('acp-agent-api')) err('/allowedCapabilities', 'boundary must allow acp-agent-api');
+      if (d.allowedCapabilities.includes('bedrock-default-project') && !d.allowedCapabilities.includes('bedrock-invoke')) err('/allowedCapabilities', 'bedrock-default-project requires bedrock-invoke');
       break;
     }
     case 'AgentCard': {

@@ -12,6 +12,7 @@
   "scripts": {
     "ac": "tsx scripts/ac.ts",
     "fleet": "tsx scripts/fleet/fleet.ts",
+    "diagrams": "tsx scripts/diagrams/build.ts",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",

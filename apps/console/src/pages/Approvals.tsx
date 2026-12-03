@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import type { ApprovalRecord } from '@acp/contracts';
-import { Alert, Badge, Button, EmptyState, ErrorState, Field, Spinner, StatusPill, Table, useAsync } from '@acp/ui';
+import { Alert, Badge, Button, EmptyState, ErrorState, Field, Spinner, StatusPill, Table, dataRefresh, useAsync } from '@acp/ui';
 import { api, qs } from '../api';
 import { dateTime, relative, short } from '../format';
 import { useSession } from '../session';
@@ -30,6 +30,7 @@ function ApprovalPanel({ id, onDone }: { id: string; onDone: () => void }) {
       setDone(`Decision recorded: ${r.data.state}${r.data.dispatch?.status ? ` (dispatch ${r.data.dispatch.status})` : ''}`);
       reload();
       onDone();
+      void dataRefresh.emit(); // the count of waiting approvals in the navigation follows the decision at once
     } catch (e) {
       setActionError(e);
       reload();

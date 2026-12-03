@@ -3,10 +3,12 @@ import { useEffect, useRef, useState } from 'react';
 import type { ConfigDocumentMeta } from '@acp/contracts';
 import { Alert, Badge, Button, EmptyState, ErrorState, Field, Spinner, Table, useAsync } from '@acp/ui';
 import { api, download, issuesOf } from '../api';
+import { activationPermitted } from '../configAccess';
 import { dateTime, short } from '../format';
 import { MarkdownDocument } from '../markdown';
 import { useSession } from '../session';
 import { IssueList } from './Agents';
+import { PolicyBuilder } from './PolicyBuilder';
 
 interface ActiveDoc {
   meta: ConfigDocumentMeta;
@@ -18,13 +20,6 @@ interface ValidationReport {
   issues: Array<{ path: string; message: string; severity: string }>;
   impact: { affectedAgents: string[]; summary: string[] };
   diff: Array<{ docId: string; lines: Array<{ op: ' ' | '+' | '-'; text: string }> }>;
-}
-
-function activationPermitted(can: (p: never) => boolean, docId: string): boolean {
-  if (can('config.activate' as never)) return true;
-  if (docId.startsWith('policy.')) return can('config.activate.policy' as never);
-  if (docId === 'budgets') return can('config.activate.budget' as never);
-  return false;
 }
 
 function Editor({ docId, onActivated }: { docId: string; onActivated: () => void }) {
@@ -96,7 +91,7 @@ function Editor({ docId, onActivated }: { docId: string; onActivated: () => void
   if (active.loading && !active.data) return <Spinner label="Loading document" />;
   if (active.error) return <ErrorState error={active.error} />;
   const canWrite = s.can('config.write');
-  const canActivate = activationPermitted(s.can as never, docId);
+  const canActivate = activationPermitted(s.can, docId);
   const parseIssues = issuesOf(error);
   return (
     <div className="acp-stack">
@@ -193,14 +188,17 @@ function Editor({ docId, onActivated }: { docId: string; onActivated: () => void
 export function PoliciesPage() {
   const list = useAsync(() => api.get<Array<ConfigDocumentMeta & { latestRevision: number }>>('/api/v1/config'), []);
   const [selected, setSelected] = useState('policy.enterprise-baseline');
+  // Policy sets open as rules in plain words. Their Markdown source, like every other document, is edited as text.
+  const [source, setSource] = useState(false);
   const [exportError, setExportError] = useState<unknown>();
   const docs = list.data?.data ?? [];
+  const isPolicy = docs.find((d) => d.docId === selected)?.kind === 'PolicySet';
   return (
     <div className="acp-stack">
       <div className="page-head">
         <div>
           <h1>Policies &amp; configuration</h1>
-          <p className="acp-muted acp-small">Deny beats require-approval, which beats allow. Anything unmatched is denied.</p>
+          <p className="acp-muted acp-small">The rules every agent is held to, and the configuration behind them.</p>
         </div>
         <Button onClick={() => download('/api/v1/config-export', 'acp-config.md').catch(setExportError)}>Export all Markdown</Button>
       </div>
@@ -210,7 +208,16 @@ export function PoliciesPage() {
       {docs.length ? (
         <>
           <Field label="Document" htmlFor="doc-select">
-            <select id="doc-select" className="acp-select" value={selected} onChange={(e) => setSelected(e.target.value)} style={{ maxWidth: 420 }}>
+            <select
+              id="doc-select"
+              className="acp-select"
+              value={selected}
+              onChange={(e) => {
+                setSelected(e.target.value);
+                setSource(false);
+              }}
+              style={{ maxWidth: 420 }}
+            >
               {docs.map((d) => (
                 <option key={d.docId} value={d.docId}>
                   {d.docId} ({d.kind}, rev {d.revision}
@@ -219,14 +226,29 @@ export function PoliciesPage() {
               ))}
             </select>
           </Field>
-          <Editor docId={selected} key={selected} onActivated={list.reload} />
+          {isPolicy && !source ? (
+            <PolicyBuilder docId={selected} key={selected} onActivated={list.reload} onEditSource={() => setSource(true)} />
+          ) : (
+            <>
+              {isPolicy ? (
+                <div className="acp-row">
+                  <Button size="small" onClick={() => setSource(false)} data-testid="back-to-rules">
+                    Back to the rules
+                  </Button>
+                  <span className="acp-small acp-muted">Editing the source of this policy. Deny beats require-approval, which beats allow; anything unmatched is denied.</span>
+                </div>
+              ) : null}
+              <Editor docId={selected} key={selected} onActivated={list.reload} />
+            </>
+          )}
         </>
       ) : list.data ? (
         <EmptyState title="No active configuration" />
       ) : null}
-      <details>
-        <summary>Policy examples</summary>
-        <pre>{`  - id: model-jurisdiction
+      {isPolicy && source ? (
+        <details>
+          <summary>Policy examples</summary>
+          <pre>{`  - id: model-jurisdiction
     action: model.invoke
     match: {modelOriginJurisdiction: {notIn: [US, GB, EU]}}
     effect: deny
@@ -243,7 +265,8 @@ export function PoliciesPage() {
     match: {capability: external_email}
     effect: require_approval
     approverRole: approver`}</pre>
-      </details>
+        </details>
+      ) : null}
     </div>
   );
 }

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Link } from 'react-router-dom';
-import type { AgentSummary, ApprovalRecord, ReleaseVersion, RunRecord } from '@acp/contracts';
+import type { ApprovalRecord, ReleaseOverview } from '@acp/contracts';
 import { Alert, EmptyState, ErrorState, Spinner, StatusPill, Table, useAsync } from '@acp/ui';
-import { api, qs } from '../api';
+import { api } from '../api';
 import { useAgentNames } from '../components/agentNames';
 import { dateTime, relative, short } from '../format';
 import { useSession } from '../session';
@@ -12,24 +12,12 @@ const QUEUE_STATES = new Set(['draft', 'tested', 'submitted', 'approved']);
 export function ReleasesPage() {
   const names = useAgentNames();
   const s = useSession();
+  // One request for every agent's versions and runs in progress, not one per agent: this screen refreshes
+  // often, and asking per agent multiplied each refresh by the size of the estate.
   const data = useAsync(async () => {
-    const agents = (await api.data<AgentSummary[]>(`/api/v1/agents${qs({ limit: 200 })}`)).filter((a) => a.state !== 'retired');
-    const versions = (
-      await Promise.all(agents.map(async (a) => (await api.data<ReleaseVersion[]>(`/api/v1/agents/${a.agentId}/versions`)).map((v) => ({ agent: a, v }))))
-    ).flat();
-    const runs = s.can('runs.read')
-      ? (
-          await Promise.all(
-            agents.flatMap((a) =>
-              (['sandbox', 'production'] as const).map(async (stage) =>
-                (await api.data<RunRecord[]>(`/api/v1/agents/${a.agentId}/runs${qs({ stage, limit: 20 })}`).catch(() => [] as RunRecord[])).filter((r) => r.status === 'running'),
-              ),
-            ),
-          )
-        ).flat()
-      : [];
+    const overview = await api.data<ReleaseOverview>('/api/v1/releases');
     const approvals = s.can('approvals.read') ? await api.data<ApprovalRecord[]>('/api/v1/approvals?state=pending').catch(() => [] as ApprovalRecord[]) : [];
-    return { agents, versions, runs, approvals };
+    return { versions: overview.versions.map((x) => ({ agent: { agentId: x.agentId, name: x.agentName, activeVersion: x.activeVersion }, v: x.version })), runs: overview.runningRuns ?? [], approvals };
   }, []);
   const d = data.data;
   return (

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useCallback, useEffect, useState } from 'react';
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
-import type { MeResponse, Permission } from '@acp/contracts';
-import { Alert, Avatar, Button, ErrorState, Field, Icon, Spinner, type IconName } from '@acp/ui';
+import type { ApprovalRecord, MeResponse, Permission } from '@acp/contracts';
+import { Alert, Avatar, Button, ErrorState, Field, Icon, Spinner, useAsync, type IconName } from '@acp/ui';
 import { api } from './api';
-import { withBase } from './base';
+import { websiteUrl, withBase } from './base';
 import { completeSignIn, getConfig, getDevUser, listDemoUsers, loadRuntimeConfig, setDevUser, signIn, signOut, type DemoUser } from './auth';
 import { makeSession, SessionContext, type Session } from './session';
 import { DemoBar, DemoGate, EventFeed, Tour, useDemo } from './demo';
@@ -29,6 +29,23 @@ interface NavItem {
 }
 
 const DASHBOARD_PERMS: Permission[] = ['dashboards.ceo', 'dashboards.cfo', 'dashboards.cto', 'dashboards.compliance'];
+
+/**
+ * How many approvals are waiting, beside the navigation entry, so that nobody has to open the screen
+ * to find out. It is the same list the Approvals screen shows this person, and it refreshes with the
+ * screen in view. Nothing is shown when none is waiting or the count cannot be read.
+ */
+function PendingApprovals() {
+  const { data } = useAsync(() => api.data<ApprovalRecord[]>('/api/v1/approvals?state=pending&limit=200'), []);
+  const n = data?.length ?? 0;
+  if (n === 0) return null;
+  return (
+    <span className="app__nav-count" data-testid="pending-approvals">
+      <span aria-hidden="true">{n >= 200 ? '199+' : n}</span>
+      <span className="acp-visually-hidden"> ({n >= 200 ? 'more than 199' : n} waiting)</span>
+    </span>
+  );
+}
 
 export const NAV: NavItem[] = [
   { to: '/overview', label: 'Overview', icon: 'grid', allowed: () => true },
@@ -199,14 +216,22 @@ function Shell({ me, reload }: { me: MeResponse; reload: () => void }) {
       </a>
       <div className="app">
         <aside className="app__side">
-          <a className="app__brand" href={withBase('/overview')}>
-            <img src="logo-mark-dark.svg" alt="" /> <span>Agent Control Plane</span>
-          </a>
+          {demo ? (
+            // In the demo the logo leads back to the website the visitor came from; Overview is one tap away in the navigation.
+            <a className="app__brand" href={websiteUrl(getConfig()?.homeUrl)} title="Back to the Agent Control Plane website" aria-label="Agent Control Plane website" data-testid="brand-website">
+              <img src="logo-mark-dark.svg" alt="" /> <span>Agent Control Plane</span>
+            </a>
+          ) : (
+            <a className="app__brand" href={withBase('/overview')}>
+              <img src="logo-mark-dark.svg" alt="" /> <span>Agent Control Plane</span>
+            </a>
+          )}
           <nav aria-label="Primary" className="app__nav">
             {nav.map((n) => (
               <NavLink key={n.to} to={n.to} className={({ isActive }) => (isActive ? 'active' : undefined)}>
                 <Icon name={n.icon} />
                 {n.label}
+                {n.to === '/approvals' ? <PendingApprovals /> : null}
               </NavLink>
             ))}
           </nav>

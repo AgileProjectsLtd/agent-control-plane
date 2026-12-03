@@ -166,6 +166,9 @@ extends a sign-in: when the session ends the console says so and stops asking. I
 the last data, says it may be out of date and retries less often (up to every 5 minutes) until one succeeds. The
 interactive demo instead refreshes as its simulation clock advances.
 
+The navigation shows, beside Approvals, how many requests are waiting for the person signed in. It is refreshed with
+the screen in view and straight after a decision.
+
 ## Troubleshooting
 
 | Symptom | Likely cause | What to do |

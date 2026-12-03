@@ -21,3 +21,15 @@ export const BASE_PATH: string = typeof document === 'undefined' ? '' : basePath
 
 /** Absolute in-console URL path for `path` (which must start with '/'). */
 export const withBase = (path: string): string => `${BASE_PATH}${path}`;
+
+/** The project's own website: where a demo hosted on its own domain sends people back to. */
+export const PROJECT_WEBSITE = 'https://agentcontrolplane.app/';
+
+/**
+ * Where the demo's logo leads. The hosting stack names the website (`homeUrl` in config.json); without it,
+ * a demo served under a path prefix belongs to the site at the root of the same origin.
+ */
+export function websiteUrl(homeUrl: string | undefined, basePath: string = BASE_PATH): string {
+  if (homeUrl && (/^https:\/\/[^/]/.test(homeUrl) || /^\/(?!\/)/.test(homeUrl))) return homeUrl;
+  return basePath ? '/' : PROJECT_WEBSITE;
+}

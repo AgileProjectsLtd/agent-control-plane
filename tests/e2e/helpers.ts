@@ -8,5 +8,15 @@ export async function signInAs(page: Page, userId: string): Promise<void> {
 }
 
 export async function navLabels(page: Page): Promise<string[]> {
-  return (await page.getByRole('navigation', { name: 'Primary' }).getByRole('link').allTextContents()).map((s) => s.trim());
+  // The label only: Approvals also carries the number waiting, which is not part of what the entry is called.
+  return page
+    .getByRole('navigation', { name: 'Primary' })
+    .getByRole('link')
+    .evaluateAll((links) =>
+      links.map((link) => {
+        const copy = link.cloneNode(true) as HTMLElement;
+        copy.querySelector('[data-testid="pending-approvals"]')?.remove();
+        return (copy.textContent ?? '').trim();
+      }),
+    );
 }

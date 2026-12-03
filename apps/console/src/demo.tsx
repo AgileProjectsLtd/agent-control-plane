@@ -6,8 +6,9 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { useNavigate } from 'react-router-dom';
 import { DEMO_BANNER, DEMO_ROLES, DEMO_SPEEDS, type DemoEvent, type DemoRole, type DemoSessionView, type SimulationStateView } from '@acp/contracts';
 import { Alert, Avatar, Button, Dialog, Icon, Spinner, dataRefresh } from '@acp/ui';
-import { ApiError, credentialsMode } from './api';
+import { ApiError, credentialsMode, forgetInFlight } from './api';
 import { authHeaders, getConfig, setDemoCsrf } from './auth';
+import { THROTTLED_RETRYING, THROTTLED_STUCK, startFailure, type StartFailure, type StartStep } from './demoStart';
 
 const TICK_MS = 8_000;
 const ROLE_LABEL: Record<DemoRole, string> = { ceo: 'CEO', cfo: 'CFO', cto: 'CTO', compliance: 'Compliance' };
@@ -43,7 +44,7 @@ export interface DemoState {
 const DemoContext = createContext<DemoState | null>(null);
 export const useDemo = () => useContext(DemoContext);
 
-type Phase = { kind: 'loading' } | { kind: 'ready'; session: DemoSessionView } | { kind: 'capacity'; message: string } | { kind: 'unavailable'; message: string } | { kind: 'expired' } | { kind: 'error'; message: string };
+type Phase = { kind: 'loading' } | { kind: 'ready'; session: DemoSessionView } | { kind: 'expired' } | StartFailure;
 
 /** Starts (or resumes) the anonymous demo session, then renders the console. */
 export function DemoGate({ children, onSession }: { children: ReactNode; onSession: () => Promise<void> }) {
@@ -56,23 +57,31 @@ export function DemoGate({ children, onSession }: { children: ReactNode; onSessi
   const onSessionRef = useRef(onSession);
   onSessionRef.current = onSession;
 
-  const start = useCallback(
-    async (fresh = false) => {
-      setPhase({ kind: 'loading' });
-      try {
-        const s = await demoCall<DemoSessionView>('POST', '/demo/v1/session', fresh ? { fresh: true } : {});
-        setDemoCsrf(s.csrfToken);
-        await onSessionRef.current();
-        setSim(await demoCall<SimulationStateView | null>('GET', '/demo/v1/simulation'));
-        setEvents(await demoCall<DemoEvent[]>('GET', '/demo/v1/events?limit=50'));
-        setPhase({ kind: 'ready', session: s });
-      } catch (e) {
-        const status = e instanceof ApiError ? e.status : 0;
-        const message = e instanceof Error ? e.message : 'The demo could not start.';
-        if (status === 429) setPhase({ kind: 'capacity', message });
-        else if (status === 503) setPhase({ kind: 'unavailable', message });
-        else setPhase({ kind: 'error', message });
-      }
+  const retry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const start = useCallback(async (fresh = false, attempt = 0) => {
+    if (retry.current) clearTimeout(retry.current);
+    retry.current = undefined;
+    // An automatic retry keeps its message on screen instead of flashing back to "Preparing".
+    if (attempt === 0) setPhase({ kind: 'loading' });
+    let step: StartStep = 'session';
+    try {
+      const s = await demoCall<DemoSessionView>('POST', '/demo/v1/session', fresh ? { fresh: true } : {});
+      setDemoCsrf(s.csrfToken);
+      step = 'workspace';
+      await onSessionRef.current();
+      setSim(await demoCall<SimulationStateView | null>('GET', '/demo/v1/simulation'));
+      setEvents(await demoCall<DemoEvent[]>('GET', '/demo/v1/events?limit=50'));
+      setPhase({ kind: 'ready', session: s });
+    } catch (e) {
+      const failure = startFailure(step, e, attempt);
+      setPhase(failure);
+      // The session exists by now (or the next try creates it), so a retry never asks for a fresh one.
+      if (failure.kind === 'throttled' && failure.retryInMs !== undefined) retry.current = setTimeout(() => void start(false, attempt + 1), failure.retryInMs);
+    }
+  }, []);
+  useEffect(
+    () => () => {
+      if (retry.current) clearTimeout(retry.current);
     },
     [],
   );
@@ -145,15 +154,29 @@ export function DemoGate({ children, onSession }: { children: ReactNode; onSessi
         <Spinner label="Preparing your demo workspace" />
       </main>
     );
+  if (phase.kind === 'throttled' && phase.retryInMs !== undefined)
+    return (
+      <main className="signin acp-card" id="main" data-testid="demo-retrying">
+        <h1 className="brand-title">
+          <img src="logo-mark.svg" alt="" width={44} height={44} /> Agent Control Plane
+        </h1>
+        <Alert tone="info" role="status">
+          <p>{THROTTLED_RETRYING}</p>
+        </Alert>
+        <Spinner label="Waiting to retry" />
+      </main>
+    );
   if (phase.kind !== 'ready') {
     const text =
       phase.kind === 'capacity'
-        ? `The demo is at capacity right now. ${phase.message}`
-        : phase.kind === 'unavailable'
-          ? `The interactive demo is temporarily unavailable. ${phase.message}`
-          : phase.kind === 'expired'
-            ? 'Your demo session has ended (sessions expire after inactivity or two hours). Start a new one to continue; the old workspace has been discarded.'
-            : `The demo could not start: ${phase.message}`;
+        ? phase.message
+        : phase.kind === 'throttled'
+          ? THROTTLED_STUCK
+          : phase.kind === 'unavailable'
+            ? `The interactive demo is temporarily unavailable. ${phase.message}`
+            : phase.kind === 'expired'
+              ? 'Your demo session has ended (sessions expire after inactivity or two hours). Start a new one to continue; the old workspace has been discarded.'
+              : `The demo could not start: ${phase.message}`;
     return (
       <main className="signin acp-card" id="main">
         <h1 className="brand-title">
@@ -192,6 +215,7 @@ export function DemoGate({ children, onSession }: { children: ReactNode; onSessi
     setRole: (role) =>
       act(async () => {
         const s = await demoCall<DemoSessionView>('PUT', '/demo/v1/session/role', { role });
+        forgetInFlight(); // a read begun as the previous role must not answer the new one
         setPhase({ kind: 'ready', session: s });
         await onSessionRef.current();
         await refreshEvents();
@@ -210,6 +234,7 @@ export function DemoGate({ children, onSession }: { children: ReactNode; onSessi
     reset: () =>
       act(async () => {
         const s = await demoCall<DemoSessionView>('POST', '/demo/v1/session/reset', { confirm: true });
+        forgetInFlight();
         setPhase({ kind: 'ready', session: s });
         setSim(await demoCall<SimulationStateView>('GET', '/demo/v1/simulation'));
         await onSessionRef.current();
