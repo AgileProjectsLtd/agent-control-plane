@@ -18,3 +18,5 @@ All notable changes are documented here. Versions follow semantic versioning onc
 ### Changed
 - The project website and official release operations are maintained outside this repository (ADR 0015).
 - See `IMPLEMENTATION_STATUS.md` for what has and has not been verified on AWS.
+- Brand palette: the logo, icons and console now use ink, cobalt and sky in place of navy, slate and teal
+  (`brand/palette.json`). Text contrast stays at WCAG AA in light and dark.

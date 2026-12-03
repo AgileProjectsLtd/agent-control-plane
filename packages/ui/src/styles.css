@@ -1,89 +1,89 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* Agent Control Plane UI tokens and base styles. Brand palette (brand/palette.json): navy text, trust-blue
-   actions, teal accents; teal and slate are used for graphics only. WCAG AA contrast in light and dark. */
-:root { --acp-brand-navy: #072b45; --acp-brand-teal: #0fada6; --acp-brand-slate: #5a89a7; }
+/* Agent Control Plane UI tokens and base styles. Brand palette (brand/palette.json): ink text, cobalt
+   actions, sky accents; sky is used for graphics only on light backgrounds. WCAG AA contrast in light and dark. */
+:root { --acp-brand-ink: #0b1538; --acp-brand-cobalt: #2459f5; --acp-brand-sky: #3ec5ff; }
 :root {
   color-scheme: light dark;
   --acp-font: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --acp-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
-  --acp-bg: #f5f8fa;
+  --acp-bg: #f5f7fd;
   --acp-surface: #ffffff;
-  --acp-surface-2: #edf2f6;
-  --acp-border: #d6e0e8;
-  --acp-border-strong: #a9bccb;
-  --acp-text: #072b45;
-  --acp-text-muted: #4a5d6b;
-  --acp-accent: #1b5a85;
+  --acp-surface-2: #edf1fc;
+  --acp-border: #d9e0f2;
+  --acp-border-strong: #b9c4e4;
+  --acp-text: #0b1538;
+  --acp-text-muted: #47547a;
+  --acp-accent: #2459f5;
   --acp-accent-contrast: #ffffff;
-  --acp-accent-soft: #e3eef6;
-  --acp-focus: #1b5a85;
+  --acp-accent-soft: #e8eeff;
+  --acp-focus: #2459f5;
   --acp-ok: #1d6b3c;
   --acp-ok-soft: #e3f2e8;
   --acp-warn: #7a5300;
   --acp-warn-soft: #fbf0d9;
   --acp-danger: #a3262a;
   --acp-danger-soft: #f8e3e3;
-  --acp-info: #1b5a85;
-  --acp-info-soft: #e3eef6;
-  --acp-chart-1: #1b5a85;
-  --acp-chart-2: #0fada6;
-  --acp-chart-3: #5a89a7;
-  --acp-chart-4: #072b45;
+  --acp-info: #2459f5;
+  --acp-info-soft: #e8eeff;
+  --acp-chart-1: #2459f5;
+  --acp-chart-2: #0e90d8;
+  --acp-chart-3: #7c5cff;
+  --acp-chart-4: #0b1538;
   --acp-radius: 6px;
   --acp-shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.08);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --acp-bg: #061826;
-    --acp-surface: #0c2436;
-    --acp-surface-2: #112c42;
-    --acp-border: #1f3a50;
-    --acp-border-strong: #33546e;
-    --acp-text: #e6eef4;
-    --acp-text-muted: #9fb3c3;
-    --acp-accent: #6cb4e4;
-    --acp-accent-contrast: #061826;
-    --acp-accent-soft: #12324a;
-    --acp-focus: #6cb4e4;
+    --acp-bg: #050a1f;
+    --acp-surface: #0b1330;
+    --acp-surface-2: #111c44;
+    --acp-border: #202d5c;
+    --acp-border-strong: #33437c;
+    --acp-text: #e8edff;
+    --acp-text-muted: #a3afd6;
+    --acp-accent: #7da7ff;
+    --acp-accent-contrast: #050a1f;
+    --acp-accent-soft: #14224f;
+    --acp-focus: #7da7ff;
     --acp-ok: #7fcf9d;
     --acp-ok-soft: #173426;
     --acp-warn: #e9c46a;
     --acp-warn-soft: #3a2f12;
     --acp-danger: #f08c8f;
     --acp-danger-soft: #3d1c1e;
-    --acp-info: #6cb4e4;
-    --acp-info-soft: #12324a;
-    --acp-chart-1: #6cb4e4;
-    --acp-chart-2: #2fd3cb;
-    --acp-chart-3: #8fb5cf;
-    --acp-chart-4: #dbe7f0;
+    --acp-info: #7da7ff;
+    --acp-info-soft: #14224f;
+    --acp-chart-1: #7da7ff;
+    --acp-chart-2: #3ec5ff;
+    --acp-chart-3: #a793ff;
+    --acp-chart-4: #e8edff;
     --acp-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
   }
 }
 :root[data-theme='dark'] {
-  --acp-bg: #061826;
-  --acp-surface: #0c2436;
-  --acp-surface-2: #112c42;
-  --acp-border: #1f3a50;
-  --acp-border-strong: #33546e;
-  --acp-text: #e6eef4;
-  --acp-text-muted: #9fb3c3;
-  --acp-accent: #6cb4e4;
-  --acp-accent-contrast: #061826;
-  --acp-accent-soft: #12324a;
-  --acp-focus: #6cb4e4;
+  --acp-bg: #050a1f;
+  --acp-surface: #0b1330;
+  --acp-surface-2: #111c44;
+  --acp-border: #202d5c;
+  --acp-border-strong: #33437c;
+  --acp-text: #e8edff;
+  --acp-text-muted: #a3afd6;
+  --acp-accent: #7da7ff;
+  --acp-accent-contrast: #050a1f;
+  --acp-accent-soft: #14224f;
+  --acp-focus: #7da7ff;
   --acp-ok: #7fcf9d;
   --acp-ok-soft: #173426;
   --acp-warn: #e9c46a;
   --acp-warn-soft: #3a2f12;
   --acp-danger: #f08c8f;
   --acp-danger-soft: #3d1c1e;
-  --acp-info: #6cb4e4;
-  --acp-info-soft: #12324a;
-  --acp-chart-1: #6cb4e4;
-  --acp-chart-2: #2fd3cb;
-  --acp-chart-3: #8fb5cf;
-  --acp-chart-4: #dbe7f0;
+  --acp-info: #7da7ff;
+  --acp-info-soft: #14224f;
+  --acp-chart-1: #7da7ff;
+  --acp-chart-2: #3ec5ff;
+  --acp-chart-3: #a793ff;
+  --acp-chart-4: #e8edff;
 }
 
 * { box-sizing: border-box; }

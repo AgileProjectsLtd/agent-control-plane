@@ -13,21 +13,24 @@ copied to `apps/console/public/`. A test (`tests/docs/brand.test.ts`) fails if t
 | `palette.json`, `tokens.css` | Colour palette and CSS custom properties |
 
 ## Mark
-Three identical flat plates (navy base, slate estate, teal control plane), each with a navy edge on its underside and a
-narrow gap to the plate below; above them a navy control node connected to three agents. Keep clear space of at least
+Three identical flat plates (ink base, cobalt estate, sky control plane), each with an ink edge on its underside and a
+narrow gap to the plate below; above them an ink control node connected to three agents. Keep clear space of at least
 the height of the control node around the mark. Do not recolour, rotate, stretch or add effects.
 
 ## Palette
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
-| Navy (logo) | `#072b45` | `#dbe7f0` | Logo ink, headings and body text (light) |
-| Teal (logo) | `#0fada6` | `#2fd3cb` | Logo plane, highlights, charts — **not for text on light backgrounds** (2.8:1) |
-| Slate (logo) | `#5a89a7` | `#8fb5cf` | Logo layer, secondary charts — graphics only on light backgrounds (3.8:1) |
-| Primary (trust blue) | `#1b5a85` | `#6cb4e4` | Buttons, links, focus (7.4:1 / 8.0:1) |
-| Accent text | `#0a7c77` | `#2fd3cb` | Teal-coloured text when needed (5.1:1 / 9.7:1) |
-| Background / surface | `#f5f8fa` / `#ffffff` | `#061826` / `#0c2436` | Page and card backgrounds |
-| Muted text | `#4a5d6b` | `#9fb3c3` | Secondary text (6.8:1 / 8.3:1) |
+| Ink (logo) | `#0b1538` | `#e8edff` | Logo ink, headings and body text (light) |
+| Cobalt (logo) | `#2459f5` | `#4b7bff` | Logo estate plate; the primary colour for buttons, links and focus on light (5.5:1) |
+| Sky (logo) | `#3ec5ff` | `#3ec5ff` | Logo control plane, highlights — **not for text or essential graphics on light backgrounds** (2.0:1) |
+| Primary | `#2459f5` | `#7da7ff` | Buttons, links, focus (5.5:1 / 8.3:1) |
+| Accent text | `#0a66c2` | `#3ec5ff` | Sky-coloured text when needed (5.7:1 / 9.9:1) |
+| Background / surface | `#f5f7fd` / `#ffffff` | `#050a1f` / `#0b1330` | Page and card backgrounds |
+| Muted text | `#47547a` | `#a3afd6` | Secondary text (7.5:1 / 9.0:1) |
+| Violet / amber (accents) | `#7c5cff` / `#ffb224` | `#a793ff` / `#ffb224` | Supporting colours for gradients, charts and highlights; never the main colour of a surface |
+
+Charts on light backgrounds use `#0e90d8` in place of sky so that marks keep at least 3:1 contrast.
 
 Status colours (success, warning, danger) are semantic and independent of the brand palette.
 
