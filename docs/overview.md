@@ -5,10 +5,7 @@ Agent Control Plane (ACP) is a self-hosted control plane for AI agents that you 
 workloads you build, deploy and operate. ACP registers those agents, decides whether each controlled action is
 allowed, records what happened and reports cost and value to the people accountable for them.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/how-acp-fits-dark.svg">
-  <img alt="People use ACP's console; ACP sits above your agents, which run on your own compute and ask ACP before controlled actions." src="images/how-acp-fits.svg" width="100%">
-</picture>
+![People use ACP's console; ACP sits above your agents, which run on your own compute and ask ACP before controlled actions.](images/how-acp-fits.svg)
 
 ## How agents and ACP work together
 
@@ -38,10 +35,7 @@ only on the model gateway function, and only if you use it.
 
 ## Architecture
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/whats-inside-dark.svg">
-  <img alt="Inside ACP: console, human, agent and deploy APIs; registry, configuration, policy, budgets, approvals, releases, IAM controller and reporting; optional model and tool gateway; DynamoDB and S3 storage." src="images/whats-inside.svg" width="100%">
-</picture>
+![Inside ACP: console, human, agent and deploy APIs; registry, configuration, policy, budgets, approvals, releases, IAM controller and reporting; optional model and tool gateway; DynamoDB and S3 storage.](images/whats-inside.svg)
 
 | Entry point | Who calls it | Authentication | Purpose |
 |---|---|---|---|
