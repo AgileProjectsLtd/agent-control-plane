@@ -100,7 +100,7 @@ describe('stableStringify / policyHash / policySize', () => {
 describe('compileBoundary', () => {
   it('includes only the allowed capabilities', () => {
     const doc = compileBoundary(ctx, { ...boundary, allowedCapabilities: ['acp-agent-api', 'sqs-consume'] } as PermissionsBoundaryDocument);
-    expect(doc.Statement.map((s) => s.Sid)).toEqual(['AllowAcpAgentApi', 'CeilingSqsConsume', 'DenyDirectInference', 'DenyEscalationAndMediatedServices', 'DenyAcpInternalState']);
+    expect(doc.Statement.map((s) => s.Sid)).toEqual(['AllowAcpAgentApi', 'CeilingSqsConsume', 'DenyDirectInference', 'DenyAsyncInference', 'DenyEscalationAndMediatedServices', 'DenyAcpInternalState']);
   });
 
   it('names every ceiling statement and adds denied prefixes once, sorted', () => {
@@ -114,6 +114,7 @@ describe('compileBoundary', () => {
       'CeilingDynamodbRead',
       'CeilingSqsConsume',
       'DenyDirectInference',
+      'DenyAsyncInference',
       'DenyEscalationAndMediatedServices',
       'DenyAcpInternalState',
     ]);
