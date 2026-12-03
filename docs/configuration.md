@@ -321,6 +321,22 @@ again before dispatch. An approved exception is an explicit, expiring rule (`exp
 `2026-12-31T23:59:59Z`, with an `exceptionReference`) in an activated policy revision, never a bypass flag; expired
 rules are ignored.
 
+### Editing policy in the console
+
+The console's Policies page shows a policy set as its rules in plain words, grouped by action and ordered deny, needs
+approval, allow; nobody has to read YAML to see what is in force. **Amend policy** edits rules through forms built
+from the vocabulary above and from the models, tools, business units and agents the installation knows. **Review
+changes** stores the result as a draft revision, validates it and lists what would change (rules added, changed and
+removed, each as a sentence). **Publish** activates that draft, and the same summary is kept as the reason on the
+audit record. Someone who may write configuration but not activate policy leaves a draft that an authorised person can
+review and publish from the same page. The sentences and the change summary are produced by fixed rules from the
+document, never by a model.
+
+The Markdown document remains the source of truth. **Show policy YAML** displays and downloads it, and **Edit the
+source** opens it as text, which is also how to change a policy set's description, scope or Markdown body. The forms
+write the front matter afresh, so YAML comments in a policy's front matter are not kept when it is published this way;
+the body is kept unchanged.
+
 ### Examples
 
 Restrict to models from specific jurisdictions (unknown origin is denied), and deny closed-weight models:

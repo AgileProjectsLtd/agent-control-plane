@@ -172,3 +172,18 @@ a push channel: the console has few concurrent users, dashboard figures change o
 API would add connection state and infrastructure for no visible gain. ACP does not notify approvers outside the
 console today; a request that cannot wait 15 seconds is a case for that, not for a faster poll. The interactive demo
 keeps its own clock-driven refresh.
+
+## Policy is read and amended as rules, with the Markdown behind it
+The console shows a policy set as rules in plain words ("Needs approval when the tool's capability is external email")
+grouped by action and ordered by precedence, because the people who own policy are not the people who write YAML. Rules
+are amended through forms limited to the closed policy vocabulary and to things the installation knows; reviewing
+saves a draft revision, validates it on the server and lists the changes as sentences; publishing activates that draft
+and records the same summary as the audit reason. The page needs no new API: it reads the parsed document the
+configuration API already returns and writes ordinary Markdown revisions, so the document stays the source of truth
+and the server stays the only validator. The sentences and summaries are deterministic functions of the document;
+no model writes or interprets policy. A "not in" condition on a restrictive rule is read out as also matching an
+unknown value, as the evaluator treats it. The YAML is shown, downloaded and edited as text only on request, and
+other configuration documents keep the text editor. A test holds the console's document writer to the server parser:
+the shipped policies rewritten by it must parse to the same front matter, body and hash. Publishing through the forms
+rewrites the front matter, so YAML comments there are not preserved. A review is published against the configuration
+it was made against: if anything was activated in between, the server refuses and the draft is reviewed again.

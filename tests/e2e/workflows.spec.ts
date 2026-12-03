@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { signInAs } from './helpers';
 
 test('agent owner registers an agent from Markdown', async ({ page }) => {
@@ -67,11 +67,124 @@ test('suspending an agent explains in-flight limitations (A29/A40)', async ({ pa
   await expect(page.getByRole('button', { name: 'Resume (revalidate)' })).toBeVisible();
 });
 
+/** The Markdown source of the enterprise policy: behind "Show policy YAML", then "Edit the source". */
+async function openPolicySource(page: Page) {
+  await page.getByTestId('show-policy-yaml').click();
+  await page.getByTestId('edit-policy-source').click();
+  const editor = page.getByLabel('policy.enterprise-baseline.md');
+  await expect(editor).toHaveValue(/kind: PolicySet/);
+  return editor;
+}
+
+test('a policy reads as rules in plain words; its YAML is shown and downloaded only on request', async ({ page }) => {
+  await signInAs(page, 'compliance');
+  await page.getByRole('link', { name: 'Policies' }).click();
+  const rules = page.getByRole('region', { name: 'Rules' });
+  await expect(rules.getByRole('heading', { name: 'Using a tool' })).toBeVisible();
+  const email = rules.locator('[data-rule="email-approval"]');
+  await expect(email).toContainText('Needs approval');
+  await expect(email).toContainText('when the tool’s capability is external email');
+  await expect(rules).toContainText('Deny wins over Needs approval, which wins over Allow');
+  // No YAML until it is asked for.
+  await expect(page.getByTestId('policy-yaml')).toHaveCount(0);
+  await expect(page.getByRole('textbox')).toHaveCount(0);
+  await page.getByTestId('show-policy-yaml').click();
+  await expect(page.getByTestId('policy-yaml')).toContainText('kind: PolicySet');
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download' }).click();
+  expect((await download).suggestedFilename()).toBe('policy.enterprise-baseline.md');
+});
+
+test('a policy is amended through forms, reviewed with a summary of the changes and published', async ({ page }) => {
+  await signInAs(page, 'compliance');
+  await page.goto('/policies');
+  await page.getByTestId('amend-policy').click();
+  await expect(page.getByTestId('policy-change-count')).toContainText('No changes yet');
+  await expect(page.getByTestId('review-policy')).toBeDisabled();
+
+  // Add a rule that changes no decision (reads in sandbox are already allowed for approved tools).
+  await page.getByTestId('add-rule-tool.invoke').click();
+  const form = page.getByTestId('policy-rule-form');
+  await form.getByRole('button', { name: 'Allow', exact: true }).click();
+  await form.getByRole('button', { name: 'Add a condition' }).click();
+  await form.getByLabel('Condition on', { exact: true }).selectOption('capability');
+  await form.getByLabel('Tool capability: add a value').selectOption('read_only');
+  await form.getByRole('button', { name: 'Add a condition' }).click();
+  await form.getByLabel('Condition on', { exact: true }).last().selectOption('stage');
+  await form.getByLabel('Stage: add a value').selectOption('sandbox');
+  await expect(form.getByTestId('policy-rule-preview')).toContainText('Allow tool calls when the tool’s capability is read-only and the stage is sandbox');
+  // A rule name the server would refuse is explained in the form, before anything is sent.
+  await form.getByLabel('Rule name').fill('E2E Reads');
+  await form.getByRole('button', { name: 'Add rule' }).click();
+  await expect(form.getByRole('alert')).toContainText('rule name must start with a letter');
+  await form.getByLabel('Rule name').fill('e2e-sandbox-reads');
+  await form.getByRole('button', { name: 'Add rule' }).click();
+  await expect(page.locator('[data-rule="e2e-sandbox-reads"]')).toContainText('New');
+  await expect(page.getByTestId('policy-change-count')).toContainText('1 change not yet saved');
+
+  // Review: a draft is saved and validated, and the change is listed in words.
+  await page.getByTestId('review-policy').click();
+  const review = page.getByTestId('policy-review');
+  await expect(review.getByTestId('policy-changes')).toContainText('Added');
+  await expect(review.getByTestId('policy-changes')).toContainText('Allow tool calls when the tool’s capability is read-only and the stage is sandbox');
+  await expect(review).toContainText('The draft is valid');
+  await expect(page.getByTestId('policy-yaml')).toHaveCount(0);
+  await page.getByTestId('publish-policy').click();
+  await expect(page.getByRole('status').filter({ hasText: 'Published' })).toContainText('is now in force');
+  await expect(page.locator('[data-rule="e2e-sandbox-reads"]')).toBeVisible();
+
+  // The history says what each revision changed, and the audit record carries the same summary.
+  await page.getByRole('button', { name: 'What changed' }).first().click();
+  await expect(page.getByRole('region', { name: 'Revision history' }).getByTestId('policy-changes')).toContainText('e2e-sandbox-reads');
+  await page.goto('/audit');
+  await expect(page.getByRole('cell', { name: /Added “e2e-sandbox-reads”: Allow tool calls/ }).first()).toBeVisible();
+
+  // Take the rule out again: the summary says what is removed, and the policy is as it was.
+  await page.goto('/policies');
+  await page.getByTestId('amend-policy').click();
+  await page.getByRole('button', { name: 'Remove e2e-sandbox-reads' }).click();
+  await expect(page.locator('[data-rule="e2e-sandbox-reads"]')).toContainText('Removed');
+  await page.getByTestId('review-policy').click();
+  await expect(page.getByTestId('policy-changes')).toContainText('Removed');
+  await page.getByTestId('publish-policy').click();
+  await expect(page.getByRole('status').filter({ hasText: 'Published' })).toBeVisible();
+  await expect(page.locator('[data-rule="e2e-sandbox-reads"]')).toHaveCount(0);
+});
+
+test('a draft from someone who cannot publish waits for an authorised approver', async ({ page }) => {
+  // The CTO may write policy drafts but not activate them.
+  await signInAs(page, 'cto');
+  await page.goto('/policies');
+  await page.getByTestId('amend-policy').click();
+  await page.getByRole('button', { name: 'Edit email-approval' }).click();
+  const form = page.getByTestId('policy-rule-form');
+  await expect(form.getByLabel('Rule name')).toHaveAttribute('readonly', '');
+  await form.getByLabel('Note (optional)').fill('Outbound email waits for an exact human approval. Reviewed in E2E.');
+  await form.getByRole('button', { name: 'Save rule' }).click();
+  await expect(page.locator('[data-rule="email-approval"]')).toContainText('Changed');
+  await page.getByTestId('review-policy').click();
+  await expect(page.getByTestId('policy-changes')).toContainText('Note changed');
+  await expect(page.getByTestId('policy-saved-draft')).toContainText('Saved as draft revision');
+  await expect(page.getByTestId('publish-policy')).toHaveCount(0);
+
+  // Compliance finds the draft, sees the same summary and publishes it.
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await signInAs(page, 'compliance');
+  await page.goto('/policies');
+  await page.getByTestId('review-draft').click();
+  const review = page.getByTestId('policy-review');
+  await expect(review).toContainText('Draft revision');
+  await expect(review.getByTestId('policy-changes')).toContainText('email-approval');
+  await page.getByTestId('publish-policy').click();
+  await expect(page.getByRole('status').filter({ hasText: 'Published' })).toBeVisible();
+  await expect(page.locator('[data-rule="email-approval"]')).toContainText('Reviewed in E2E.');
+  await expect(page.getByTestId('review-draft')).toHaveCount(0);
+});
+
 test('invalid policy Markdown shows field-path errors and cannot be activated (A15)', async ({ page }) => {
   await signInAs(page, 'compliance');
   await page.getByRole('link', { name: 'Policies' }).click();
-  const editor = page.getByLabel('policy.enterprise-baseline.md');
-  await expect(editor).toHaveValue(/kind: PolicySet/);
+  const editor = await openPolicySource(page);
   const original = await editor.inputValue();
   // Unknown match operator: no arbitrary expressions or regex.
   await editor.fill(original.replace('registered: false', 'registered: {regex: ".*"}'));
@@ -97,8 +210,7 @@ test('invalid policy Markdown shows field-path errors and cannot be activated (A
 test('valid policy change can be drafted, validated with diff and activated', async ({ page }) => {
   await signInAs(page, 'compliance');
   await page.goto('/policies');
-  const editor = page.getByLabel('policy.enterprise-baseline.md');
-  await expect(editor).toHaveValue(/kind: PolicySet/);
+  const editor = await openPolicySource(page);
   const original = await editor.inputValue();
   await editor.fill(original.replace('# Enterprise baseline', '# Enterprise baseline\n\nReviewed in E2E.'));
   await page.getByRole('button', { name: /Upload draft/ }).click();
