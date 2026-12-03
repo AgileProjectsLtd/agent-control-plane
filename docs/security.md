@@ -8,16 +8,19 @@ certification and implies no compliance with any standard. What ACP enforces per
 
 | Threat | Mitigation in ACP |
 |---|---|
-| Prompt injection or hostile agent output | Model output is untrusted: deterministic, typed grants and policies; schema-validated tool inputs; models never make authorisation decisions; the gateway never auto-executes model-suggested actions |
+| Prompt injection or hostile agent output | Model output is untrusted: deterministic, typed grants and policies; schema-validated tool inputs; models never make authorisation decisions; ACP never calls a model and never auto-executes model-suggested actions |
 | Agent or stage spoofing | SigV4 workload authentication; exact role-to-binding mapping; agent ID and stage derived server-side; role unique ID checked to detect delete-and-recreate; forged headers and body fields ignored |
-| Gateway bypass | Scoped workload IAM with explicit denies for direct inference, SES, escalation and ACP state; drift detection; coverage labels that never overclaim |
+| Using an unapproved model | Prevented by IAM: each workload role may invoke only the exact model and inference-profile ARNs approved for its agent stage; asynchronous and batch inference, Bedrock agents and flows are explicitly denied; drift detection |
+| Calling an approved model without a permit, or under-reporting usage | Detected afterwards, not prevented: Bedrock invocation logs are matched to permits, the extra usage is charged and the model circuit breaker refuses new permits and adds an IAM deny (ACP-owned roles). Exposure is bounded by log delivery delay and IAM propagation, a few minutes; not yet measured on AWS |
+| Turning off invocation logging | Account administrators can; `pnpm ac doctor` and a scheduled check detect it and model coverage drops to `integrated`. Workload roles are denied changes to the logging configuration |
+| Tool gateway bypass | Scoped workload IAM with explicit denies for SES, escalation and ACP state; drift detection; coverage labels that never overclaim |
 | Approval tampering or replay | Canonical payload hash bound to the approval and resubmitted by the approver; single-use conditional transitions; expiry; policy recheck at decision and before dispatch |
 | Privilege escalation and IDOR | Server-side RBAC with business-unit and ownership scopes on every object; separate human and machine routes; out-of-scope objects return 404 |
 | Policy tampering | Immutable revisions; conditional activation against the expected revision; before/after hashes audited; configuration writes only via the control API |
 | Sandbox escape | ACP runs no agent code; fixture-backed sandbox tools; real side-effect adapters unavailable in sandbox by schema and invariant; stage-scoped identities |
 | Secret leakage | Credentials only in AWS managed services, never in Markdown; prompt, content and credential fields redacted from logs |
 | SSRF and exfiltration | No arbitrary URL or HTTP tool; fixed adapters; recipient allowlists |
-| Runaway spend | Atomic worst-case reservations, per-run and concurrency limits, suspension |
+| Runaway spend | Atomic worst-case reservations at permit time, per-run and concurrency limits, unreported permits charged in full, reconciliation against invocation logs, the model circuit breaker, suspension. Not a hard cap: see [how model calls are governed](overview.md#how-model-calls-are-governed) |
 | Duplicate delivery | Idempotency keys scoped to agent, stage, route and payload; transactional outbox; conservative `outcome_unknown` handling |
 | Audit alteration | Append-only audit writes (conditional puts); no delete through the application |
 | Dependency compromise | Pinned exact versions and a lockfile; SBOM and provenance planned for releases |
@@ -35,8 +38,13 @@ In-flight external effects cannot be cancelled.
 
 - **Your account, your data.** All data stays in your AWS account: no telemetry or phone-home, and no required
   external service after installation.
-- **No prompt or response persistence by default.** The model gateway records only model, token counts, latency,
-  cost, provider request ID and status; an idempotent replay returns that metadata without the output.
+- **ACP never sees prompts or responses.** Agents call models themselves. A permit and its usage report hold only the
+  model, token limits and counts, latency, cost, provider request ID and status.
+- **Bedrock invocation logs are metadata only.** `pnpm ac bedrock-logging --enable` turns off text, image, embedding
+  and video delivery, so records hold the caller role, model, token counts and request metadata. They are stored in
+  the installation's bucket (`acp-<name>-mlogs-<account>-<region>`, writable only by Bedrock in your account) and
+  expire after 90 days. The reconciler keeps only what it needs and discards the rest. ACP's doctor fails if
+  content delivery is turned on.
 - **Except approval payloads.** Approvers must see the exact action, so its parameters are kept in the approvals table
   with restricted access until retention removes them.
 - **Synthetic fixtures.** Demo and sandbox fixtures contain no personal, financial or customer data.
@@ -48,6 +56,7 @@ Retention defaults (set in `deployment.md`; see [configuration](configuration.md
 | CloudWatch logs | 30 days |
 | Run summaries and actions | 90 days minimum |
 | Temporary payloads (idempotency records) | 7 days |
+| Bedrock invocation log objects (metadata only) | 90 days |
 | Approval payloads | 30 days after the approval closes |
 | Audit metadata | 365 days minimum |
 | Active release and configuration history | Retained for verification |

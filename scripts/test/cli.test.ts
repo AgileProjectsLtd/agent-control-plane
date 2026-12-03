@@ -223,3 +223,41 @@ describe('validate', () => {
     expect(io.lines.join('\n')).toMatch(/INVALID/);
   });
 });
+
+describe('bedrock-logging', () => {
+  const bucket = 'acp-agent-control-plane-mlogs-123456789012-us-east-1';
+  const withBedrock = (cfg: Record<string, unknown> | undefined) => {
+    const aws = fakeAws() as AwsClients & { bedrock: Sendable & { calls: string[]; put?: any } };
+    let current = cfg;
+    const b = client((c) => {
+      if (c.constructor.name === 'PutModelInvocationLoggingConfigurationCommand') {
+        b.put = c.input.loggingConfig;
+        current = c.input.loggingConfig;
+        return {};
+      }
+      return { loggingConfig: current };
+    }) as Sendable & { calls: string[]; put?: any };
+    aws.bedrock = b;
+    return aws;
+  };
+  it('reports without changing anything unless --enable is given', async () => {
+    const io = fakeIo();
+    const aws = withBedrock(undefined);
+    expect(await main(['bedrock-logging', '--region', 'us-east-1'], deps(io, aws))).toBe(1);
+    expect(aws.bedrock.calls).toEqual(['GetModelInvocationLoggingConfigurationCommand']);
+    expect(io.lines.join('\n')).toMatch(/not enabled/);
+  });
+  it('--enable explains the account-wide change, asks, and sets metadata-only delivery to the installation bucket', async () => {
+    const io = fakeIo(['y']);
+    const aws = withBedrock({ s3Config: { bucketName: 'someone-elses-bucket' }, textDataDeliveryEnabled: true });
+    expect(await main(['bedrock-logging', '--region', 'us-east-1', '--enable'], deps(io, aws))).toBe(0);
+    expect(io.lines.join('\n')).toMatch(/ACCOUNT-WIDE[\s\S]*replaced/);
+    expect(aws.bedrock.put).toEqual({ s3Config: { bucketName: bucket }, textDataDeliveryEnabled: false, imageDataDeliveryEnabled: false, embeddingDataDeliveryEnabled: false, videoDataDeliveryEnabled: false });
+  });
+  it('declining changes nothing', async () => {
+    const io = fakeIo(['n']);
+    const aws = withBedrock(undefined);
+    expect(await main(['bedrock-logging', '--region', 'us-east-1', '--enable'], deps(io, aws))).not.toBe(0);
+    expect(aws.bedrock.put).toBeUndefined();
+  });
+});

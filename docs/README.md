@@ -9,6 +9,7 @@
 | [Operations](operations.md) | Releases, approvals, suspension, upgrade, backup, troubleshooting, uninstall |
 | [Security](security.md) | Threat model and data handling |
 | [Demo](demo.md) | The interactive demo and how to run it |
+| [Fleet test](fleet-test.md) | A disposable installation with 20 test agents making real Bedrock calls, then a report |
 | [Design decisions](decisions.md) | Decisions that future changes must respect |
 
 The API is described by the OpenAPI document in [`packages/contracts/openapi.json`](../packages/contracts/openapi.json).

@@ -57,8 +57,10 @@ describe.skipIf(!enabled)(`live installation ${installation ?? '(not configured)
 
   // The checks below need a deployed reference workload (examples/standalone-lambda-agent) bound to
   // the installation and a self-test entry point in that workload; they stay TODO until both exist.
-  it.todo('A32: the sandbox and production workload roles cannot call bedrock:InvokeModel / InvokeModelWithResponseStream directly (AccessDenied)');
-  it.todo('A07: a registered workload invokes an approved Bedrock model through the gateway within ACP_LIVE_MAX_MODEL_CALLS');
+  it.todo('A32: an ACP-owned workload role can invoke only the model ARNs its card grants; any other model returns AccessDenied');
+  it.todo('A07: a registered workload obtains a model permit, calls the approved Bedrock model itself with the permit in requestMetadata, and reports usage, within ACP_LIVE_MAX_MODEL_CALLS');
+  it.todo('A07: with metadata-only invocation logging enabled, the reconciler settles that call from the log (no prompt or output stored) and a call without a permit trips the breaker');
+  it.todo('A32: after the breaker trips, the role gets the ModelCircuitBreaker deny (AccessDenied) and an operator reset restores access');
   it.todo('A33: the workload role cannot read ACP tables, assume other roles, modify its role or send SES email');
   it.todo('A37: activation is refused for an approved release whose deployed Lambda code hash differs from the approved digest');
   it.todo('A26: mediated calls fail closed (503) when the config table is unavailable (simulate by denying the gateway role in a disposable account)');

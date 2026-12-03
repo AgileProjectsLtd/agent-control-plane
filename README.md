@@ -28,21 +28,27 @@ agents; it never runs them.**
 - **Registry and Agent Cards:** every agent with named owners, purpose, risk, permitted models and tools, versions and
   evidence-based coverage.
 - **Policy:** deterministic rules (deny, needs approval, allow) layered from enterprise down to agent and stage.
-- **Budgets:** worst-case cost reserved before each model call made through ACP; nothing runs on unknown prices.
+- **Model permits:** before each model call the agent asks ACP, which checks the model allowlist, policy and budget
+  and issues a permit for that one call.
+- **Budgets:** worst-case cost reserved before each model call; nothing runs on unknown prices.
 - **Approvals:** human sign-off bound to the exact action, never overriding a deny.
 - **Releases:** sandbox evaluation evidence, independent approval and verified deployment before production.
-- **Scoped IAM:** a least-privilege role per agent stage, with drift detection.
+- **Scoped IAM:** a least-privilege role per agent stage that may invoke only its approved models, with drift
+  detection.
 - **Dashboards:** CEO, CFO, CTO and Compliance views of runs, cost, value and coverage.
 - **Markdown configuration:** every business rule is a reviewed, versioned Markdown document.
 
-Agents call their own models, or route them through ACP's optional model gateway (Amazon Bedrock today) so ACP can
-enforce the model allowlist and budgets before the call. See [how models are governed](docs/overview.md#models-and-the-optional-gateway).
+ACP never calls a model. Agents call Amazon Bedrock themselves, with their own IAM role, which may invoke only the
+models approved for them. Before each call the agent asks ACP for a permit, which checks policy and reserves the
+worst-case cost; afterwards it reports the usage. Bedrock's own invocation logs (metadata only) let ACP check
+independently what was really called, and a circuit breaker stops an agent's model access if they disagree. See
+[how model calls are governed](docs/overview.md#how-model-calls-are-governed).
 
 ## What's inside
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/whats-inside-dark.svg">
-  <img alt="Inside ACP: console, human, agent and deploy APIs; control plane services; optional gateway; DynamoDB and S3." src="docs/images/whats-inside.svg" width="100%">
+  <img alt="Inside ACP: console, human, agent and deploy APIs; control plane services; model permits and the tool gateway; DynamoDB and S3." src="docs/images/whats-inside.svg" width="100%">
 </picture>
 
 Serverless and pay-per-use: API Gateway, Lambda, DynamoDB on demand, S3, Cognito and CloudFront. You pay AWS directly;
@@ -68,19 +74,23 @@ pnpm ac install --profile <aws-profile> --region <region> --name acp --admin-ema
 ```
 
 The installer shows the account, region, resources, costs and IAM changes, asks for confirmation, deploys the stacks
-and creates the first administrator. See [getting started](docs/getting-started.md).
+and creates the first administrator. Then point the region's Bedrock invocation logging at the installation
+(account-wide, metadata only) with
+`pnpm ac bedrock-logging --profile <aws-profile> --region <region> --name acp --enable`. See
+[getting started](docs/getting-started.md).
 
 ## Status
 
 Pre-release (0.1.0). The source builds and its unit, integration, security and browser tests pass, and the interactive
 demo runs on AWS with synthetic data. **A full customer installation has not yet been verified on AWS**, including IAM
-enforcement evidence, Bedrock calls and Cognito sign-in. Use it for evaluation, not production.
+enforcement of the model allowlist, delivery of Bedrock invocation logs, IAM propagation timing and Cognito sign-in.
+Use it for evaluation, not production.
 
 ## Documentation
 
 [Overview](docs/overview.md) · [Getting started](docs/getting-started.md) · [Configuration](docs/configuration.md) ·
 [Integrating agents](docs/agents.md) · [Operations](docs/operations.md) · [Security](docs/security.md) ·
-[Demo](docs/demo.md) · [Design decisions](docs/decisions.md)
+[Demo](docs/demo.md) · [Fleet test](docs/fleet-test.md) · [Design decisions](docs/decisions.md)
 
 ## Contributing, security and licence
 

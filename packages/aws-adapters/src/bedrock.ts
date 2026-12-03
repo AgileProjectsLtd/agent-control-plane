@@ -1,85 +1,43 @@
 // SPDX-License-Identifier: Apache-2.0
 /* eslint-disable @typescript-eslint/no-explicit-any -- SDK response shapes are read defensively */
-// Amazon Bedrock adapters. The Converse provider is used only by the model gateway
-// (the only function holding bedrock:InvokeModel). The inspector uses metadata APIs only.
-import { BedrockRuntimeClient, ConverseCommand } from '@aws-sdk/client-bedrock-runtime';
-import { BedrockClient, GetFoundationModelCommand, GetInferenceProfileCommand } from '@aws-sdk/client-bedrock';
-import { ProviderAmbiguousError, ProviderRejectedError, type ModelCatalogueInspector, type ModelInvocation, type ModelPreflightResult, type ModelProvider, type ModelResult } from '@acp/core';
+// Amazon Bedrock adapters. ACP never invokes a model: these use metadata APIs only (model preflight and the
+// account's model invocation logging configuration).
+import { BedrockClient, GetFoundationModelCommand, GetInferenceProfileCommand, GetModelInvocationLoggingConfigurationCommand } from '@aws-sdk/client-bedrock';
+import type { BedrockLoggingInspector, BedrockLoggingStatus, ModelCatalogueInspector, ModelPreflightResult } from '@acp/core';
 
 export interface SendLike {
   send(command: object, options?: { abortSignal?: AbortSignal }): Promise<Record<string, unknown>>;
 }
 
-const THROTTLED = new Set(['ThrottlingException', 'ServiceQuotaExceededException', 'TooManyRequestsException']);
-const REJECTED = new Set(['ValidationException', 'AccessDeniedException', 'ResourceNotFoundException', 'ModelNotReadyException', 'UnrecognizedClientException', 'ExpiredTokenException']);
+/**
+ * Reads the region's model invocation logging configuration and checks it delivers metadata-only records to this
+ * installation's log bucket (the reconciler's input). Never changes it: enabling logging is an explicit operator
+ * step (`pnpm ac bedrock-logging --enable`), because the setting is account-wide.
+ */
+export class BedrockLoggingConfigInspector implements BedrockLoggingInspector {
+  constructor(private readonly logBucket: string, private readonly client: SendLike = new BedrockClient({}) as unknown as SendLike) {}
 
-/** Classifies an SDK error: definitive rejection (reservation released) vs ambiguous (retained). */
-export function classifyBedrockError(e: unknown): ProviderRejectedError | ProviderAmbiguousError {
-  const err = e as { name?: string; message?: string; $metadata?: { httpStatusCode?: number } };
-  const name = err?.name ?? 'Error';
-  if (THROTTLED.has(name)) return new ProviderRejectedError(name, true);
-  if (REJECTED.has(name)) return new ProviderRejectedError(name, false);
-  const status = err?.$metadata?.httpStatusCode;
-  if (typeof status === 'number' && status >= 400 && status < 500 && name !== 'ModelErrorException' && name !== 'ModelTimeoutException') {
-    return new ProviderRejectedError(name, status === 429);
-  }
-  return new ProviderAmbiguousError(name);
-}
-
-export class BedrockConverseProvider implements ModelProvider {
-  readonly name = 'aws-bedrock' as const;
-  private readonly client: SendLike;
-  /** API Gateway HTTP API integrations time out at 30s; keep inference below that. */
-  constructor(client?: SendLike, private readonly maxTimeoutMs = 25_000) {
-    this.client = client ?? (new BedrockRuntimeClient({ maxAttempts: 1 }) as unknown as SendLike);
-  }
-
-  async invoke(req: ModelInvocation): Promise<ModelResult> {
-    const controller = new AbortController();
-    const timeout = Math.min(req.timeoutMs, this.maxTimeoutMs);
-    const timer = setTimeout(() => controller.abort(), timeout);
-    const started = Date.now();
-    let out: Record<string, any>;
+  async status(): Promise<BedrockLoggingStatus> {
     try {
-      const inferenceConfig: Record<string, unknown> = { maxTokens: req.maxOutputTokens };
-      if (req.temperature !== undefined) inferenceConfig.temperature = req.temperature;
-      if (req.topP !== undefined) inferenceConfig.topP = req.topP;
-      if (req.stopSequences?.length) inferenceConfig.stopSequences = req.stopSequences;
-      out = (await this.client.send(
-        new ConverseCommand({
-          modelId: req.inferenceProfileArn ?? req.modelId,
-          messages: req.messages.map((m) => ({ role: m.role, content: m.content.map((c) => ({ text: c.text })) })),
-          ...(req.system?.length ? { system: req.system.map((s) => ({ text: s.text })) } : {}),
-          inferenceConfig,
-        }),
-        { abortSignal: controller.signal },
-      )) as Record<string, any>;
+      const out = (await this.client.send(new GetModelInvocationLoggingConfigurationCommand({}))) as Record<string, any>;
+      return evaluateLoggingConfig(out.loggingConfig, this.logBucket);
     } catch (e) {
-      if (controller.signal.aborted) throw new ProviderAmbiguousError(`timeout after ${timeout}ms`);
-      throw classifyBedrockError(e);
-    } finally {
-      clearTimeout(timer);
+      return { enabled: false, deliveredToAcp: false, contentDelivery: false, detail: `could not read logging configuration: ${(e as Error).name}`, simulated: false };
     }
-    const content = (out.output?.message?.content ?? []) as Array<{ text?: string }>;
-    const usage = (out.usage ?? {}) as Record<string, number | undefined>;
-    const nonneg = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
-    return {
-      outputText: content.map((c) => c.text ?? '').join(''),
-      stopReason: String(out.stopReason ?? 'unknown'),
-      usage: {
-        inputTokens: nonneg(usage.inputTokens),
-        outputTokens: nonneg(usage.outputTokens),
-        cacheReadTokens: nonneg(usage.cacheReadInputTokens),
-        cacheWriteTokens: nonneg(usage.cacheWriteInputTokens),
-      },
-      latencyMs: nonneg(out.metrics?.latencyMs) || Date.now() - started,
-      providerRequestId: out.$metadata?.requestId,
-      effectiveModelId: req.inferenceProfileArn ?? req.modelId,
-    };
   }
 }
 
-const PROFILE_ID = /^(us|eu|apac|us-gov|global|ca|jp|au)\./;
+/** Pure evaluation of a LoggingConfig (exported for tests and the CLI). */
+export function evaluateLoggingConfig(cfg: Record<string, any> | undefined, logBucket: string): BedrockLoggingStatus {
+  if (!cfg) return { enabled: false, deliveredToAcp: false, contentDelivery: false, detail: 'model invocation logging is not enabled in this region', simulated: false };
+  const bucket = cfg.s3Config?.bucketName as string | undefined;
+  const deliveredToAcp = bucket === logBucket;
+  const contentDelivery = Boolean(cfg.textDataDeliveryEnabled || cfg.imageDataDeliveryEnabled || cfg.embeddingDataDeliveryEnabled || cfg.videoDataDeliveryEnabled);
+  const problems = [!deliveredToAcp ? `logs go to ${bucket ? `s3://${bucket}` : 'no S3 bucket'}, not s3://${logBucket}` : '', contentDelivery ? 'prompt or response content is delivered (ACP expects metadata only)' : ''].filter(Boolean);
+  return { enabled: true, deliveredToAcp, contentDelivery, detail: problems.length ? problems.join('; ') : `metadata-only logs delivered to s3://${logBucket}`, simulated: false };
+}
+
+const PROFILE_ID = /^(us|eu|apac|us-gov|global|ca|jp|au|in)\./;
 
 export class BedrockModelInspector implements ModelCatalogueInspector {
   constructor(private readonly clientFor: (region: string) => SendLike = (region) => new BedrockClient({ region }) as unknown as SendLike, private readonly currentRegion = process.env.AWS_REGION ?? '') {}

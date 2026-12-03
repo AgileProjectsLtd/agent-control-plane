@@ -12,9 +12,13 @@ import {
   type AgentConfig,
   type ApprovalPendingResult,
   type CompleteRunInput,
-  type InvokeModelInput,
   type InvokeToolInput,
-  type ModelOutput,
+  type ModelCallOutcome,
+  type ModelPermit,
+  type ModelPermitCallResult,
+  type ModelPermitInput,
+  type ModelUsageReport,
+  type ModelUsageResult,
   type OutcomeInput,
   type Run,
   type TelemetryEvent,
@@ -34,9 +38,8 @@ export interface ClientOptions {
   /** Defaults to the AWS default credential provider chain. Never pass long-lived static keys. */
   credentials?: AwsCredentialIdentity | AwsCredentialIdentityProvider;
   fetch?: FetchLike;
-  /** Per-attempt timeout (default 30s; model calls default 90s). */
+  /** Per-attempt timeout (default 30s). */
   timeoutMs?: number;
-  modelTimeoutMs?: number;
   /** Retries for retryable errors (default 2, max 5). */
   maxRetries?: number;
   /** Disable SigV4 signing (only for in-process tests and the local demo harness). */
@@ -65,7 +68,6 @@ export class AgentControlPlaneClient {
   private readonly fetchImpl: FetchLike;
   private readonly signer?: SignatureV4;
   private readonly timeoutMs: number;
-  private readonly modelTimeoutMs: number;
   private readonly maxRetries: number;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly random: () => number;
@@ -81,7 +83,6 @@ export class AgentControlPlaneClient {
     if (!f) throw new TypeError('no fetch implementation available');
     this.fetchImpl = f;
     this.timeoutMs = opts.timeoutMs ?? 30_000;
-    this.modelTimeoutMs = opts.modelTimeoutMs ?? 90_000;
     this.maxRetries = Math.max(0, Math.min(opts.maxRetries ?? 2, 5));
     this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
     this.random = opts.random ?? Math.random;
@@ -98,11 +99,49 @@ export class AgentControlPlaneClient {
     return { id: r.data.runId, agentId: r.data.agentId, stage: r.data.stage, releaseId: r.data.releaseId, limits: r.data.limits, replayed: r.replayed };
   }
 
-  /** Controlled, non-streaming model inference through the ACP model gateway. */
-  async invokeModel(runId: string, input: InvokeModelInput): Promise<ModelOutput> {
-    requireKey(input?.idempotencyKey, 'invokeModel');
-    const r = await this.request<Omit<ModelOutput, 'replayed'>>('POST', `/agent/v1/runs/${seg(runId, 'runId')}/model`, input, this.modelTimeoutMs);
+  /**
+   * Asks ACP for permission to make ONE model call. ACP checks policy, the model grant and the budget and
+   * reserves the worst-case cost; it never calls the model. On success, call Amazon Bedrock yourself with
+   * `permit.invokeModelId`, `requestMetadata: permit.requestMetadata` and at most `permit.maxOutputTokens`
+   * output tokens, then call `reportModelUsage` (or use `withModelPermit`, which does both).
+   * Denials throw `PolicyDeniedError` (403) or `BudgetExceededError` (429).
+   */
+  async requestModelPermit(runId: string, input: ModelPermitInput): Promise<ModelPermit> {
+    requireKey(input?.idempotencyKey, 'requestModelPermit');
+    if (typeof input.model !== 'string' || !input.model) throw new TypeError('requestModelPermit requires a model alias');
+    for (const k of ['maxInputTokens', 'maxOutputTokens'] as const) {
+      if (!Number.isSafeInteger(input[k]) || input[k] < 1) throw new TypeError(`requestModelPermit requires a positive integer ${k}`);
+    }
+    const body = { model: input.model, maxInputTokens: input.maxInputTokens, maxOutputTokens: input.maxOutputTokens, idempotencyKey: input.idempotencyKey };
+    const r = await this.request<Omit<ModelPermit, 'replayed'>>('POST', `/agent/v1/runs/${seg(runId, 'runId')}/model-permits`, body);
     return { ...r.data, replayed: r.replayed };
+  }
+
+  /**
+   * Reports what happened to a permitted model call and settles its reservation at the actual cost.
+   * Idempotent: reporting a permit again returns `already_settled`. Unreported permits are charged at the
+   * full reserved amount when they expire. Reporting more tokens than the permit allowed trips the agent's
+   * model circuit breaker.
+   */
+  async reportModelUsage(runId: string, permitId: string, report: ModelUsageReport): Promise<ModelUsageResult> {
+    if (!report || !['succeeded', 'failed', 'not_called'].includes(report.status)) throw new TypeError('reportModelUsage requires status succeeded, failed or not_called');
+    const body: Record<string, unknown> = { status: report.status };
+    for (const k of ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'latencyMs', 'providerRequestId'] as const) {
+      if (report[k] !== undefined) body[k] = report[k];
+    }
+    const r = await this.request<ModelUsageResult>('POST', `/agent/v1/runs/${seg(runId, 'runId')}/model-permits/${seg(permitId, 'permitId')}/usage`, body, undefined, true);
+    return r.data;
+  }
+
+  /**
+   * Requests a permit, runs `call(permit)` (which invokes the model and returns its result plus the
+   * provider-reported usage), reports `succeeded` with that usage and returns `{ permit, result, usage }`.
+   * If `call` throws, reports `failed` (no tokens) and rethrows the original error.
+   * If the usage report itself fails, its error is thrown; retry with the same idempotency key to replay the
+   * permit and report again (an unreported permit is charged in full at expiry).
+   */
+  async withModelPermit<T>(runId: string, input: ModelPermitInput, call: (permit: ModelPermit) => Promise<ModelCallOutcome<T>>): Promise<ModelPermitCallResult<T>> {
+    return withModelPermit(this, runId, input, call);
   }
 
   /**
@@ -216,6 +255,27 @@ export class AgentControlPlaneClient {
     const env = (parsed ?? {}) as { data?: T; meta?: { replayed?: boolean } };
     return { data: env.data as T, replayed: env.meta?.replayed === true, status: res.status };
   }
+}
+
+/** The two client calls `withModelPermit` needs (lets agents test with a fake client). */
+export type ModelPermitClient = Pick<AgentControlPlaneClient, 'requestModelPermit' | 'reportModelUsage'>;
+
+/** Standalone form of `AgentControlPlaneClient.withModelPermit` for any client exposing the two permit calls. */
+export async function withModelPermit<T>(client: ModelPermitClient, runId: string, input: ModelPermitInput, call: (permit: ModelPermit) => Promise<ModelCallOutcome<T>>): Promise<ModelPermitCallResult<T>> {
+  const permit = await client.requestModelPermit(runId, input);
+  let outcome: ModelCallOutcome<T>;
+  try {
+    outcome = await call(permit);
+    if (!outcome || typeof outcome !== 'object' || !outcome.usage || typeof outcome.usage !== 'object') {
+      throw new TypeError('withModelPermit: call must return { result, usage }');
+    }
+  } catch (e) {
+    await client.reportModelUsage(runId, permit.permitId, { status: 'failed' }).catch(() => undefined);
+    throw e;
+  }
+  const { usage } = outcome;
+  await client.reportModelUsage(runId, permit.permitId, { status: 'succeeded', ...usage });
+  return { permit, result: outcome.result, usage };
 }
 
 function lazyDefaultProvider(): AwsCredentialIdentityProvider {

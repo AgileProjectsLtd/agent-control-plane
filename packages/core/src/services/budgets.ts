@@ -203,3 +203,38 @@ export async function releaseRunSlot(ctx: AppContext, agentId: string, stage: St
     }
   }
 }
+
+/**
+ * Charges spend that no reservation covered (found by invocation-log reconciliation: unpermitted calls,
+ * under-reported usage). Counters move straight to spent, so later permits see it. Idempotent per eventId.
+ * Returns the agent-stage counter after the charge, or 'duplicate'.
+ */
+export async function chargeAdjustment(
+  ctx: AppContext,
+  budgets: BudgetsDocument,
+  scope: BudgetScope,
+  amount: number,
+  at: Date,
+  usageEvent: Record<string, unknown> & { eventId: string },
+): Promise<{ spentMicroUsd: number; limitMicroUsd: number } | 'duplicate'> {
+  if (!Number.isSafeInteger(amount) || amount < 0) throw new AcpError('internal_error', 'invalid adjustment amount', { status: 500 });
+  const periodId = utcMonth(at);
+  const orgLimit = budgets.organisationMonthlyLimitMicroUsd;
+  const aLimit = agentLimit(budgets, scope);
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const existing = await ctx.store.get('ledger', `USAGE#${usageEvent.eventId}`, 'META');
+    if (existing) return 'duplicate';
+    const [org, agent] = await Promise.all([readCounter(ctx, orgKey(periodId), orgLimit), readCounter(ctx, agentKeyFor(scope, periodId), aLimit)]);
+    try {
+      await ctx.store.transact([
+        counterOp(org, { limitMicroUsd: orgLimit, spentMicroUsd: org.spentMicroUsd + amount }),
+        counterOp(agent, { limitMicroUsd: aLimit, spentMicroUsd: agent.spentMicroUsd + amount, agentId: scope.agentId, stage: scope.stage, gsi1pk: `BUDGETS#${periodId}`, gsi1sk: `${scope.agentId}#${scope.stage}` }),
+        { type: 'put', table: 'ledger', item: { pk: `USAGE#${usageEvent.eventId}`, sk: 'META', ...usageEvent, periodId, adjustment: true }, condition: notExists },
+      ]);
+      return { spentMicroUsd: agent.spentMicroUsd + amount, limitMicroUsd: aLimit };
+    } catch (e) {
+      if (!(e instanceof ConditionFailedError)) throw e;
+    }
+  }
+  throw new AcpError('budget_contention', 'adjustment contention', { status: 503, retryable: true });
+}

@@ -35,13 +35,13 @@ export const COST_CATEGORIES = [
 
 export const MODEL_PREREQUISITES = [
   'Installation succeeds without any model; the synthetic demo model is available immediately.',
-  'Live inference needs a Bedrock model available in your region, any provider-specific access steps completed by you in the AWS console, verified pricing in models.md, budgets confirmed and a passing preflight.',
+  'ACP never calls a model. Agents call Amazon Bedrock themselves under an ACP permit; a model becomes usable once it is available in your region, any provider-specific access steps are completed by you in the AWS console, pricing is verified in models.md, budgets are confirmed and preflight passes.',
   'This installer never accepts model EULAs, never subscribes to Marketplace offers and never enables cross-region inference.',
 ];
 
 export const IAM_CHANGES = [
   'Creates named IAM roles for each ACP Lambda (least privilege, separate model/tool/control roles)',
-  'Creates a workload permissions boundary managed policy under /acp/<name>/ that denies direct Bedrock inference, SES, IAM and ACP internal state',
+  'Creates a workload permissions boundary managed policy under /acp/<name>/ that caps workload roles: synchronous Bedrock invocation only (each role is then limited to its approved models), no SES, IAM changes or ACP internal state',
   'Creates an IAM controller role limited to roles/policies under the /acp/<name>/workloads/ path with ACP ownership tags; it must attach the boundary and cannot modify itself',
   'Does not create IAM users, access keys, or organisation SCPs',
 ];
@@ -72,6 +72,7 @@ export function installInputFrom(p: ParsedCommand): InstallInput {
     ['user-pool-id', 'existingUserPoolId'],
   ];
   for (const [flag, key] of map) if (typeof v[flag] === 'string') context[key] = v[flag] as string;
+  if (v['automation-client'] === true) context.automationClient = 'true';
   if ((context.customDomain && !context.certificateArn) || (!context.customDomain && context.certificateArn)) throw new CliError('--domain and --certificate-arn must be supplied together');
   return {
     name: p.common.name,
@@ -164,6 +165,7 @@ export async function install(deps: Deps, input: InstallInput): Promise<{ consol
   io.log(existing.length ? `  Existing stacks: ${existing.map(([, s]) => `${s!.name} (${s!.status})`).join(', ')} — re-running is an idempotent update; customer configuration is preserved` : '  Existing stacks: none (fresh installation)');
   io.log('\nResources to create or update:');
   RESOURCE_PLAN.forEach((r) => io.log(`  - ${r}`));
+  if (input.context.automationClient === 'true') io.log('  - automation client: an extra Cognito app client allowing only admin-initiated password sign-in for scripted test users (users still need TOTP MFA); use only for test installations');
   io.log('\nPotential AWS charges (paid directly to AWS; no Agent Control Plane subscription):');
   COST_CATEGORIES.forEach((c) => io.log(`  - ${c}`));
   io.log('\nModel prerequisites:');

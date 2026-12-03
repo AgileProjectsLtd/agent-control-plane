@@ -22,10 +22,55 @@ describe('compileWorkloadRole', () => {
     expect(st.Principal).toEqual({ Service: 'lambda.amazonaws.com' });
     expect(st.Condition).toEqual({ StringEquals: { 'aws:SourceAccount': '123456789012' } });
   });
-  it('explicitly denies direct inference including streaming and async paths', () => {
+  it('denies asynchronous, batch, agent and flow inference paths; synchronous invocation is not blanket-denied', () => {
     const deny = role.inlinePolicy.Statement.find((s) => s.Sid === 'DenyDirectInference')!;
     expect(deny.Effect).toBe('Deny');
-    for (const a of ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream', 'bedrock:Converse', 'bedrock:ConverseStream', 'bedrock:StartAsyncInvoke', 'bedrock:CreateModelInvocationJob']) expect(deny.Action).toContain(a);
+    for (const a of ['bedrock:StartAsyncInvoke', 'bedrock:CreateModelInvocationJob', 'bedrock:InvokeAgent', 'bedrock:InvokeFlow', 'bedrock:RetrieveAndGenerate', 'bedrock:PutModelInvocationLoggingConfiguration', 'bedrock-agentcore:*']) expect(deny.Action).toContain(a);
+    for (const a of ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream', 'bedrock:*']) expect(deny.Action).not.toContain(a);
+  });
+  it('with no approved models, the role cannot invoke any model (no allow exists)', () => {
+    expect(role.inlinePolicy.Statement.some((s) => s.Effect === 'Allow' && s.Action.some((a) => a.startsWith('bedrock:')))).toBe(false);
+  });
+  it('allows model invocation only on the exact approved model and inference-profile ARNs', () => {
+    const models = [
+      { ref: 'direct', foundationModelArns: ['arn:aws:bedrock:us-east-1::foundation-model/vendor.model-a-v1:0'] },
+      { ref: 'profiled', foundationModelArns: ['arn:aws:bedrock:us-east-1::foundation-model/vendor.model-b-v1:0', 'arn:aws:bedrock:us-west-2::foundation-model/vendor.model-b-v1:0'], inferenceProfileArn: 'arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.vendor.model-b-v1:0' },
+    ];
+    const r = compileWorkloadRole({ ctx, agentId: 'invoice-review', stage: 'production', boundary, permissions: perms, models });
+    const direct = r.inlinePolicy.Statement.find((s) => s.Sid === 'ApprovedModels')!;
+    expect(direct).toMatchObject({ Effect: 'Allow', Action: ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'], Resource: ['arn:aws:bedrock:us-east-1::foundation-model/vendor.model-a-v1:0'] });
+    expect(r.inlinePolicy.Statement.find((s) => s.Sid === 'ApprovedModelProfile1')!.Resource).toEqual(['arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.vendor.model-b-v1:0']);
+    const via = r.inlinePolicy.Statement.find((s) => s.Sid === 'ApprovedModelViaProfile1')!;
+    expect(via.Condition).toEqual({ StringEquals: { 'bedrock:InferenceProfileArn': 'arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.vendor.model-b-v1:0' } });
+    expect(JSON.stringify(r.inlinePolicy)).not.toMatch(/foundation-model\/\*/);
+    expect(r.desiredHash).not.toBe(compileWorkloadRole({ ctx, agentId: 'invoice-review', stage: 'production', boundary, permissions: perms }).desiredHash);
+  });
+  it('a global inference profile also grants the Region-less foundation-model ARN, only through the profile', () => {
+    const profile = 'arn:aws:bedrock:us-east-1:123456789012:inference-profile/global.vendor.model-c-v1:0';
+    const fms = ['arn:aws:bedrock:us-east-1::foundation-model/vendor.model-c-v1:0', 'arn:aws:bedrock:::foundation-model/vendor.model-c-v1:0'];
+    const r = compileWorkloadRole({ ctx, agentId: 'invoice-review', stage: 'production', boundary, permissions: perms, models: [{ ref: 'global', foundationModelArns: fms, inferenceProfileArn: profile }] });
+    const via = r.inlinePolicy.Statement.find((s) => s.Sid === 'ApprovedModelViaProfile0')!;
+    expect(via.Resource).toEqual([...fms].sort());
+    expect(via.Condition).toEqual({ StringEquals: { 'bedrock:InferenceProfileArn': profile } });
+    expect(r.inlinePolicy.Statement.some((s) => s.Sid === 'ApprovedModels')).toBe(false);
+    expect(() => compileWorkloadRole({ ctx, agentId: 'invoice-review', stage: 'production', boundary, permissions: perms, models: [{ ref: 'x', foundationModelArns: ['arn:aws:bedrock:::foundation-model/m'] }] })).toThrow(/global inference profile/);
+  });
+  it('the circuit breaker replaces model allows with an explicit deny', () => {
+    const r = compileWorkloadRole({ ctx, agentId: 'invoice-review', stage: 'production', boundary, permissions: perms, models: [{ ref: 'direct', foundationModelArns: ['arn:aws:bedrock:us-east-1::foundation-model/vendor.model-a-v1:0'] }], modelAccessSuspended: true });
+    expect(r.inlinePolicy.Statement.find((s) => s.Sid === 'ModelCircuitBreaker')).toMatchObject({ Effect: 'Deny', Action: ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'], Resource: '*' });
+    expect(r.inlinePolicy.Statement.some((s) => s.Sid.startsWith('ApprovedModel'))).toBe(false);
+  });
+  it('rejects malformed model ARNs, other accounts\' profiles and a boundary that cannot carry model grants', () => {
+    const compile = (models: Parameters<typeof compileWorkloadRole>[0]['models'], b = boundary) => () => compileWorkloadRole({ ctx, agentId: 'invoice-review', stage: 'production', boundary: b, permissions: perms, models });
+    expect(compile([{ ref: 'x', foundationModelArns: ['arn:aws:bedrock:us-east-1::foundation-model/*'] }])).toThrow(/malformed foundation-model ARN/);
+    expect(compile([{ ref: 'x', foundationModelArns: ['arn:aws:bedrock:us-east-1::foundation-model/m'], inferenceProfileArn: 'arn:aws:bedrock:us-east-1:999999999999:inference-profile/us.m' }])).toThrow(/inference profile/);
+    const ok = [{ ref: 'x', foundationModelArns: ['arn:aws:bedrock:us-east-1::foundation-model/m'] }];
+    expect(compile(ok, { ...boundary, allowedCapabilities: boundary.allowedCapabilities.filter((c) => c !== 'bedrock-invoke') })).toThrow(/bedrock-invoke/);
+    expect(compile(ok, { ...boundary, deniedServicePrefixes: [...(boundary.deniedServicePrefixes ?? []), 'bedrock'] })).toThrow(/bedrock service prefix/);
+  });
+  it('the boundary caps model invocation to model resources in this account', () => {
+    const b = compileBoundary(ctx, boundary);
+    expect(b.Statement.find((s) => s.Sid === 'CeilingBedrockInvoke')).toMatchObject({ Effect: 'Allow', Resource: ['arn:aws:bedrock:*::foundation-model/*', 'arn:aws:bedrock:*:123456789012:inference-profile/*', 'arn:aws:bedrock:*:123456789012:application-inference-profile/*'] });
   });
   it('denies escalation, SES and ACP internal state', () => {
     const esc = role.inlinePolicy.Statement.find((s) => s.Sid === 'DenyEscalationAndMediatedServices')!;

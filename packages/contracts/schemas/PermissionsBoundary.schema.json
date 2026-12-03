@@ -24,7 +24,8 @@
           "sqs-consume",
           "logs-write",
           "xray-write",
-          "acp-agent-api"
+          "acp-agent-api",
+          "bedrock-invoke"
         ]
       },
       "maxItems": 20,

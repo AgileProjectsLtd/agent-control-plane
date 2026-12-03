@@ -9,6 +9,7 @@ import { REPO_ROOT, type Deps } from './lib/context';
 import { runInstall } from './install';
 import { runUpgrade } from './upgrade';
 import { runDoctor } from './doctor';
+import { runBedrockLogging } from './bedrock-logging';
 import { runBackup } from './backup';
 import { runRestore } from './restore';
 import { runUninstall } from './uninstall';
@@ -47,6 +48,8 @@ export async function main(argv: string[], deps: Deps = defaultDeps()): Promise<
         return 0;
       case 'doctor':
         return (await runDoctor(deps, p)) ? 0 : 1;
+      case 'bedrock-logging':
+        return (await runBedrockLogging(deps, p)) ? 0 : 1;
       case 'backup':
         await runBackup(deps, p);
         return 0;

@@ -46,7 +46,8 @@ export interface VerifiedClaims {
 
 export interface ClaimsExpectation {
   issuer?: string;
-  clientId?: string;
+  /** App client ID(s) whose access tokens are accepted (the console client, plus the optional automation client). */
+  clientId?: string | string[];
   now: Date;
 }
 
@@ -54,7 +55,8 @@ export interface ClaimsExpectation {
 export function checkClaims(claims: VerifiedClaims, expect: ClaimsExpectation): void {
   if (!claims.sub) throw new AcpError('unauthenticated', 'missing subject', { status: 401 });
   if (claims.token_use !== 'access') throw new AcpError('unauthenticated', 'access token required', { status: 401 });
-  if (expect.clientId && claims.client_id !== expect.clientId) throw new AcpError('unauthenticated', 'token issued for another client', { status: 401 });
+  const clientIds = [expect.clientId ?? []].flat().filter((c) => c);
+  if (clientIds.length > 0 && !clientIds.includes(claims.client_id ?? '')) throw new AcpError('unauthenticated', 'token issued for another client', { status: 401 });
   if (expect.issuer && claims.iss !== expect.issuer) throw new AcpError('unauthenticated', 'unexpected token issuer', { status: 401 });
   if (claims.exp !== undefined && claims.exp * 1000 <= expect.now.getTime()) throw new AcpError('unauthenticated', 'token expired', { status: 401 });
 }

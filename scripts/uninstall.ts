@@ -15,6 +15,7 @@ export function retainedResources(name: string, outputs: Record<string, string>)
   return [
     ...TABLE_NAMES.map((t) => `DynamoDB table ${physicalTableName(name, t)} (storage + PITR backups are billed)`),
     `S3 configuration/audit bucket ${outputs[OUTPUTS.configBucket] ?? `(acp-${name}-config-*)`} (versioned storage is billed)`,
+    `S3 Bedrock invocation-log bucket ${outputs[OUTPUTS.bedrockLogBucket] ?? `(acp-${name}-mlogs-*)`} (metadata only, 90-day expiry)`,
     'Customer-managed KMS keys, if configured (monthly key charge)',
     'CloudWatch log groups with retention (ingested data billed until expiry)',
     'Workload IAM roles created for agents under /acp/<name>/workloads/ (no charge; revoke if unused)',
@@ -54,6 +55,7 @@ export async function uninstall(deps: Deps, aws: AwsClients, opts: { name: strin
   const r = await io.exec('pnpm', cdkArgs('destroy', { name: opts.name, region: opts.region, profile: opts.profile, yes: true }), { cwd: deps.repoRoot });
   if (r.code !== 0) throw new CliError('cdk destroy failed; retained data is unaffected');
   const retained = retainedResources(opts.name, outputs);
+  io.warn(`Bedrock invocation logging for ${opts.region} is an account-wide setting and is left as it is. If it delivers to this installation's bucket and nothing else uses it, turn it off: aws bedrock delete-model-invocation-logging-configuration --region ${opts.region}`);
   if (purgeConfirmed) {
     for (const t of TABLE_NAMES) {
       try {
@@ -65,6 +67,15 @@ export async function uninstall(deps: Deps, aws: AwsClients, opts: { name: strin
     }
     const bucket = outputs[OUTPUTS.configBucket];
     if (bucket) await purgeBucket(aws, bucket);
+    const logBucket = outputs[OUTPUTS.bedrockLogBucket];
+    if (logBucket) {
+      try {
+        await purgeBucket(aws, logBucket);
+        io.log(`  deleted bucket ${logBucket}`);
+      } catch (e) {
+        io.warn(`could not delete ${logBucket}: ${(e as Error).message}`);
+      }
+    }
     io.log('Purge complete. KMS keys (if any) must be scheduled for deletion manually; log groups expire per retention.');
     return { purged: true, retained: retained.filter((x) => /KMS|log groups|IAM roles/.test(x)) };
   }

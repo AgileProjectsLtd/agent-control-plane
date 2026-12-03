@@ -15,6 +15,8 @@ import * as lifecycle from '../services/lifecycle';
 import * as permissions from '../services/permissions';
 import * as runs from '../services/runs';
 import * as gateway from '../services/gateway';
+import * as modelPermits from '../services/model-permits';
+import * as modelAccess from '../services/model-access';
 import * as approvals from '../services/approvals';
 import * as models from '../services/models';
 import * as benefits from '../services/benefits';
@@ -191,6 +193,14 @@ export const handlers: Record<string, RouteHandler> = {
   },
 
   // ---------------- lifecycle ----------------
+  'GET /api/v1/agents/{id}/model-breaker': async (rc) => {
+    const a = await scopedAgent(rc, 'agents.read');
+    return ok({ sandbox: await modelAccess.getBreaker(rc.ctx, a.agentId, 'sandbox'), production: await modelAccess.getBreaker(rc.ctx, a.agentId, 'production') });
+  },
+  'POST /api/v1/agents/{id}/model-breaker/reset': async (rc) => {
+    const a = await scopedAgent(rc, 'agents.suspend');
+    return ok(await modelAccess.resetModelBreaker(rc.ctx, a.agentId, rc.body as never, human(rc).userId, rc.requestId));
+  },
   'POST /api/v1/agents/{id}/suspend': async (rc) => {
     const a = await scopedAgent(rc, 'agents.suspend');
     const r = await lifecycle.suspendAgent(rc.ctx, a.agentId, rc.body.reason as string, human(rc).userId, rc.requestId);
@@ -415,7 +425,11 @@ export const handlers: Record<string, RouteHandler> = {
     const r = await runs.startRun(rc.ctx, workload(rc), rc.body as never, rc.requestId);
     return ok(r.body, r.replayed ? 200 : 201, r.replayed ? { replayed: true } : undefined);
   },
-  'POST /agent/v1/runs/{id}/model': async (rc) => replayAware(await gateway.invokeModel(rc.ctx, workload(rc), rc.params.id!, rc.body as never)),
+  'POST /agent/v1/runs/{id}/model-permits': async (rc) => replayAware(await modelPermits.requestModelPermit(rc.ctx, workload(rc), rc.params.id!, rc.body as never)),
+  'POST /agent/v1/runs/{id}/model-permits/{permitId}/usage': async (rc) => {
+    const r = await modelPermits.reportModelUsage(rc.ctx, workload(rc), rc.params.id!, rc.params.permitId!, rc.body as never);
+    return ok(r.body, r.status);
+  },
   'POST /agent/v1/runs/{id}/tools/{toolId}': async (rc) => replayAware(await gateway.invokeTool(rc.ctx, workload(rc), rc.params.id!, rc.params.toolId!, rc.body as never)),
   'GET /agent/v1/runs/{id}/actions/{actionId}': async (rc) => ok(await gateway.getActionForWorkload(rc.ctx, workload(rc), rc.params.id!, rc.params.actionId!)),
   'POST /agent/v1/runs/{id}/heartbeat': async (rc) => ok(await runs.heartbeat(rc.ctx, workload(rc), rc.params.id!, (rc.body.events as never) ?? []), 202),

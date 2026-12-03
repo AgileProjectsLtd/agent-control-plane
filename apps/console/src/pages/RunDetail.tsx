@@ -58,7 +58,7 @@ export function RunDetailPage() {
         </dl>
       </section>
       <Table
-        caption="Action trace (gateway-observed)"
+        caption="Action trace (decisions, permits and reported usage)"
         rows={actions}
         rowKey={(a) => a.actionId}
         empty={<EmptyState title="No controlled actions" />}

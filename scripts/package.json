@@ -18,6 +18,10 @@
     "@aws-sdk/client-iam": "3.1183.0",
     "@aws-sdk/client-cognito-identity-provider": "3.1183.0",
     "@aws-sdk/client-lambda": "3.1183.0",
-    "@acp/demo": "workspace:*"
+    "@acp/demo": "workspace:*",
+    "@acp/sdk-js": "workspace:*",
+    "@aws-sdk/client-organizations": "3.1183.0",
+    "@aws-sdk/client-scheduler": "3.1183.0",
+    "@aws-sdk/client-cloudwatch-logs": "3.1183.0"
   }
 }

@@ -3,10 +3,11 @@
 import { describe, expect, it } from 'vitest';
 import { createHarness } from '../../scripts/local/harness';
 import { agentCardMarkdown, externalAgentRun, governedReleaseScenario, ARTIFACT_B64, FUNCTION_ARN } from '../../scripts/local/scenario';
-import { activateDoc, activeMarkdown, prompt } from './helpers';
-import { reportingService, budgetService, approvalService } from '@acp/core';
+import { activateDoc, activeMarkdown } from './helpers';
+import { reportingService, budgetService, approvalService, modelPermitService } from '@acp/core';
 
-const modelBody = (key: string, model = 'demo-model') => ({ model, messages: [{ role: 'user', content: [{ text: prompt }] }], maxOutputTokens: 128, idempotencyKey: key });
+// ACP never calls a model: agents ask for a permit, call the model themselves, then report usage.
+const permitBody = (key: string, model = 'demo-model') => ({ model, maxInputTokens: 500, maxOutputTokens: 128, idempotencyKey: key });
 
 describe('A03 idempotent seeding preserves customer edits', () => {
   it('re-seeding inserts only missing defaults', async () => {
@@ -57,7 +58,7 @@ describe('A06 / A36 workload identity', () => {
     const prodRun = await h.role(s.prodRoleArn, s.prodRoleId).post('/agent/v1/runs', { idempotencyKey: 'p1' });
     expect(prodRun.body.data.stage).toBe('production');
     const sbx = h.role(s.sandboxRoleArn, s.sandboxRoleId);
-    const cross = await sbx.post(`/agent/v1/runs/${prodRun.body.data.runId}/model`, modelBody('k1'));
+    const cross = await sbx.post(`/agent/v1/runs/${prodRun.body.data.runId}/model-permits`, permitBody('k1'));
     expect(cross.status).toBe(404);
   });
   it('detects role deletion and recreation via principal id', async () => {
@@ -76,23 +77,76 @@ describe('A06 / A36 workload identity', () => {
   });
 });
 
-describe('A07 / A08 model gateway', () => {
-  it('blocks disallowed models before any provider call', async () => {
+describe('A07 / A08 model permits', () => {
+  it('refuses permits for disallowed models', async () => {
     const h = await createHarness();
     const s = await governedReleaseScenario(h);
     const agent = h.role(s.prodRoleArn, s.prodRoleId);
     const run = (await agent.post('/agent/v1/runs', { idempotencyKey: 'r' })).body.data.runId;
-    const before = h.ctx.synthetic.calls;
-    const r = await agent.post(`/agent/v1/runs/${run}/model`, modelBody('m1', 'primary-model'));
+    const r = await agent.post(`/agent/v1/runs/${run}/model-permits`, permitBody('m1', 'primary-model'));
     expect(r.status).toBe(403);
     expect(r.body.error.code).toBe('model_not_granted');
-    expect(h.ctx.synthetic.calls).toBe(before);
     // Disabling the granted model blocks it too.
     const models = (await activeMarkdown(h, 'models')).replace(/enabled: true/, 'enabled: false');
     await activateDoc(h, 'models', models);
-    const r2 = await agent.post(`/agent/v1/runs/${run}/model`, modelBody('m2'));
+    const r2 = await agent.post(`/agent/v1/runs/${run}/model-permits`, permitBody('m2'));
     expect(r2.body.error.code).toBe('model_disabled');
-    expect(h.ctx.synthetic.calls).toBe(before);
+  });
+  it('issues a permit with the worst-case reservation, then settles the reported usage', async () => {
+    const h = await createHarness();
+    const s = await governedReleaseScenario(h);
+    const agent = h.role(s.prodRoleArn, s.prodRoleId);
+    const run = (await agent.post('/agent/v1/runs', { idempotencyKey: 'r' })).body.data.runId;
+    const p = await agent.post(`/agent/v1/runs/${run}/model-permits`, permitBody('m1'));
+    expect(p.status, p.text).toBe(201);
+    expect(p.body.data).toMatchObject({ decision: 'allow', maxInputTokens: 500, maxOutputTokens: 128, requestMetadata: { acpPermitId: p.body.data.permitId, acpRunId: run }, model: { ref: 'demo-model', synthetic: true } });
+    // Replaying the same idempotency key returns the same permit.
+    const again = await agent.post(`/agent/v1/runs/${run}/model-permits`, permitBody('m1'));
+    expect(again.body.data.permitId).toBe(p.body.data.permitId);
+    const u = await agent.post(`/agent/v1/runs/${run}/model-permits/${p.body.data.permitId}/usage`, { status: 'succeeded', inputTokens: 120, outputTokens: 40, latencyMs: 300 });
+    expect(u.status, u.text).toBe(200);
+    expect(u.body.data).toMatchObject({ status: 'settled', usage: { inputTokens: 120, outputTokens: 40, tokensSource: 'synthetic' } });
+    const dup = await agent.post(`/agent/v1/runs/${run}/model-permits/${p.body.data.permitId}/usage`, { status: 'succeeded', inputTokens: 120, outputTokens: 40 });
+    expect(dup.body.data.status).toBe('already_settled');
+    const action = await agent.get(`/agent/v1/runs/${run}/actions/${p.body.data.permitId}`);
+    expect(action.body.data.status).toBe('succeeded');
+    // A missing permit is not found; unknown fields are rejected.
+    expect((await agent.post(`/agent/v1/runs/${run}/model-permits/act_missing/usage`, { status: 'succeeded' })).status).toBe(404);
+    expect((await agent.post(`/agent/v1/runs/${run}/model-permits`, { ...permitBody('m9'), messages: [] })).status).toBe(422);
+  });
+  it('releases the reservation when the model was not called, and trips the breaker when usage exceeds the permit', async () => {
+    const h = await createHarness();
+    const s = await governedReleaseScenario(h);
+    const agent = h.role(s.prodRoleArn, s.prodRoleId);
+    const run = (await agent.post('/agent/v1/runs', { idempotencyKey: 'r' })).body.data.runId;
+    const p1 = (await agent.post(`/agent/v1/runs/${run}/model-permits`, permitBody('n1'))).body.data;
+    expect((await agent.post(`/agent/v1/runs/${run}/model-permits/${p1.permitId}/usage`, { status: 'not_called' })).body.data.status).toBe('released');
+    const p2 = (await agent.post(`/agent/v1/runs/${run}/model-permits`, permitBody('n2'))).body.data;
+    await agent.post(`/agent/v1/runs/${run}/model-permits/${p2.permitId}/usage`, { status: 'succeeded', inputTokens: 501, outputTokens: 10 });
+    const refused = await agent.post(`/agent/v1/runs/${run}/model-permits`, permitBody('n3'));
+    expect(refused.status).toBe(403);
+    expect(refused.body.error.code).toBe('model_access_suspended');
+    const breaker = await h.as('cto').get(`/api/v1/agents/${s.agentId}/model-breaker`);
+    expect(breaker.body.data.production).toMatchObject({ tripped: true, reason: 'permit_exceeded' });
+    // Reset needs an authorised operator and a reason; then permits resume.
+    expect((await h.as('owner').post(`/api/v1/agents/${s.agentId}/model-breaker/reset`, { stage: 'production', reason: 'investigated' })).status).toBe(403);
+    expect((await h.as('cto').post(`/api/v1/agents/${s.agentId}/model-breaker/reset`, { stage: 'production', reason: 'investigated' })).status).toBe(200);
+    expect((await agent.post(`/agent/v1/runs/${run}/model-permits`, permitBody('n4'))).status).toBe(201);
+  });
+  it('charges an unreported permit in full when it expires', async () => {
+    const now = { t: new Date('2026-12-01T10:00:00Z') };
+    const h = await createHarness({ clock: { now: () => new Date(now.t.getTime()) } });
+    const s = await governedReleaseScenario(h);
+    const agent = h.role(s.prodRoleArn, s.prodRoleId);
+    const run = (await agent.post('/agent/v1/runs', { idempotencyKey: 'r' })).body.data.runId;
+    const p = (await agent.post(`/agent/v1/runs/${run}/model-permits`, permitBody('e1'))).body.data;
+    expect(await modelPermitService.expireModelPermits(h.ctx)).toBe(0);
+    now.t = new Date(now.t.getTime() + 16 * 60_000);
+    expect(await modelPermitService.expireModelPermits(h.ctx)).toBe(1);
+    const action = (await agent.get(`/agent/v1/runs/${run}/actions/${p.permitId}`)).body.data;
+    expect(action).toMatchObject({ status: 'expired', reason: 'permit_expired', usage: { tokensSource: 'unreported_worst_case', costMicroUsd: p.reservedMicroUsd } });
+    const late = await agent.post(`/agent/v1/runs/${run}/model-permits/${p.permitId}/usage`, { status: 'succeeded', inputTokens: 1, outputTokens: 1 });
+    expect(late.body.error.code).toBe('permit_expired');
   });
   it('rejects unknown model origin when policy requires a known jurisdiction', async () => {
     const h = await createHarness();
@@ -104,21 +158,20 @@ describe('A07 / A08 model gateway', () => {
     );
     const agent = h.role(s.prodRoleArn, s.prodRoleId);
     const run = (await agent.post('/agent/v1/runs', { idempotencyKey: 'r' })).body.data.runId;
-    const r = await agent.post(`/agent/v1/runs/${run}/model`, modelBody('m1'));
+    const r = await agent.post(`/agent/v1/runs/${run}/model-permits`, permitBody('m1'));
     expect(r.status).toBe(403);
     expect(r.body.error.code).toBe('policy_denied');
     expect(r.body.error.details.rule).toBe('model-jurisdiction/known-origin');
   });
-  it('rejects multimodal input and oversize output caps', async () => {
+  it('rejects oversize token caps', async () => {
     const h = await createHarness();
     const s = await governedReleaseScenario(h);
     const agent = h.role(s.prodRoleArn, s.prodRoleId);
     const run = (await agent.post('/agent/v1/runs', { idempotencyKey: 'r' })).body.data.runId;
-    const img = await agent.post(`/agent/v1/runs/${run}/model`, { ...modelBody('m1'), messages: [{ role: 'user', content: [{ image: { format: 'png' } }] }] });
-    expect(img.body.error.code).toBe('unsupported_input');
-    const big = await agent.post(`/agent/v1/runs/${run}/model`, { ...modelBody('m2'), maxOutputTokens: 100000 });
-    expect(big.status).toBe(422);
+    expect((await agent.post(`/agent/v1/runs/${run}/model-permits`, { ...permitBody('m2'), maxOutputTokens: 100000 })).status).toBe(422);
+    expect((await agent.post(`/agent/v1/runs/${run}/model-permits`, { ...permitBody('m3'), maxInputTokens: 0 })).status).toBe(422);
   });
+
 });
 
 describe('A09 / A10 tool gateway', () => {
@@ -203,7 +256,7 @@ describe('A12 / A29 / A40 suspension and revocation', () => {
     const ap = (await h.as('approver').get(`/api/v1/approvals/${run.approvalId}`)).body.data;
     expect(ap.state).toBe('cancelled');
     const agent = h.role(s.prodRoleArn, s.prodRoleId);
-    const r = await agent.post(`/agent/v1/runs/${run.runId}/model`, modelBody('after'));
+    const r = await agent.post(`/agent/v1/runs/${run.runId}/model-permits`, permitBody('after'));
     expect(r.body.error.code).toBe('agent_suspended');
     // Suspended agent may still report completion of in-flight work.
     expect((await agent.post(`/agent/v1/runs/${run.runId}/complete`, { technicalStatus: 'cancelled' })).status).toBe(200);
@@ -252,22 +305,6 @@ describe('A13 concurrent budget reservations', () => {
 });
 
 describe('A14 ambiguous outcomes are recorded and not repeated', () => {
-  it('provider timeout → outcome_unknown, reservation retained, replay does not call provider', async () => {
-    const h = await createHarness();
-    const s = await governedReleaseScenario(h);
-    const agent = h.role(s.prodRoleArn, s.prodRoleId);
-    const run = (await agent.post('/agent/v1/runs', { idempotencyKey: 'r' })).body.data.runId;
-    h.ctx.synthetic.failNext = 'ambiguous';
-    const r = await agent.post(`/agent/v1/runs/${run}/model`, modelBody('amb'));
-    expect(r.status).toBe(502);
-    expect(r.body.error.code).toBe('outcome_unknown');
-    const calls = h.ctx.synthetic.calls;
-    const replay = await agent.post(`/agent/v1/runs/${run}/model`, modelBody('amb'));
-    expect(replay.body.error.code).toBe('outcome_unknown');
-    expect(h.ctx.synthetic.calls).toBe(calls);
-    const health = await h.as('admin').get('/api/v1/health');
-    expect(health.body.data.checks.find((c: any) => c.name === 'ambiguous-reservations').ok).toBe(false);
-  });
   it('ambiguous approved email dispatch is marked outcome_unknown and not retried', async () => {
     const h = await createHarness({ queue: true });
     const s = await governedReleaseScenario(h);
@@ -485,12 +522,10 @@ describe('A26 fail closed', () => {
     const agent = h.role(s.prodRoleArn, s.prodRoleId);
     const run = (await agent.post('/agent/v1/runs', { idempotencyKey: 'r' })).body.data.runId;
     h.ctx.store.unavailable = true;
-    const before = h.ctx.synthetic.calls;
-    const m = await agent.post(`/agent/v1/runs/${run}/model`, modelBody('m'));
+    const m = await agent.post(`/agent/v1/runs/${run}/model-permits`, permitBody('m'));
     const t = await agent.post(`/agent/v1/runs/${run}/tools/fixture-invoices`, { input: { resourceId: 'inv-1001' }, idempotencyKey: 't' });
     expect(m.status).toBe(503);
     expect(t.status).toBe(503);
-    expect(h.ctx.synthetic.calls).toBe(before);
   });
 });
 

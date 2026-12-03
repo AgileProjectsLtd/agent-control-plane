@@ -1,0 +1,420 @@
+{
+ "formatVersion": "v1.0",
+ "disclaimer": "Trimmed fixture of the public AWS Price List (AmazonBedrock, ap-southeast-1); see scripts/test/fleet-pricing.test.ts",
+ "offerCode": "AmazonBedrock",
+ "version": "20261201175412",
+ "publicationDate": "2026-12-01T17:54:12Z",
+ "products": {
+  "JJSEVB7DEFF8RNMU": {
+   "sku": "JJSEVB7DEFF8RNMU",
+   "productFamily": "Amazon Bedrock",
+   "attributes": {
+    "servicecode": "AmazonBedrock",
+    "location": "Asia Pacific (Singapore)",
+    "locationType": "AWS Region",
+    "usagetype": "APS1-NovaMicro-output-tokens-batch",
+    "operation": "",
+    "feature": "Batch Inference",
+    "inferenceType": "Output tokens",
+    "model": "Nova Micro",
+    "regionCode": "ap-southeast-1",
+    "servicename": "Amazon Bedrock"
+   }
+  },
+  "VW36JT5H8Z4ECTY3": {
+   "sku": "VW36JT5H8Z4ECTY3",
+   "productFamily": "Amazon Bedrock",
+   "attributes": {
+    "servicecode": "AmazonBedrock",
+    "location": "Asia Pacific (Singapore)",
+    "locationType": "AWS Region",
+    "usagetype": "APS1-NovaLite-cache-read-input-token-count",
+    "operation": "",
+    "feature": "On-demand Inference",
+    "inferenceType": "Prompt cache read input tokens",
+    "model": "Nova Lite",
+    "regionCode": "ap-southeast-1",
+    "servicename": "Amazon Bedrock"
+   }
+  },
+  "VZHPZBZDSTK6X8JY": {
+   "sku": "VZHPZBZDSTK6X8JY",
+   "productFamily": "Amazon Bedrock",
+   "attributes": {
+    "servicecode": "AmazonBedrock",
+    "location": "Asia Pacific (Singapore)",
+    "locationType": "AWS Region",
+    "usagetype": "APS1-NovaLite-input-tokens",
+    "operation": "",
+    "feature": "On-demand Inference",
+    "inferenceType": "Input tokens",
+    "model": "Nova Lite",
+    "regionCode": "ap-southeast-1",
+    "servicename": "Amazon Bedrock"
+   }
+  },
+  "Y522H4JMZEFUVZ9P": {
+   "sku": "Y522H4JMZEFUVZ9P",
+   "productFamily": "Amazon Bedrock",
+   "attributes": {
+    "servicecode": "AmazonBedrock",
+    "location": "Asia Pacific (Singapore)",
+    "locationType": "AWS Region",
+    "usagetype": "APS1-NovaMicro-cache-read-input-token-count",
+    "operation": "",
+    "feature": "On-demand Inference",
+    "inferenceType": "Prompt cache read input tokens",
+    "model": "Nova Micro",
+    "regionCode": "ap-southeast-1",
+    "servicename": "Amazon Bedrock"
+   }
+  },
+  "4KEEE3KE8SAX8673": {
+   "sku": "4KEEE3KE8SAX8673",
+   "productFamily": "Amazon Bedrock",
+   "attributes": {
+    "servicecode": "AmazonBedrock",
+    "location": "Asia Pacific (Singapore)",
+    "locationType": "AWS Region",
+    "usagetype": "APS1-NovaMicro-input-tokens",
+    "operation": "",
+    "feature": "On-demand Inference",
+    "inferenceType": "Input tokens",
+    "model": "Nova Micro",
+    "regionCode": "ap-southeast-1",
+    "servicename": "Amazon Bedrock"
+   }
+  },
+  "8ZARPNED4P2CRQ3C": {
+   "sku": "8ZARPNED4P2CRQ3C",
+   "productFamily": "Amazon Bedrock",
+   "attributes": {
+    "servicecode": "AmazonBedrock",
+    "location": "Asia Pacific (Singapore)",
+    "locationType": "AWS Region",
+    "usagetype": "APS1-NovaMicro-output-tokens",
+    "operation": "",
+    "feature": "On-demand Inference",
+    "inferenceType": "Output tokens",
+    "model": "Nova Micro",
+    "regionCode": "ap-southeast-1",
+    "servicename": "Amazon Bedrock"
+   }
+  },
+  "GPQCM3SSE42C94UC": {
+   "sku": "GPQCM3SSE42C94UC",
+   "productFamily": "Amazon Bedrock",
+   "attributes": {
+    "servicecode": "AmazonBedrock",
+    "location": "Asia Pacific (Singapore)",
+    "locationType": "AWS Region",
+    "usagetype": "APS1-NovaMicro-input-tokens-batch",
+    "operation": "",
+    "feature": "Batch Inference",
+    "inferenceType": "Input tokens",
+    "model": "Nova Micro",
+    "regionCode": "ap-southeast-1",
+    "servicename": "Amazon Bedrock"
+   }
+  },
+  "77Q5DDAZRCC2Y4MK": {
+   "sku": "77Q5DDAZRCC2Y4MK",
+   "productFamily": "Amazon Bedrock",
+   "attributes": {
+    "servicecode": "AmazonBedrock",
+    "location": "Asia Pacific (Singapore)",
+    "locationType": "AWS Region",
+    "usagetype": "APS1-NovaLite-input-tokens-batch",
+    "operation": "",
+    "feature": "Batch Inference",
+    "inferenceType": "Input tokens",
+    "model": "Nova Lite",
+    "regionCode": "ap-southeast-1",
+    "servicename": "Amazon Bedrock"
+   }
+  },
+  "4EKJAQJ2B86NTSVN": {
+   "sku": "4EKJAQJ2B86NTSVN",
+   "productFamily": "Amazon Bedrock",
+   "attributes": {
+    "servicecode": "AmazonBedrock",
+    "location": "Asia Pacific (Singapore)",
+    "locationType": "AWS Region",
+    "usagetype": "APS1-NovaLite-output-tokens",
+    "operation": "",
+    "feature": "On-demand Inference",
+    "inferenceType": "Output tokens",
+    "model": "Nova Lite",
+    "regionCode": "ap-southeast-1",
+    "servicename": "Amazon Bedrock"
+   }
+  },
+  "SHWZ5N8EEX7P93K5": {
+   "sku": "SHWZ5N8EEX7P93K5",
+   "productFamily": "Amazon Bedrock",
+   "attributes": {
+    "servicecode": "AmazonBedrock",
+    "location": "Asia Pacific (Singapore)",
+    "locationType": "AWS Region",
+    "usagetype": "APS1-NovaLite-output-tokens-batch",
+    "operation": "",
+    "feature": "Batch Inference",
+    "inferenceType": "Output tokens",
+    "model": "Nova Lite",
+    "regionCode": "ap-southeast-1",
+    "servicename": "Amazon Bedrock"
+   }
+  },
+  "TF8TXK4YCEPQBDQN": {
+   "sku": "TF8TXK4YCEPQBDQN",
+   "productFamily": "Amazon Bedrock",
+   "attributes": {
+    "servicecode": "AmazonBedrock",
+    "location": "US East (N. Virginia)",
+    "locationType": "AWS Region",
+    "usagetype": "APS1-NovaMicro-input-tokens-custom-model",
+    "operation": "",
+    "feature": "Model Customization",
+    "inferenceType": "Input tokens",
+    "model": "Nova Micro",
+    "regionCode": "ap-southeast-1",
+    "servicename": "Amazon Bedrock"
+   }
+  }
+ },
+ "terms": {
+  "OnDemand": {
+   "JJSEVB7DEFF8RNMU": {
+    "JJSEVB7DEFF8RNMU.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "JJSEVB7DEFF8RNMU",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "JJSEVB7DEFF8RNMU.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "JJSEVB7DEFF8RNMU.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.000094 per 1K tokens for APS1-NovaMicro-output-tokens-batch in Asia Pacific (Singapore)",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0000940000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "VW36JT5H8Z4ECTY3": {
+    "VW36JT5H8Z4ECTY3.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "VW36JT5H8Z4ECTY3",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "VW36JT5H8Z4ECTY3.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "VW36JT5H8Z4ECTY3.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.00002025 per 1K tokens for APS1-NovaLite-cache-read-input-token-count in Asia Pacific (Singapore)",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0000202500"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "VZHPZBZDSTK6X8JY": {
+    "VZHPZBZDSTK6X8JY.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "VZHPZBZDSTK6X8JY",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "VZHPZBZDSTK6X8JY.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "VZHPZBZDSTK6X8JY.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.000081 per 1K tokens for APS1-NovaLite-input-tokens in Asia Pacific (Singapore)",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0000810000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "Y522H4JMZEFUVZ9P": {
+    "Y522H4JMZEFUVZ9P.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "Y522H4JMZEFUVZ9P",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "Y522H4JMZEFUVZ9P.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "Y522H4JMZEFUVZ9P.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.00001175 per 1K tokens for APS1-NovaMicro-cache-read-input-token-count in Asia Pacific (Singapore)",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0000117500"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "4KEEE3KE8SAX8673": {
+    "4KEEE3KE8SAX8673.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "4KEEE3KE8SAX8673",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "4KEEE3KE8SAX8673.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "4KEEE3KE8SAX8673.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.000047 per 1K tokens for APS1-NovaMicro-input-tokens in Asia Pacific (Singapore)",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0000470000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "8ZARPNED4P2CRQ3C": {
+    "8ZARPNED4P2CRQ3C.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "8ZARPNED4P2CRQ3C",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "8ZARPNED4P2CRQ3C.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "8ZARPNED4P2CRQ3C.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.000188 per 1K tokens for APS1-NovaMicro-output-tokens in Asia Pacific (Singapore)",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0001880000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "GPQCM3SSE42C94UC": {
+    "GPQCM3SSE42C94UC.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "GPQCM3SSE42C94UC",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "GPQCM3SSE42C94UC.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "GPQCM3SSE42C94UC.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.0000235 per 1K tokens for APS1-NovaMicro-input-tokens-batch in Asia Pacific (Singapore)",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0000235000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "77Q5DDAZRCC2Y4MK": {
+    "77Q5DDAZRCC2Y4MK.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "77Q5DDAZRCC2Y4MK",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "77Q5DDAZRCC2Y4MK.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "77Q5DDAZRCC2Y4MK.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.0000405 per 1K tokens for APS1-NovaLite-input-tokens-batch in Asia Pacific (Singapore)",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0000405000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "4EKJAQJ2B86NTSVN": {
+    "4EKJAQJ2B86NTSVN.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "4EKJAQJ2B86NTSVN",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "4EKJAQJ2B86NTSVN.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "4EKJAQJ2B86NTSVN.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.000324 per 1K tokens for APS1-NovaLite-output-tokens in Asia Pacific (Singapore)",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0003240000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "SHWZ5N8EEX7P93K5": {
+    "SHWZ5N8EEX7P93K5.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "SHWZ5N8EEX7P93K5",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "SHWZ5N8EEX7P93K5.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "SHWZ5N8EEX7P93K5.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.000162 per 1K tokens for APS1-NovaLite-output-tokens-batch in Asia Pacific (Singapore)",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0001620000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "TF8TXK4YCEPQBDQN": {
+    "TF8TXK4YCEPQBDQN.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "TF8TXK4YCEPQBDQN",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "TF8TXK4YCEPQBDQN.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "TF8TXK4YCEPQBDQN.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.000035 per 1K tokens for USE1-NovaMicro-input-tokens-custom-model in US East (N. Virginia)",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "1K tokens",
+       "pricePerUnit": {
+        "USD": "0.0000350000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   }
+  }
+ }
+}

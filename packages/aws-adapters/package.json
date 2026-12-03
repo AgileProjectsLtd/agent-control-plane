@@ -12,7 +12,6 @@
     "@acp/core": "workspace:*",
     "@acp/iam-policy-compiler": "workspace:*",
     "@aws-sdk/client-bedrock": "3.1183.0",
-    "@aws-sdk/client-bedrock-runtime": "3.1183.0",
     "@aws-sdk/client-cognito-identity-provider": "3.1183.0",
     "@aws-sdk/client-dynamodb": "3.1183.0",
     "@aws-sdk/client-iam": "3.1183.0",

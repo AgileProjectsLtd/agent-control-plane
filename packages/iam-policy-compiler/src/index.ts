@@ -50,12 +50,14 @@ export class IamCompileError extends Error {
   }
 }
 
-/** Direct model inference and alternative inference paths always denied to workloads. */
+/**
+ * Inference paths always denied to workloads. Synchronous model invocation (bedrock:InvokeModel and
+ * bedrock:InvokeModelWithResponseStream, which also authorise Converse and ConverseStream) is NOT in this
+ * list: it is allowed only on the exact model and inference-profile ARNs approved for the agent
+ * (see MODEL_INVOKE_ACTIONS), and the boundary caps it to model resources in this account.
+ */
+export const MODEL_INVOKE_ACTIONS = ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'];
 export const DENIED_INFERENCE_ACTIONS = [
-  'bedrock:InvokeModel',
-  'bedrock:InvokeModelWithResponseStream',
-  'bedrock:Converse',
-  'bedrock:ConverseStream',
   'bedrock:StartAsyncInvoke',
   'bedrock:CreateModelInvocationJob',
   'bedrock:InvokeAgent',
@@ -63,7 +65,10 @@ export const DENIED_INFERENCE_ACTIONS = [
   'bedrock:InvokeFlow',
   'bedrock:RetrieveAndGenerate',
   'bedrock:RetrieveAndGenerateStream',
-  'bedrock:*',
+  'bedrock:CreateModelCustomizationJob',
+  'bedrock:CreateInferenceProfile',
+  'bedrock:PutModelInvocationLoggingConfiguration',
+  'bedrock:DeleteModelInvocationLoggingConfiguration',
   'bedrock-agentcore:*',
   'sagemaker:InvokeEndpoint',
   'sagemaker:InvokeEndpointAsync',
@@ -182,6 +187,15 @@ export function compileBoundary(ctx: InstallationIamContext, boundary: Permissio
     allow.push({ Sid: 'AllowLogs', Effect: 'Allow', Action: ['logs:CreateLogGroup', 'logs:CreateLogStream', 'logs:PutLogEvents'], Resource: [`arn:${p}:logs:${ctx.region}:${ctx.accountId}:log-group:/aws/lambda/*`] });
   }
   if (caps.has('xray-write')) allow.push({ Sid: 'AllowXRay', Effect: 'Allow', Action: ['xray:PutTraceSegments', 'xray:PutTelemetryRecords'], Resource: '*' });
+  if (caps.has('bedrock-invoke')) {
+    // Ceiling only: each role is limited to its approved model ARNs by its inline policy.
+    allow.push({
+      Sid: 'CeilingBedrockInvoke',
+      Effect: 'Allow',
+      Action: MODEL_INVOKE_ACTIONS,
+      Resource: [`arn:${p}:bedrock:*::foundation-model/*`, `arn:${p}:bedrock:*:${ctx.accountId}:inference-profile/*`, `arn:${p}:bedrock:*:${ctx.accountId}:application-inference-profile/*`],
+    });
+  }
   for (const cap of ['s3-read', 'dynamodb-read', 'sqs-consume'] as const) {
     if (caps.has(cap)) allow.push({ Sid: `Ceiling${cap.replace(/(^|-)(\w)/g, (_m, _d, c: string) => c.toUpperCase())}`, Effect: 'Allow', Action: CAPABILITY_ACTIONS[cap]!.actions, Resource: '*' });
   }
@@ -191,12 +205,29 @@ export function compileBoundary(ctx: InstallationIamContext, boundary: Permissio
   return doc;
 }
 
+/** One approved model for an agent stage: the exact ARNs its workload role may invoke. */
+export interface ModelInvokeGrant {
+  ref: string;
+  /** Foundation-model ARNs: the inference Region, plus every destination Region of a cross-Region profile. */
+  foundationModelArns: string[];
+  /** When set, the model may only be invoked through this inference profile. */
+  inferenceProfileArn?: string | null;
+}
+
+// The Region may be empty: global cross-Region inference also authorises the Region-less foundation-model ARN.
+const FOUNDATION_MODEL_ARN_RE = /^arn:(aws|aws-cn|aws-us-gov):bedrock:[a-z0-9-]*::foundation-model\/[A-Za-z0-9._:-]{1,200}$/;
+const INFERENCE_PROFILE_ARN_RE = /^arn:(aws|aws-cn|aws-us-gov):bedrock:[a-z0-9-]+:\d{12}:(application-)?inference-profile\/[A-Za-z0-9._:-]{1,200}$/;
+
 export interface CompileInput {
   ctx: InstallationIamContext;
   agentId: string;
   stage: Stage;
   boundary: PermissionsBoundaryDocument;
   permissions?: AgentPermissionsDocument;
+  /** Approved models for this agent stage (model allowlist enforced by IAM). */
+  models?: ModelInvokeGrant[];
+  /** Model circuit breaker: when true, all model invocation is explicitly denied. */
+  modelAccessSuspended?: boolean;
   /** Lambda function name prefix for this workload (used to scope logs). */
   functionNamePrefix?: string;
 }
@@ -248,6 +279,7 @@ export function compileWorkloadRole(input: CompileInput): CompiledWorkloadRole {
     }
     statements.push({ Sid: `Grant${i}${g.capability.replace(/[^a-z]/g, '')}`, Effect: 'Allow', Action: spec.actions, Resource: resources });
   });
+  statements.push(...modelStatements(input, allowedCaps, problems));
   statements.push(...denyStatements(ctx, boundary.deniedServicePrefixes ?? []));
   const inlinePolicy: PolicyDocument = { Version: '2012-10-17', Statement: statements };
   const size = policySize(inlinePolicy);
@@ -295,6 +327,45 @@ export function compileWorkloadRole(input: CompileInput): CompiledWorkloadRole {
     hashes,
     desiredHash: policyHash({ roleArn, hashes, boundaryPolicyArn, tags }),
   };
+}
+
+/** Model allowlist as IAM: exact ARNs only; a tripped circuit breaker denies all invocation instead. */
+function modelStatements(input: CompileInput, allowedCaps: Set<string>, problems: string[]): PolicyStatement[] {
+  const { ctx } = input;
+  if (input.modelAccessSuspended) return [{ Sid: 'ModelCircuitBreaker', Effect: 'Deny', Action: MODEL_INVOKE_ACTIONS, Resource: '*' }];
+  const grants = input.models ?? [];
+  if (!grants.length) return [];
+  if (!allowedCaps.has('bedrock-invoke')) {
+    problems.push('approved models require the bedrock-invoke capability in the permissions boundary');
+    return [];
+  }
+  if ((input.boundary.deniedServicePrefixes ?? []).includes('bedrock')) {
+    problems.push('the permissions boundary denies the whole bedrock service prefix, which would block approved models');
+    return [];
+  }
+  const out: PolicyStatement[] = [];
+  const direct = new Set<string>();
+  grants.forEach((g, i) => {
+    for (const arn of g.foundationModelArns) {
+      if (!FOUNDATION_MODEL_ARN_RE.test(arn) || !arn.startsWith(`arn:${ctx.partition}:`)) problems.push(`model ${g.ref}: malformed foundation-model ARN ${arn}`);
+      else if (arn.includes(':bedrock:::') && !/\/global\./.test(g.inferenceProfileArn ?? '')) problems.push(`model ${g.ref}: a Region-less foundation-model ARN is only valid with a global inference profile`);
+    }
+    if (!g.inferenceProfileArn) {
+      g.foundationModelArns.forEach((a) => direct.add(a));
+      return;
+    }
+    if (!INFERENCE_PROFILE_ARN_RE.test(g.inferenceProfileArn) || !g.inferenceProfileArn.includes(`:${ctx.accountId}:`)) problems.push(`model ${g.ref}: malformed inference profile ARN ${g.inferenceProfileArn}`);
+    out.push({ Sid: `ApprovedModelProfile${i}`, Effect: 'Allow', Action: MODEL_INVOKE_ACTIONS, Resource: [g.inferenceProfileArn] });
+    out.push({
+      Sid: `ApprovedModelViaProfile${i}`,
+      Effect: 'Allow',
+      Action: MODEL_INVOKE_ACTIONS,
+      Resource: [...g.foundationModelArns].sort(),
+      Condition: { StringEquals: { 'bedrock:InferenceProfileArn': g.inferenceProfileArn } },
+    });
+  });
+  if (direct.size) out.unshift({ Sid: 'ApprovedModels', Effect: 'Allow', Action: MODEL_INVOKE_ACTIONS, Resource: [...direct].sort() });
+  return out;
 }
 
 // ---- observation and drift ----

@@ -4,12 +4,49 @@ The decisions that shape ACP, with the reasoning a contributor needs. Add a sect
 future changes must respect.
 
 ## ACP controls agents; it never runs them
-No agent runner, agent hosting, job queue for agent work, workflow interpreter or arbitrary code execution. Gateway
-functions execute individual authorised model and tool requests only; queues and schedules exist only for ACP's own
-work (approval dispatch, telemetry, aggregation, expiry, IAM reconciliation). `POST /agent/v1/runs` records a run; it
+No agent runner, agent hosting, job queue for agent work, workflow interpreter or arbitrary code execution. The tool
+gateway executes individual authorised tool requests only, and ACP never calls a model (see below); queues and
+schedules exist only for ACP's own work (approval dispatch, telemetry, aggregation, permit expiry, invocation-log
+reconciliation, IAM reconciliation). `POST /agent/v1/runs` records a run; it
 starts nothing. Evaluations run in your pipeline and are submitted as evidence; deployment and rollback are done by your
 CI/CD. CDK assertions check that ACP stacks contain no ECS, Batch, Step Functions or CodeBuild resources and that no ACP
 role can create agent functions. The reference agent is a separate CDK application (`examples/standalone-lambda-agent`).
+
+## ACP never calls a model
+Agents call Amazon Bedrock themselves, with their own workload role; no ACP function holds any model invocation
+permission, and ACP never sees prompts or outputs. Four controls replace calling the model on the agent's behalf:
+
+1. **Model allowlist as IAM.** The IAM compiler grants each agent stage `bedrock:InvokeModel` and
+   `bedrock:InvokeModelWithResponseStream` (which also authorise Converse and ConverseStream) only on the exact
+   foundation-model ARNs, and inference-profile ARN with a `bedrock:InferenceProfileArn` condition, of models that
+   are granted, enabled, approved in the catalogue and allowed by policy. Other models are simply absent. The
+   permissions boundary has a `bedrock-invoke` ceiling instead of denying the `bedrock` prefix, and still denies
+   asynchronous and batch inference, agents, flows, RetrieveAndGenerate, inference-profile creation and logging
+   changes. Model or policy changes change the desired role, so they show as drift until applied.
+2. **Permits.** `POST /agent/v1/runs/{id}/model-permits` checks identity, release, suspension, the circuit breaker,
+   grant, catalogue approval, policy and per-run limits, reserves the worst-case cost and returns a permit for one call
+   with request metadata to pass to Bedrock. The agent reports usage to settle it; unreported permits expire after
+   15 minutes and are charged in full.
+3. **Independent check.** Bedrock model invocation logging, set account-wide per Region by an explicit operator
+   command to deliver metadata only to an installation bucket, is reconciled against permits: unreported permits are
+   settled from the log, extra usage and unpermitted calls are charged. Calls by roles not bound to an ACP agent are
+   ignored.
+4. **Circuit breaker.** Any violation refuses new permits for the agent stage and, for ACP-owned roles, applies an
+   explicit IAM deny on model invocation until an operator resets it.
+
+`managed` model coverage needs both verified IAM and verified invocation logging; simulated evidence never counts.
+
+**Why.** Calling the model put ACP on the critical path of every agent's inference: its availability and latency
+became the agent's, streaming, tool use and multimodal content had to be re-implemented in ACP and always lagged
+Bedrock, and one ACP function needed broad Bedrock invocation permission. With permits, ACP decides and accounts but
+never handles prompts or responses.
+
+**Trade-off.** Calling the model on the agent's behalf gave a hard cap: no call happened without a reservation. Now a
+misbehaving agent can overspend for the few minutes it takes Bedrock to deliver logs and IAM to propagate; per-call
+output limits are trusted and then verified; the permit step is cooperative, so skipping it is caught afterwards,
+not prevented; and invocation logging is account-wide and can be turned off by account administrators, which doctor
+and maintenance detect but cannot prevent. Log delivery with all content delivery off, IAM enforcement and propagation
+timing have not yet been verified on AWS.
 
 ## TypeScript monorepo with a pinned toolchain
 pnpm workspaces with exact versions and a committed lockfile. TypeScript 6.0.x (typescript-eslint and other tools do
@@ -57,11 +94,13 @@ stage, and each agent stage has at most one active workload binding. The request
 confirmed on AWS; if they prove unstable, a Lambda authorizer will do the same resolution.
 
 ## Budget reservations
-Money is integer micro-USD. Before each gateway model call ACP reserves a worst-case amount (input bounded by UTF-8 byte
-length plus per-message overhead; output by the requested maximum, capped) against organisation and agent-stage
-monthly counters. Unknown prices deny the request, and live inference requires administrator-confirmed budgets.
-Settlement is idempotent; definitive provider rejections release the reservation; ambiguous outcomes keep it until an
-operator reconciles. This bounds controlled spend; it is not an AWS account spending cap.
+Money is integer micro-USD. When it issues a model permit ACP reserves a worst-case amount (the permit's maximum input
+and output tokens, each capped per model, at catalogue prices) against organisation and agent-stage monthly counters.
+Unknown prices deny the permit, and live models require administrator-confirmed budgets. The usage report settles the
+reservation idempotently; `not_called` releases it; an unreported permit is charged in full at expiry.
+Reconciliation with Bedrock's invocation logs settles unreported permits from the log and charges extra usage and
+unpermitted calls as adjustments, which may take spend past a limit and then trip the circuit breaker. This bounds
+permitted spend; it is not an AWS account spending cap.
 
 ## Approvals bound to the exact payload, dispatched via an outbox
 An approval stores the normalised payload and its hash; the approver submits the hash they reviewed. State changes are
@@ -76,15 +115,16 @@ them, which is idempotent by construction; `reconcileDay` checks totals against 
 small snapshots only. Aggregation failure never affects enforcement. Very large estates will need incremental rollups.
 
 ## Synthetic providers are always labelled
-`synthetic-demo` models are usable only in demo inference mode, never call a model and report zero cost; every response
-and usage event is labelled synthetic. Simulated adapters (IAM controller, deployment verifier, directory, email,
-queues) report `simulated: true`, and simulated IAM evidence never yields `managed` coverage. The local server is
-labelled "local demo" and is never packaged into an AWS deployment.
+`synthetic-demo` models are usable only in demo inference mode; there is no model behind them, permits for them are
+marked synthetic and cost zero, and every usage event is labelled synthetic. Simulated adapters (IAM controller,
+deployment verifier, directory, email, queues) report `simulated: true`, and simulated IAM evidence never yields
+`managed` coverage. The local server is labelled "local demo" and is never packaged into an AWS deployment.
 
 ## Idempotency without storing model output
-Idempotency records store the request hash and a result envelope, never prompts or model output. Replaying a completed
-model call returns its metadata with `output: null` without calling the provider again; the same key with a different
-payload returns 409. Transient failures before any side effect delete the record so the client can retry.
+Idempotency records store the request hash and a result envelope, never prompts or model output (ACP never has
+them). Replaying a permit request returns the same permit, so a retried request never reserves twice or grants a
+second call; reporting usage again returns `already_settled`. The same key with a different payload returns 409.
+Transient failures before any side effect delete the record so the client can retry.
 
 ## Release verification through the Lambda code hash
 A release records the SHA-256 of its deployment package; ACP compares it with the hash reported by your pipeline and

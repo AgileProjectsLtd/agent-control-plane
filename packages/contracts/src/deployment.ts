@@ -12,6 +12,8 @@ export const TABLE_NAMES = ['registry', 'config', 'runs', 'approvals', 'ledger',
 export const tablePrefix = (installationName: string) => `acp-${installationName}-`;
 export const physicalTableName = (installationName: string, table: (typeof TABLE_NAMES)[number]) => `${tablePrefix(installationName)}${table}`;
 export const secretPrefix = (installationName: string) => `acp/${installationName}/`;
+/** S3 bucket receiving Amazon Bedrock model invocation logs (metadata only); under the ACP prefix, so workloads are denied it. */
+export const bedrockLogBucketName = (installationName: string, accountId: string, region: string) => `acp-${installationName}-mlogs-${accountId}-${region}`;
 
 /** Ops Lambda (operator-invoked with AWS credentials; never exposed via API Gateway). */
 export const opsFunctionName = (installationName: string) => `acp-${installationName}-ops`;
@@ -32,8 +34,11 @@ export const OUTPUTS = {
   agentApiId: 'AgentApiId',
   userPoolId: 'UserPoolId',
   userPoolClientId: 'UserPoolClientId',
+  /** Only present when installed with --automation-client (scripted test users; ADMIN_USER_PASSWORD_AUTH only). */
+  automationClientId: 'AutomationClientId',
   cognitoDomain: 'CognitoDomain',
   configBucket: 'ConfigBucketName',
+  bedrockLogBucket: 'BedrockLogBucketName',
   consoleBucket: 'ConsoleBucketName',
   distributionId: 'DistributionId',
   opsFunction: 'OpsFunctionName',
@@ -49,6 +54,7 @@ export const LAMBDA_ENV = {
   agentApiId: 'ACP_AGENT_API_ID',
   userPoolId: 'ACP_USER_POOL_ID',
   userPoolClientId: 'ACP_USER_POOL_CLIENT_ID',
+  automationClientId: 'ACP_AUTOMATION_CLIENT_ID',
   issuer: 'ACP_JWT_ISSUER',
   approvalsQueueUrl: 'ACP_APPROVALS_QUEUE_URL',
   telemetryQueueUrl: 'ACP_TELEMETRY_QUEUE_URL',
@@ -56,6 +62,7 @@ export const LAMBDA_ENV = {
   boundaryPolicyArn: 'ACP_BOUNDARY_POLICY_ARN',
   version: 'ACP_VERSION',
   sesConfigurationSet: 'ACP_SES_CONFIGURATION_SET',
+  bedrockLogBucket: 'ACP_BEDROCK_LOG_BUCKET',
 } as const;
 
 export const RESOURCE_TAGS = (installationName: string, environment: string) => ({

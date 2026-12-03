@@ -5,6 +5,7 @@ import { CloudFormationClient, DescribeStacksCommand } from '@aws-sdk/client-clo
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { LambdaClient, InvokeCommand } from '@aws-sdk/client-lambda';
 import { S3Client } from '@aws-sdk/client-s3';
+import { BedrockClient } from '@aws-sdk/client-bedrock';
 import { STSClient, GetCallerIdentityCommand } from '@aws-sdk/client-sts';
 import { fromNodeProviderChain } from '@aws-sdk/credential-providers';
 import { OUTPUTS, STACKS, opsFunctionName, stackName, type OpsAction } from '@acp/contracts';
@@ -23,12 +24,14 @@ export interface AwsClients {
   lambda: Sendable;
   dynamodb: Sendable;
   s3: Sendable;
+  /** Bedrock control-plane metadata only (invocation logging configuration); never inference. */
+  bedrock?: Sendable;
 }
 
 export function createAwsClients(region: string, profile?: string): AwsClients {
   const credentials = fromNodeProviderChain(profile ? { profile } : {});
   const cfg = { region, credentials };
-  return { region, sts: new STSClient(cfg), cfn: new CloudFormationClient(cfg), lambda: new LambdaClient(cfg), dynamodb: new DynamoDBClient(cfg), s3: new S3Client(cfg) };
+  return { region, sts: new STSClient(cfg), cfn: new CloudFormationClient(cfg), lambda: new LambdaClient(cfg), dynamodb: new DynamoDBClient(cfg), s3: new S3Client(cfg), bedrock: new BedrockClient(cfg) };
 }
 
 export interface CallerIdentity {

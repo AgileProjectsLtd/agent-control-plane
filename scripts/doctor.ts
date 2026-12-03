@@ -24,6 +24,17 @@ export async function doctor(deps: Deps, aws: AwsClients, name: string): Promise
       checks.push({ name: 'ops doctor', ok: false, detail: (e as Error).message });
     }
   }
+  // Model usage is checked against Bedrock's invocation logs; without them unpermitted calls go unnoticed.
+  if (aws.bedrock) {
+    try {
+      const { checkBedrockLogging } = await import('./bedrock-logging');
+      const id = await (await import('./lib/aws')).callerIdentity(aws);
+      const l = await checkBedrockLogging(aws, name, id.account);
+      checks.push({ name: 'bedrock invocation logging', ok: l.ok, detail: l.ok ? l.detail : `${l.detail} (pnpm ac bedrock-logging --enable)` });
+    } catch (e) {
+      checks.push({ name: 'bedrock invocation logging', ok: false, detail: (e as Error).message });
+    }
+  }
   const report = { ok: checks.every((c) => c.ok), stacks: stackRows, checks };
   for (const c of checks) deps.io.log(`${c.ok ? 'ok  ' : 'FAIL'} ${c.name}: ${c.detail}`);
   deps.io.log(report.ok ? '\nAll checks passed.' : '\nSome checks failed. Doctor never applies destructive fixes; see docs/operations.');

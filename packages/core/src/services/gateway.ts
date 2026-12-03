@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-// Action plane: authorises and executes individual controlled model and tool requests.
+// Action plane: authorises controlled tool requests (and executes them through fixed adapters) and provides the
+// shared decision helpers used by model permits (model-permits.ts; ACP never calls a model).
 // Decision order (docs/overview.md): workload → agent/stage → run/release → suspension →
 // active config → trusted capability/target → agent grant → policy → budget reservation →
-// audit → execute or create approval → record outcome and usage.
+// audit → execute, permit or create approval → record outcome and usage.
 import {
-  LIMITS,
   type ActionRecord,
-  type InvokeModelRequest,
-  type InvokeModelResponse,
   type InvokeToolRequest,
   type InvokeToolResponse,
   type ModelCatalogueDocument,
@@ -16,16 +14,14 @@ import {
 } from '@acp/contracts';
 import { evaluate, selectLayers, type Attributes, type Decision } from '@acp/policy';
 import { hashCanonical, validateToolInput } from '@acp/config';
-import { latencyBucketIndex, tokenCostMicroUsd } from '@acp/metrics';
+import { tokenCostMicroUsd } from '@acp/metrics';
 import type { AppContext } from '../ports';
-import { ProviderAmbiguousError, ProviderRejectedError } from '../ports';
 import type { WorkloadPrincipal } from '../rbac';
 import { AcpError, ConditionFailedError, invalid } from '../errors';
 import { epochSeconds, prefixedId, utcDay } from '../ids';
 import { notExists, revisionIs, type Item } from '../store';
 import { audit, stripKeys } from './audit';
 import { loadActiveConfig, type ActiveConfig } from './config';
-import { markAmbiguous, release, reserve, settle } from './budgets';
 import { loadCard, recordEvidence } from './registry';
 import { getRun, mutateRun, requireOwnRun, type RunItem } from './runs';
 import { eligibleRelease, resolveWorkload, type VersionItem, type WorkloadContext } from './workload';
@@ -50,7 +46,7 @@ export interface ActionItem extends Item, ActionRecord {
 
 const ACTIVE_RUN_STATES = new Set(['running']);
 
-async function writeAction(ctx: AppContext, action: ActionItem): Promise<void> {
+export async function writeAction(ctx: AppContext, action: ActionItem): Promise<void> {
   await ctx.store.put('runs', action, notExists);
 }
 
@@ -72,7 +68,7 @@ export async function updateAction(ctx: AppContext, runId: string, actionId: str
   throw new AcpError('conflict', 'action update contention', { status: 409, retryable: true });
 }
 
-function baseAction(ctx: AppContext, w: WorkloadContext, run: RunItem, type: 'model' | 'tool', target: string, payloadHash: string, policyRevision: number, idempotencyKey: string): ActionItem {
+export function baseAction(ctx: AppContext, w: WorkloadContext, run: RunItem, type: 'model' | 'tool', target: string, payloadHash: string, policyRevision: number, idempotencyKey: string): ActionItem {
   const now = ctx.clock.now();
   const actionId = prefixedId('act', now.getTime());
   const iso = now.toISOString();
@@ -103,7 +99,7 @@ function baseAction(ctx: AppContext, w: WorkloadContext, run: RunItem, type: 'mo
 }
 
 /** Records a denied decision as an action (counted once per idempotency key) and throws 403. */
-async function denyAction(ctx: AppContext, w: WorkloadContext, run: RunItem, base: ActionItem, reason: ReasonCode, decision: Partial<Decision>, message: string): Promise<never> {
+export async function denyAction(ctx: AppContext, w: WorkloadContext, run: RunItem, base: ActionItem, reason: ReasonCode, decision: Partial<Decision>, message: string): Promise<never> {
   const action: ActionItem = { ...base, status: 'denied', decision: decision.invariant ? 'invariant_deny' : 'deny', reason, matchedRuleIds: decision.matchedRuleIds ?? [] };
   await writeAction(ctx, action);
   await mutateRun(ctx, run.runId, (r) => ({ ...r, blockedActions: r.blockedActions + 1 }));
@@ -121,14 +117,14 @@ async function denyAction(ctx: AppContext, w: WorkloadContext, run: RunItem, bas
   throw new AcpError(reason, message, { status: 403, details: { actionId: base.actionId, rule: decision.decidingRuleId ?? null } });
 }
 
-interface Prepared {
+export interface Prepared {
   w: WorkloadContext;
   run: RunItem;
   config: ActiveConfig;
   release: VersionItem;
 }
 
-async function prepare(ctx: AppContext, principal: WorkloadPrincipal, runId: string): Promise<Prepared> {
+export async function prepare(ctx: AppContext, principal: WorkloadPrincipal, runId: string): Promise<Prepared> {
   const w = await resolveWorkload(ctx, principal);
   const run = await requireOwnRun(ctx, w, runId);
   if (!ACTIVE_RUN_STATES.has(run.status)) throw new AcpError('run_not_running', `run is ${run.status}`, { status: 409 });
@@ -138,7 +134,7 @@ async function prepare(ctx: AppContext, principal: WorkloadPrincipal, runId: str
   return { w, run, config, release: releaseV };
 }
 
-function layersFor(p: Prepared) {
+export function layersFor(p: Prepared) {
   return selectLayers(p.config.policies, { businessUnitId: p.w.agent.businessUnitId, agentId: p.w.agent.agentId, stage: p.w.stage });
 }
 
@@ -173,14 +169,6 @@ export async function modelApproval(ctx: AppContext, config: ActiveConfig, model
   return { approved: true };
 }
 
-/** Conservative input token upper bound: UTF-8 bytes plus per-message overhead. */
-export function inputTokenUpperBound(req: Pick<InvokeModelRequest, 'messages' | 'system'>): number {
-  let bytes = 0;
-  for (const m of req.messages) for (const c of m.content) bytes += Buffer.byteLength(c.text, 'utf8') + 8;
-  for (const s of req.system ?? []) bytes += Buffer.byteLength(s.text, 'utf8') + 8;
-  return bytes + 64;
-}
-
 export function estimateCost(model: ModelEntry, inputTokens: number, outputTokens: number): number | null {
   const p = model.pricing;
   if (p.inputMicroUsdPerMillionTokens === null || p.outputMicroUsdPerMillionTokens === null) return null;
@@ -201,170 +189,6 @@ export function actualCost(model: ModelEntry, u: UsageSummary): { cost: number; 
   add(u.cacheReadTokens, p.cacheReadMicroUsdPerMillionTokens);
   add(u.cacheWriteTokens, p.cacheWriteMicroUsdPerMillionTokens);
   return { cost, incomplete };
-}
-
-function validateModelRequest(req: InvokeModelRequest, model: ModelEntry): void {
-  if (!Array.isArray(req.messages) || req.messages.length === 0 || req.messages.length > LIMITS.maxMessages) throw invalid(`messages must contain 1-${LIMITS.maxMessages} items`);
-  for (const [i, m] of req.messages.entries()) {
-    if (m?.role !== 'user' && m?.role !== 'assistant') throw invalid(`messages[${i}].role must be user or assistant`);
-    if (!Array.isArray(m.content) || m.content.length === 0) throw invalid(`messages[${i}].content must be a non-empty array`);
-    for (const c of m.content) {
-      const keys = Object.keys(c ?? {});
-      if (keys.length !== 1 || keys[0] !== 'text' || typeof c.text !== 'string') {
-        throw new AcpError('unsupported_input', 'only text content is supported in V1 (multimodal and tool-use blocks are rejected)', { status: 422 });
-      }
-    }
-  }
-  if (req.system !== undefined) {
-    if (!Array.isArray(req.system) || req.system.some((s) => Object.keys(s ?? {}).length !== 1 || typeof s.text !== 'string')) throw new AcpError('unsupported_input', 'system must be an array of {text}', { status: 422 });
-  }
-  if (!Number.isInteger(req.maxOutputTokens) || req.maxOutputTokens < 1) throw invalid('maxOutputTokens must be a positive integer');
-  const cap = Math.min(model.maxOutputTokens ?? LIMITS.maxOutputTokensCeiling, LIMITS.maxOutputTokensCeiling);
-  if (req.maxOutputTokens > cap) throw invalid(`maxOutputTokens exceeds the cap of ${cap} for this model`);
-  if (req.temperature !== undefined && (typeof req.temperature !== 'number' || req.temperature < 0 || req.temperature > 1)) throw invalid('temperature must be between 0 and 1');
-  if (req.topP !== undefined && (typeof req.topP !== 'number' || req.topP < 0 || req.topP > 1)) throw invalid('topP must be between 0 and 1');
-  if (req.stopSequences !== undefined && (!Array.isArray(req.stopSequences) || req.stopSequences.length > 4 || req.stopSequences.some((s) => typeof s !== 'string' || s.length > 100))) throw invalid('stopSequences must be up to 4 strings');
-  const bytes = inputTokenUpperBound(req);
-  if (bytes > LIMITS.modelInputBytes) throw new AcpError('payload_too_large', 'model input exceeds the V1 size limit', { status: 413 });
-  if (model.maxInputTokens && bytes > model.maxInputTokens * 4) throw invalid('input exceeds model maximum input size');
-  const allowed = new Set(['model', 'messages', 'system', 'maxOutputTokens', 'temperature', 'topP', 'stopSequences', 'idempotencyKey']);
-  for (const k of Object.keys(req)) if (!allowed.has(k)) throw invalid(`unsupported field ${k}`);
-}
-
-export async function invokeModel(ctx: AppContext, principal: WorkloadPrincipal, runId: string, req: InvokeModelRequest): Promise<{ status: number; body: unknown }> {
-  const key = validateIdempotencyKey(req?.idempotencyKey);
-  if (typeof req.model !== 'string' || !/^[a-z][a-z0-9-]{0,62}$/.test(req.model)) throw invalid('model must be a catalogue alias');
-  const pre = await prepare(ctx, principal, runId);
-  const scope = `${pre.w.agent.agentId}#${pre.w.stage}#model#${runId}`;
-  const res = await withIdempotency(ctx, scope, key, { ...req, idempotencyKey: undefined }, async () => {
-    const p = await prepare(ctx, principal, runId); // re-check inside the idempotent section
-    const payloadHash = hashCanonical({ model: req.model, messages: req.messages, system: req.system ?? null, maxOutputTokens: req.maxOutputTokens });
-    const base = baseAction(ctx, p.w, p.run, 'model', req.model, payloadHash, p.config.revision, key);
-    base.modelRef = req.model;
-    const { card } = await loadCard(ctx, p.w.agent.agentId, p.release.cardRevision, p.release.cardHash);
-    if (!card.modelRefs.includes(req.model)) return denyAction(ctx, p.w, p.run, base, 'model_not_granted', {}, `model ${req.model} is not granted to this agent release`);
-    const model = p.config.models.models.find((m) => m.id === req.model);
-    if (!model) return denyAction(ctx, p.w, p.run, base, 'model_unknown', {}, `model ${req.model} is not in the catalogue`);
-    validateModelRequest(req, model);
-    const approval = await modelApproval(ctx, p.config, model);
-    if (!approval.approved) return denyAction(ctx, p.w, p.run, base, approval.reason!, {}, approval.message!);
-    const attrs: Attributes = {
-      ...commonAttrs(p),
-      modelRef: model.id,
-      modelProvider: model.provider,
-      modelApproved: true,
-      modelOriginJurisdiction: model.originJurisdiction,
-      modelHostingJurisdiction: model.hostingJurisdictions.length === 1 ? model.hostingJurisdictions[0]! : 'unknown',
-      modelWeightAvailability: model.weightAvailability,
-      crossRegionInference: model.crossRegionInference === true,
-    };
-    const decision = evaluate(layersFor(p), 'model.invoke', attrs, ctx.clock.now());
-    base.matchedRuleIds = decision.matchedRuleIds;
-    if (decision.effect !== 'allow') return denyAction(ctx, p.w, p.run, base, decision.reason ?? 'policy_denied', decision, `model invocation denied by ${decision.decidingRuleId ?? 'default deny'}`);
-    // Per-run limits.
-    const inputUpper = inputTokenUpperBound(req);
-    if (p.run.modelCalls + 1 > p.run.limits.maxModelCalls) return denyAction(ctx, p.w, p.run, base, 'run_limit_exceeded', {}, 'per-run model call limit reached');
-    if (p.run.totalTokens + inputUpper + req.maxOutputTokens > p.run.limits.maxTotalTokens) return denyAction(ctx, p.w, p.run, base, 'run_limit_exceeded', {}, 'per-run token ceiling would be exceeded');
-    const estimate = estimateCost(model, inputUpper, req.maxOutputTokens);
-    if (estimate === null) return denyAction(ctx, p.w, p.run, base, 'price_unknown', {}, 'no sound cost bound available');
-    let reservationId: string;
-    try {
-      const r = await reserve(ctx, p.config.budgets, { agentId: p.w.agent.agentId, stage: p.w.stage, budgetRef: card.budgetRef }, estimate, { runId, actionId: base.actionId });
-      reservationId = r.reservationId;
-    } catch (e) {
-      if (e instanceof AcpError && e.code === 'budget_exceeded') return denyAction(ctx, p.w, p.run, base, 'budget_exceeded', {}, e.message).catch((err) => { throw new AcpError('budget_exceeded', (err as Error).message, { status: 429, details: (err as AcpError).details }); });
-      throw e;
-    }
-    const action: ActionItem = { ...base, status: 'dispatching', decision: 'allow', reservationId };
-    await writeAction(ctx, action);
-    await mutateRun(ctx, runId, (r) => ({ ...r, modelCalls: r.modelCalls + 1 }));
-    await audit(ctx, { actor: { type: 'workload', id: p.w.principal.sourceArn }, action: 'model.invoke', target: { type: 'model', id: model.id }, outcome: 'success', reason: 'dispatch_authorised', agentId: p.w.agent.agentId, stage: p.w.stage, policyRevision: p.config.revision, details: { runId, actionId: base.actionId, reservedMicroUsd: estimate } });
-
-    const provider = ctx.models[model.provider];
-    if (!provider) {
-      await release(ctx, reservationId);
-      await updateAction(ctx, runId, base.actionId, (a) => ({ ...a, status: 'failed', reason: 'dependency_unavailable' }));
-      throw new AcpError('dependency_unavailable', `model provider ${model.provider} unavailable`, { status: 503 });
-    }
-    const started = Date.now();
-    let result;
-    try {
-      result = await provider.invoke({
-        modelId: model.modelId,
-        inferenceProfileArn: model.inferenceProfileArn,
-        messages: req.messages,
-        system: req.system,
-        maxOutputTokens: req.maxOutputTokens,
-        temperature: req.temperature,
-        topP: req.topP,
-        stopSequences: req.stopSequences,
-        timeoutMs: 60_000,
-      });
-    } catch (e) {
-      const latencyMs = Date.now() - started;
-      if (e instanceof ProviderRejectedError) {
-        await release(ctx, reservationId);
-        await updateAction(ctx, runId, base.actionId, (a) => ({ ...a, status: 'failed', reason: e.throttled ? 'rate_limited' : 'provider_error', latencyMs }));
-        throw new AcpError(e.throttled ? 'rate_limited' : 'provider_error', `provider rejected the request: ${e.message}`, { status: e.throttled ? 429 : 502, retryable: e.throttled });
-      }
-      const detail = e instanceof ProviderAmbiguousError ? e.message : 'unexpected provider failure';
-      await markAmbiguous(ctx, reservationId, detail);
-      await updateAction(ctx, runId, base.actionId, (a) => ({ ...a, status: 'outcome_unknown', reason: 'outcome_unknown', latencyMs }));
-      await audit(ctx, { actor: { type: 'system', id: 'model-gateway' }, action: 'model.invoke.outcome_unknown', target: { type: 'model', id: model.id }, outcome: 'failed', reason: 'outcome_unknown', agentId: p.w.agent.agentId, stage: p.w.stage, details: { runId, actionId: base.actionId } });
-      throw new AcpError('outcome_unknown', 'provider outcome unknown; reservation retained pending reconciliation; not retried automatically', { status: 502 });
-    }
-    const synthetic = model.provider === 'synthetic-demo';
-    const usage: UsageSummary = {
-      inputTokens: result.usage.inputTokens,
-      outputTokens: result.usage.outputTokens,
-      cacheReadTokens: result.usage.cacheReadTokens,
-      cacheWriteTokens: result.usage.cacheWriteTokens,
-      costMicroUsd: 0,
-      costIncomplete: false,
-      tokensSource: synthetic ? 'synthetic' : 'provider_reported',
-      latencyMs: result.latencyMs,
-    };
-    const { cost, incomplete } = actualCost(model, usage);
-    usage.costMicroUsd = cost;
-    usage.costIncomplete = incomplete;
-    const now = ctx.clock.now();
-    await settle(ctx, reservationId, {
-      actualMicroUsd: cost,
-      usageEvent: {
-        eventId: base.actionId,
-        gsi1pk: `DAY#${utcDay(now)}`,
-        gsi1sk: `${now.toISOString()}#${base.actionId}`,
-        at: now.toISOString(),
-        runId,
-        actionId: base.actionId,
-        agentId: p.w.agent.agentId,
-        businessUnitId: p.w.agent.businessUnitId,
-        stage: p.w.stage,
-        modelRef: model.id,
-        effectiveModelId: result.effectiveModelId,
-        provider: model.provider,
-        providerRequestId: result.providerRequestId,
-        ...usage,
-        latencyBucket: latencyBucketIndex(result.latencyMs),
-        priceSnapshot: { ...model.pricing },
-        reservedMicroUsd: estimate,
-      },
-    });
-    await updateAction(ctx, runId, base.actionId, (a) => ({ ...a, status: 'succeeded', usage, latencyMs: result.latencyMs }));
-    await mutateRun(ctx, runId, (r) => ({ ...r, totalTokens: r.totalTokens + usage.inputTokens + usage.outputTokens + usage.cacheReadTokens + usage.cacheWriteTokens, costMicroUsd: r.costMicroUsd + cost, costIncomplete: r.costIncomplete || incomplete }));
-    await recordEvidence(ctx, p.w.agent.agentId, p.w.stage, 'model', synthetic ? 'gateway model call (synthetic provider)' : 'gateway model call (Amazon Bedrock)');
-    const body: InvokeModelResponse = {
-      actionId: base.actionId,
-      output: { role: 'assistant', content: [{ text: result.outputText }] },
-      stopReason: result.stopReason,
-      usage,
-      model: { ref: model.id, effectiveModelId: result.effectiveModelId, provider: model.provider, synthetic },
-      providerRequestId: result.providerRequestId,
-    };
-    // Stored idempotency result excludes model output (no response persistence by default).
-    return { status: 200, body, store: { ...body, output: null, note: 'replayed: model output is not persisted; fetch action status for metadata' } };
-  });
-  return res;
 }
 
 // ---------------- tools ----------------

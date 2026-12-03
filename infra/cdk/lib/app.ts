@@ -22,6 +22,8 @@ export interface AcpAppOptions {
   consoleAssetDir: string;
   boundaryDocPath: string;
   version: string;
+  /** Adds a Cognito app client for scripted test users (ADMIN_USER_PASSWORD_AUTH only). Off by default. */
+  automationClient?: boolean;
   env?: { account?: string; region?: string };
 }
 
@@ -40,6 +42,7 @@ export function optionsFromContext(app: App): AcpAppOptions {
     stageLabel,
     adminEmail,
     logRetentionDays: Number(ctx('logRetentionDays') ?? 30),
+    automationClient: ctx('automationClient') === 'true',
     domainName: ctx('domainName'),
     certificateArn: ctx('certificateArn'),
     lambdaDir: ctx('lambdaDir') ?? join(REPO_ROOT, 'dist', 'lambdas'),
@@ -59,6 +62,7 @@ export function buildStacks(app: App, o: AcpAppOptions) {
     consoleAssetDir: o.consoleAssetDir,
     domainName: o.domainName,
     certificateArn: o.certificateArn,
+    automationClient: o.automationClient,
     env: o.env,
     description: 'Agent Control Plane console: CloudFront + private S3',
   });
@@ -73,6 +77,7 @@ export function buildStacks(app: App, o: AcpAppOptions) {
     configBucket: foundation.configBucket,
     userPool: foundation.userPool,
     userPoolClient: consoleStack.userPoolClient,
+    automationClient: consoleStack.automationClient,
     cognitoDomainPrefix: foundation.userPoolDomain.domainName,
     consoleUrl: consoleStack.consoleUrl,
     consoleBucket: consoleStack.bucket,

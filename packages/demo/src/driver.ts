@@ -7,7 +7,7 @@
 // requests carry deterministic idempotency keys, so retries and parallel ticks cannot
 // duplicate charges or outcomes.
 import type { AgentCardDocument, DemoEvent, ScenarioProfileDocument } from '@acp/contracts';
-import { AcpError, ConditionFailedError, configService, gatewayService, notExists, queryAll, runService, type AppContext, type WorkloadPrincipal } from '@acp/core';
+import { AcpError, ConditionFailedError, configService, gatewayService, modelPermitService, notExists, queryAll, runService, type AppContext, type WorkloadPrincipal } from '@acp/core';
 import { between, chance, hash32, rng } from './rng';
 import { DEMO_ACCOUNT } from './workspace';
 
@@ -114,10 +114,6 @@ interface RunContext {
 
 const reasonOf = (e: unknown): string => (e instanceof AcpError ? e.code : 'internal_error');
 
-function syntheticPrompt(agent: SimAgent, k: number, tokens: number): string {
-  const base = `Synthetic task ${k} for fictional agent ${agent.card.name}. `;
-  return (base + 'lorem '.repeat(Math.ceil(tokens * 4))).slice(0, Math.max(base.length, tokens * 4));
-}
 
 function toolInput(agent: SimAgent, toolId: string, k: number, adapter: string): Record<string, unknown> {
   const id = `${agent.profile.agentId}-${k}`;
@@ -175,12 +171,15 @@ async function invokeModels(rc: RunContext, runId: string): Promise<'ok' | strin
     let lastReason = 'policy_denied';
     for (const [mi, model] of models.entries()) {
       try {
-        await gatewayService.invokeModel(ctx, principal, runId, {
+        // Ask permission, then (as a real agent would) call the model itself and report usage. The simulated
+        // agent's "call" is synthetic: no model exists in the demo.
+        const permit = (await modelPermitService.requestModelPermit(ctx, principal, runId, {
           model,
-          messages: [{ role: 'user', content: [{ text: syntheticPrompt(agent, k, input) }] }],
+          maxInputTokens: input,
           maxOutputTokens: output,
           idempotencyKey: `sim:${agent.profile.agentId}:${k}:model:${i}:${model}`,
-        });
+        })) as { body: { permitId: string } };
+        await modelPermitService.reportModelUsage(ctx, principal, runId, permit.body.permitId, { status: 'succeeded', inputTokens: input, outputTokens: output, latencyMs: 200 + (hash32(agent.profile.seed, 'latency', k * 100 + i) % 1800) });
         if (mi > 0) await log.add({ key: `${agent.profile.agentId}:${k}:fallback:${i}`, agentId: agent.profile.agentId, kind: 'model.fallback', summary: `Primary model denied; used preconfigured fallback ${model}`, runId, policyRevision: rc.policyRevision });
         done = true;
         break;

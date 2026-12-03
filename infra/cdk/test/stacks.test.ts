@@ -90,6 +90,51 @@ describe('console stack', () => {
   it('app client uses authorization code flow without a secret', () => {
     consoleT.hasResourceProperties('AWS::Cognito::UserPoolClient', { GenerateSecret: false, AllowedOAuthFlows: ['code'], AllowedOAuthFlowsUserPoolClient: true });
   });
+  it('has no automation client unless asked for', () => {
+    consoleT.resourceCountIs('AWS::Cognito::UserPoolClient', 1);
+    expect(Object.keys(consoleT.findOutputs('AutomationClientId'))).toHaveLength(0);
+    expect(JSON.stringify(application.toJSON())).not.toMatch(/ACP_AUTOMATION_CLIENT_ID/);
+  });
+});
+
+describe('automation client (opt-in, for scripted test installations)', () => {
+  let c: Template;
+  let a: Template;
+  beforeAll(() => {
+    const lambdaDir = mkdtempSync(join(tmpdir(), 'acp-lambdas-'));
+    for (const e of LAMBDA_ENTRIES) {
+      mkdirSync(join(lambdaDir, e.name));
+      writeFileSync(join(lambdaDir, e.name, 'index.mjs'), 'export const handler = async () => ({});\n');
+      if (e.embedDefaults) writeFileSync(join(lambdaDir, e.name, 'defaults.json'), '{"documents":[]}');
+    }
+    const stacks = buildStacks(new App({ context: { 'aws:cdk:bundling-stacks': [] } }), {
+      installationName: 'fleet',
+      stageLabel: 'prod',
+      logRetentionDays: 30,
+      lambdaDir,
+      consoleAssetDir: join(lambdaDir, 'no-console-build'),
+      boundaryDocPath: join(REPO_ROOT, 'config', 'defaults', 'permissions-boundary.md'),
+      version: '0.1.0-test',
+      automationClient: true,
+    });
+    c = Template.fromStack(stacks.console);
+    a = Template.fromStack(stacks.application);
+  });
+  it('allows only admin-initiated password sign-in, with no OAuth and no secret', () => {
+    c.resourceCountIs('AWS::Cognito::UserPoolClient', 2);
+    c.hasResourceProperties('AWS::Cognito::UserPoolClient', {
+      ClientName: 'acp-fleet-automation',
+      GenerateSecret: false,
+      ExplicitAuthFlows: Match.arrayEquals(['ALLOW_ADMIN_USER_PASSWORD_AUTH', 'ALLOW_REFRESH_TOKEN_AUTH']),
+      AllowedOAuthFlowsUserPoolClient: false,
+    });
+    expect(Object.keys(c.findOutputs('AutomationClientId'))).toHaveLength(1);
+  });
+  it('the API accepts its tokens: JWT audience and Lambda environment', () => {
+    const auth = Object.values(a.findResources('AWS::ApiGatewayV2::Authorizer'))[0]!;
+    expect(auth.Properties.JwtConfiguration.Audience).toHaveLength(2);
+    expect(JSON.stringify(a.toJSON())).toMatch(/ACP_AUTOMATION_CLIENT_ID/);
+  });
 });
 
 describe('application stack', () => {
@@ -104,13 +149,22 @@ describe('application stack', () => {
       else throw new Error(`unexpected route ${key}`);
     }
   });
-  it('only the model gateway holds Bedrock inference permissions', () => {
+  it('no ACP function can invoke a model; only maintenance reads the logging configuration', () => {
     const byFn = statementsByFunction(application);
     for (const e of LAMBDA_ENTRIES) if (e.name !== 'telemetry') expect(byFn[e.name]!.length, e.name).toBeGreaterThan(0);
     for (const [fn, stmts] of Object.entries(byFn)) {
       const invoke = stmts.some((s) => s.Effect === 'Allow' && actionsOf(s).some((a) => /^bedrock:(Invoke|Converse|\*)/.test(a)));
-      expect(invoke, fn).toBe(fn === 'model-gateway');
+      expect(invoke, fn).toBe(false);
+      const logCfg = stmts.some((s) => s.Effect === 'Allow' && actionsOf(s).some((a) => /^bedrock:.*Logging/.test(a)));
+      expect(logCfg, fn).toBe(fn === 'model-permits-maintenance');
     }
+  });
+  it('creates the invocation-log bucket: Bedrock in this account may write; the reconciler reads it on object creation', () => {
+    application.hasResourceProperties('AWS::S3::BucketPolicy', {
+      PolicyDocument: { Statement: Match.arrayWith([Match.objectLike({ Sid: 'AmazonBedrockLogsWrite', Effect: 'Allow', Principal: { Service: 'bedrock.amazonaws.com' }, Action: 's3:PutObject', Condition: Match.objectLike({ StringEquals: Match.objectLike({ 'aws:SourceAccount': Match.anyValue() }) }) })]) },
+    });
+    application.hasResourceProperties('AWS::S3::Bucket', { PublicAccessBlockConfiguration: Match.objectLike({ BlockPublicAcls: true }), OwnershipControls: { Rules: [{ ObjectOwnership: 'BucketOwnerEnforced' }] }, LifecycleConfiguration: { Rules: [Match.objectLike({ ExpirationInDays: 90 })] } });
+    expect(Object.keys(application.findResources('Custom::S3BucketNotifications')).length).toBe(1);
   });
   it('only the tool executor holds SES and connector secrets', () => {
     const byFn = statementsByFunction(application);
@@ -153,11 +207,16 @@ describe('application stack', () => {
     const fns = Object.values(application.findResources('AWS::Lambda::Function')).map((f) => f.Properties.FunctionName).filter(Boolean);
     expect(fns.sort()).toEqual(LAMBDA_ENTRIES.map((e) => (e.name === 'ops' ? 'acp-acp-ops' : `acp-acp-${e.name}`)).sort());
   });
-  it('creates the workload permissions boundary denying direct inference', () => {
+  it('creates the workload boundary: async/batch inference denied, synchronous invocation capped to model resources', () => {
     application.hasResourceProperties('AWS::IAM::ManagedPolicy', {
       ManagedPolicyName: 'acp-acp-workload-boundary',
       Path: '/acp/acp/',
-      PolicyDocument: { Statement: Match.arrayWith([Match.objectLike({ Sid: 'DenyDirectInference', Effect: 'Deny', Action: Match.arrayWith(['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream']) })]) },
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({ Sid: 'CeilingBedrockInvoke', Effect: 'Allow', Action: ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'] }),
+          Match.objectLike({ Sid: 'DenyDirectInference', Effect: 'Deny', Action: Match.arrayWith(['bedrock:StartAsyncInvoke', 'bedrock:CreateModelInvocationJob']) }),
+        ]),
+      },
     });
   });
   it('queues have DLQs and consumers report partial batch failures', () => {
@@ -167,7 +226,7 @@ describe('application stack', () => {
   });
   it('schedules only ACP control transactions', () => {
     const rules = Object.values(application.findResources('AWS::Events::Rule')).map((r) => r.Properties.Name);
-    expect(rules.sort()).toEqual(['acp-acp-aggregation', 'acp-acp-approvalmaintenance', 'acp-acp-iamreconcile', 'acp-acp-staleruns']);
+    expect(rules.sort()).toEqual(['acp-acp-aggregation', 'acp-acp-approvalmaintenance', 'acp-acp-iamreconcile', 'acp-acp-modelpermitmaintenance', 'acp-acp-staleruns']);
   });
   it('exact CORS origin (no wildcard)', () => {
     const api = Object.values(application.findResources('AWS::ApiGatewayV2::Api'))[0]!;

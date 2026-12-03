@@ -10,11 +10,13 @@ import { uninstall } from '../uninstall';
 import { doctor } from '../doctor';
 
 const REPO = join(__dirname, '..', '..');
-function io(answers: string[] = []): Io & { asked: number; execs: string[][] } {
-  const state = { asked: 0, execs: [] as string[][] };
+function io(answers: string[] = []): Io & { asked: number; execs: string[][]; warnings: string[] } {
+  const state = { asked: 0, execs: [] as string[][], warnings: [] as string[] };
   return Object.assign(state, {
     log: () => undefined,
-    warn: () => undefined,
+    warn: (m: string) => {
+      state.warnings.push(m);
+    },
     ask: async () => {
       state.asked++;
       return answers.shift() ?? '';
@@ -28,6 +30,14 @@ function io(answers: string[] = []): Io & { asked: number; execs: string[][] } {
 const client = (h: () => unknown = () => ({})): Sendable => ({ send: async () => h() });
 const aws = (): AwsClients => ({ region: 'us-east-1', sts: client(), cfn: client(() => ({ Stacks: [] })), lambda: client(), dynamodb: client(), s3: client() });
 const deps = (i: Io): Deps => ({ io: i, aws: () => aws(), now: () => new Date('2026-12-02T00:00:00Z'), repoRoot: REPO, nodeVersion: 'v22.20.0' });
+
+describe('--automation-client', () => {
+  it('is off by default and passes automationClient=true to CDK only when asked', () => {
+    const base = ['install', '--region', 'us-east-1', '--name', 'fleet', '--admin-email', 'a@example.org'];
+    expect(cdkArgs('deploy', installInputFrom(parseCommand(base))).join(' ')).not.toContain('automationClient');
+    expect(cdkArgs('deploy', installInputFrom(parseCommand([...base, '--automation-client']))).join(' ')).toContain('-c automationClient=true');
+  });
+});
 
 describe('--tag', () => {
   it('validates and propagates tags to every stack via cdk --tags', () => {
@@ -55,6 +65,7 @@ describe('non-interactive uninstall', () => {
     expect(r.purged).toBe(true);
     expect(ok.asked).toBe(0);
     expect(ok.execs[0]!.join(' ')).toContain('cdk destroy');
+    expect(ok.warnings.join(' ')).toMatch(/invocation logging for us-east-1 is an account-wide setting/);
   });
   it('keeps typed confirmations for humans', async () => {
     const i = io(['acp', 'PURGE acp']);

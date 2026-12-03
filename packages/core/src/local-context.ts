@@ -2,7 +2,7 @@
 // Builds an in-memory application context (tests, local demo server). Never used in AWS.
 import type { AppContext, Clock, InstallationInfo, Logger } from './index';
 import { InMemoryTableStore } from './store';
-import { InMemoryBlobStore, InMemoryDirectory, RecordingEmailSender, SimulatedDeploymentVerifier, SimulatedIamController, SimulatedModelInspector, SyntheticModelProvider, CollectingQueue } from './adapters/local';
+import { InMemoryBlobStore, InMemoryDirectory, RecordingEmailSender, SimulatedDeploymentVerifier, SimulatedIamController, SimulatedModelInspector, SimulatedBedrockLogging, CollectingQueue } from './adapters/local';
 import { seedDefaults } from './services/config';
 import { systemClock } from './ids';
 
@@ -13,7 +13,6 @@ export interface LocalContext extends AppContext {
   deployments: SimulatedDeploymentVerifier;
   directory: InMemoryDirectory;
   email: RecordingEmailSender;
-  synthetic: SyntheticModelProvider;
   collectingQueue?: CollectingQueue;
 }
 
@@ -32,7 +31,6 @@ export function createLocalContext(opts: { clock?: Clock; logger?: Logger; insta
     local: true,
     ...opts.installation,
   };
-  const synthetic = new SyntheticModelProvider();
   const queue = opts.queue ? new CollectingQueue() : undefined;
   return {
     store: new InMemoryTableStore(),
@@ -40,8 +38,7 @@ export function createLocalContext(opts: { clock?: Clock; logger?: Logger; insta
     clock: opts.clock ?? systemClock,
     log: opts.logger ?? silentLogger,
     installation,
-    models: { 'synthetic-demo': synthetic },
-    synthetic,
+    bedrockLogging: new SimulatedBedrockLogging(),
     modelInspector: new SimulatedModelInspector(),
     email: new RecordingEmailSender(),
     iam: new SimulatedIamController(installation.accountId, installation.partition),

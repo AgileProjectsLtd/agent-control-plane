@@ -45,6 +45,10 @@ describe('routing and identity parsing', () => {
     const now = new Date('2026-12-02T00:00:00Z');
     expect(() => checkClaims({ sub: 'u', token_use: 'access', client_id: 'c', iss: 'i', exp: 2e9, groups: [] }, { clientId: 'c', issuer: 'i', now })).not.toThrow();
     expect(() => checkClaims({ sub: 'u', token_use: 'access', client_id: 'other', groups: [] }, { clientId: 'c', now })).toThrow(/another client/);
+    // The optional automation client is accepted alongside the console client; nothing else is.
+    expect(() => checkClaims({ sub: 'u', token_use: 'access', client_id: 'auto', groups: [] }, { clientId: ['c', 'auto'], now })).not.toThrow();
+    expect(() => checkClaims({ sub: 'u', token_use: 'access', client_id: 'other', groups: [] }, { clientId: ['c', 'auto'], now })).toThrow(/another client/);
+    expect(() => checkClaims({ sub: 'u', token_use: 'access', groups: [] }, { clientId: ['c'], now })).toThrow(/another client/);
     expect(() => checkClaims({ sub: 'u', token_use: 'access', iss: 'evil', groups: [] }, { issuer: 'i', now })).toThrow(/issuer/);
   });
   it('parses only assumed-role session callers', () => {

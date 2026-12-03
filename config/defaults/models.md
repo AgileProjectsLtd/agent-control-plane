@@ -41,12 +41,14 @@ models:
 ---
 # Models
 
-The model catalogue maps stable aliases (`id`) used by Agent Cards to exact provider model IDs.
+The model catalogue maps stable aliases (`id`) used by Agent Cards to exact provider model IDs. ACP never
+calls a model: it issues permits only for approved models, and each agent's workload role may invoke only
+the approved models' exact ARNs.
 
-- `demo-model` is a **synthetic** provider. It never calls Bedrock, always costs zero and every response is
-  labelled synthetic. It exists so a fresh installation can be exercised without accepting model terms or
-  paying for inference. It is only usable while `deployment.md` has `inferenceMode: demo`, and never for
-  production stage agents.
+- `demo-model` is a **synthetic** provider with no model behind it. Its permits are marked synthetic and cost zero;
+  agents produce placeholder output themselves and their usage is labelled synthetic. It exists so a fresh installation
+  can be exercised without accepting model terms or paying for inference. It is only usable while `deployment.md` has
+  `inferenceMode: demo`, and never for production stage agents.
 - `primary-model` must be populated with a model ID verified for your region, its developer and hosting
   jurisdictions, and current pricing (integer micro-USD per million tokens) before it is enabled. Then run
   the model preflight from **Models & Tools**.

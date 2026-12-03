@@ -11,46 +11,21 @@ export interface BlobStore {
   get(key: string): Promise<string | undefined>;
 }
 
-export interface ModelInvocation {
-  modelId: string;
-  inferenceProfileArn?: string | null;
-  messages: Array<{ role: 'user' | 'assistant'; content: Array<{ text: string }> }>;
-  system?: Array<{ text: string }>;
-  maxOutputTokens: number;
-  temperature?: number;
-  topP?: number;
-  stopSequences?: string[];
-  timeoutMs: number;
+/**
+ * Reads the account's Amazon Bedrock model invocation logging configuration (metadata only). ACP uses the logs to
+ * check agents' model usage; it never calls a model itself.
+ */
+export interface BedrockLoggingStatus {
+  enabled: boolean;
+  /** Logs are delivered to this installation's log bucket. */
+  deliveredToAcp: boolean;
+  /** True when any prompt/response content (text, image, embedding, video) is delivered; ACP expects metadata only. */
+  contentDelivery: boolean;
+  detail: string;
+  simulated: boolean;
 }
-
-export interface ModelResult {
-  outputText: string;
-  stopReason: string;
-  usage: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number };
-  latencyMs: number;
-  providerRequestId?: string;
-  effectiveModelId: string;
-}
-
-/** Error classes the gateway distinguishes for reservation handling. */
-export class ProviderRejectedError extends Error {
-  // Definitive failure before any billable processing (validation, access denied, throttled).
-  constructor(message: string, readonly throttled = false) {
-    super(message);
-    this.name = 'ProviderRejectedError';
-  }
-}
-export class ProviderAmbiguousError extends Error {
-  // Outcome unknown (timeout, 5xx, connection reset). Reservation is retained.
-  constructor(message: string) {
-    super(message);
-    this.name = 'ProviderAmbiguousError';
-  }
-}
-
-export interface ModelProvider {
-  readonly name: 'aws-bedrock' | 'synthetic-demo';
-  invoke(req: ModelInvocation): Promise<ModelResult>;
+export interface BedrockLoggingInspector {
+  status(): Promise<BedrockLoggingStatus>;
 }
 
 export interface ModelPreflightResult {
@@ -149,7 +124,7 @@ export interface AppContext {
   clock: Clock;
   log: Logger;
   installation: InstallationInfo;
-  models: Partial<Record<'aws-bedrock' | 'synthetic-demo', ModelProvider>>;
+  bedrockLogging?: BedrockLoggingInspector;
   modelInspector?: ModelCatalogueInspector;
   email?: EmailSender;
   iam?: IamController;

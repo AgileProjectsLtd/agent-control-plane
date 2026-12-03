@@ -745,7 +745,9 @@ export interface PermissionsBoundaryDocument {
   /**
    * @maxItems 20
    */
-  allowedCapabilities: ("s3-read" | "dynamodb-read" | "sqs-consume" | "logs-write" | "xray-write" | "acp-agent-api")[];
+  allowedCapabilities: (
+    "s3-read" | "dynamodb-read" | "sqs-consume" | "logs-write" | "xray-write" | "acp-agent-api" | "bedrock-invoke"
+  )[];
   /**
    * @maxItems 50
    */

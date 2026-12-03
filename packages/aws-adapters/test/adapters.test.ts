@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { join } from 'node:path';
 import { loadConfigDirectory } from '@acp/config';
 import type { AgentPermissionsDocument, PermissionsBoundaryDocument } from '@acp/contracts';
-import { AcpError, ProviderAmbiguousError, ProviderRejectedError } from '@acp/core';
+import { AcpError } from '@acp/core';
 import { compileWorkloadRole } from '@acp/iam-policy-compiler';
 import {
   AwsIamController,
-  BedrockConverseProvider,
+  BedrockLoggingConfigInspector,
   BedrockModelInspector,
   CognitoDirectory,
   IamControllerClient,
@@ -16,7 +16,7 @@ import {
   SesEmailSender,
   SqsQueuePublisher,
   claimsFromAuthorizer,
-  classifyBedrockError,
+  evaluateLoggingConfig,
   installationFromEnv,
   parseFunctionArn,
   parseGroups,
@@ -63,31 +63,17 @@ describe('S3BlobStore', () => {
 });
 
 describe('Bedrock', () => {
-  const req = { modelId: 'anthropic.example-v1:0', messages: [{ role: 'user' as const, content: [{ text: 'hi' }] }], maxOutputTokens: 100, timeoutMs: 60000 };
-  it('maps Converse output, usage classes and request id', async () => {
-    const client = stub((c) => {
-      expect(c.constructor.name).toBe('ConverseCommand');
-      expect(c.input.inferenceConfig).toEqual({ maxTokens: 100 });
-      return { output: { message: { content: [{ text: 'hello' }] } }, stopReason: 'end_turn', usage: { inputTokens: 3, outputTokens: 2, cacheReadInputTokens: 5, cacheWriteInputTokens: 1 }, metrics: { latencyMs: 42 }, $metadata: { requestId: 'req-1' } };
+  it('reads the invocation logging configuration and expects metadata-only delivery to the ACP bucket', async () => {
+    const ok = stub((c) => {
+      expect(c.constructor.name).toBe('GetModelInvocationLoggingConfigurationCommand');
+      return { loggingConfig: { s3Config: { bucketName: 'acp-acp-mlogs-111111111111-ap-southeast-1' }, textDataDeliveryEnabled: false, imageDataDeliveryEnabled: false, embeddingDataDeliveryEnabled: false } };
     });
-    const r = await new BedrockConverseProvider(client).invoke(req);
-    expect(r).toMatchObject({ outputText: 'hello', stopReason: 'end_turn', latencyMs: 42, providerRequestId: 'req-1', usage: { inputTokens: 3, outputTokens: 2, cacheReadTokens: 5, cacheWriteTokens: 1 } });
-  });
-  it('uses an approved inference profile when configured', async () => {
-    const client = stub((c) => ({ output: { message: { content: [{ text: c.input.modelId }] } }, usage: {} }));
-    const r = await new BedrockConverseProvider(client).invoke({ ...req, inferenceProfileArn: 'arn:aws:bedrock:us-east-1:111111111111:inference-profile/x' });
-    expect(r.effectiveModelId).toContain('inference-profile');
-  });
-  it('classifies errors for reservation handling', () => {
-    expect(classifyBedrockError(err('ThrottlingException', 429))).toMatchObject({ throttled: true });
-    expect(classifyBedrockError(err('AccessDeniedException', 403))).toBeInstanceOf(ProviderRejectedError);
-    expect(classifyBedrockError(err('InternalServerException', 500))).toBeInstanceOf(ProviderAmbiguousError);
-    expect(classifyBedrockError(err('ModelTimeoutException', 408))).toBeInstanceOf(ProviderAmbiguousError);
-    expect(classifyBedrockError(new Error('socket hang up'))).toBeInstanceOf(ProviderAmbiguousError);
-  });
-  it('treats a client-side timeout as ambiguous', async () => {
-    const client = { send: (_c: object, o?: { abortSignal?: AbortSignal }) => new Promise<Record<string, unknown>>((_r, rej) => o?.abortSignal?.addEventListener('abort', () => rej(err('AbortError')))) };
-    await expect(new BedrockConverseProvider(client, 10).invoke(req)).rejects.toBeInstanceOf(ProviderAmbiguousError);
+    expect(await new BedrockLoggingConfigInspector('acp-acp-mlogs-111111111111-ap-southeast-1', ok).status()).toMatchObject({ enabled: true, deliveredToAcp: true, contentDelivery: false, simulated: false });
+    expect(evaluateLoggingConfig(undefined, 'b')).toMatchObject({ enabled: false });
+    expect(evaluateLoggingConfig({ s3Config: { bucketName: 'other' } }, 'b')).toMatchObject({ enabled: true, deliveredToAcp: false });
+    expect(evaluateLoggingConfig({ s3Config: { bucketName: 'b' }, textDataDeliveryEnabled: true }, 'b')).toMatchObject({ deliveredToAcp: true, contentDelivery: true });
+    const failing = { send: async () => { throw err('AccessDeniedException', 403); } };
+    expect(await new BedrockLoggingConfigInspector('b', failing).status()).toMatchObject({ enabled: false });
   });
   it('preflight uses metadata APIs only', async () => {
     const client = stub((c) => {

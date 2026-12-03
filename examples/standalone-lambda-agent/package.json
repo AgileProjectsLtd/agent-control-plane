@@ -12,7 +12,8 @@
     "destroy": "cdk destroy"
   },
   "dependencies": {
-    "@acp/sdk-js": "workspace:*"
+    "@acp/sdk-js": "workspace:*",
+    "@aws-sdk/client-bedrock-runtime": "3.1183.0"
   },
   "devDependencies": {
     "@types/aws-lambda": "8.10.164",
