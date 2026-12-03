@@ -34,6 +34,8 @@ export const OUTPUTS = {
   agentApiId: 'AgentApiId',
   userPoolId: 'UserPoolId',
   userPoolClientId: 'UserPoolClientId',
+  /** Only present when installed with --automation-client (scripted test users; ADMIN_USER_PASSWORD_AUTH only). */
+  automationClientId: 'AutomationClientId',
   cognitoDomain: 'CognitoDomain',
   configBucket: 'ConfigBucketName',
   bedrockLogBucket: 'BedrockLogBucketName',
@@ -52,6 +54,7 @@ export const LAMBDA_ENV = {
   agentApiId: 'ACP_AGENT_API_ID',
   userPoolId: 'ACP_USER_POOL_ID',
   userPoolClientId: 'ACP_USER_POOL_CLIENT_ID',
+  automationClientId: 'ACP_AUTOMATION_CLIENT_ID',
   issuer: 'ACP_JWT_ISSUER',
   approvalsQueueUrl: 'ACP_APPROVALS_QUEUE_URL',
   telemetryQueueUrl: 'ACP_TELEMETRY_QUEUE_URL',

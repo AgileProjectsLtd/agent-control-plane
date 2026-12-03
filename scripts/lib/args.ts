@@ -50,6 +50,7 @@ const OPTIONS = {
   'expect-commit': { type: 'string' },
   'expect-version': { type: 'string' },
   enable: { type: 'boolean', default: false },
+  'automation-client': { type: 'boolean', default: false },
   help: { type: 'boolean', short: 'h', default: false },
 } as const;
 
@@ -124,7 +125,8 @@ Commands
               invite the first administrator and run smoke checks.
               Required: --region, --admin-email. Optional: --profile, --name, --bootstrap, --yes,
               --stage-label, --log-retention-days, --domain, --certificate-arn, --kms-key-arn,
-              --user-pool-id, --skip-build, --dry-run, --tag key=value (repeatable; applied to all stacks)
+              --user-pool-id, --skip-build, --dry-run, --tag key=value (repeatable; applied to all stacks),
+              --automation-client (test installations only: an app client for scripted test users)
   upgrade     Show the change plan, back up, deploy a new release, seed missing defaults, check health.
               Required: --version X.Y.Z, --region. Optional: --skip-backup, --backup-dir, --allow-downgrade
   doctor      Read-only health check (stacks, configuration hashes, IAM drift summary, queues, Bedrock logging).

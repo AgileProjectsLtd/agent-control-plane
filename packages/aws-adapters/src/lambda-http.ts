@@ -91,7 +91,7 @@ export function createHttpHandler(service: ServiceName, buildContext: (env: Env,
     try {
       if (!ctx || !route) {
         ctx = buildContext(env, context?.invokedFunctionArn);
-        route = createRouter(ctx, { service, handlers, claimsExpectation: { issuer: env[LAMBDA_ENV.issuer], clientId: env[LAMBDA_ENV.userPoolClientId] } });
+        route = createRouter(ctx, { service, handlers, claimsExpectation: { issuer: env[LAMBDA_ENV.issuer], clientId: [env[LAMBDA_ENV.userPoolClientId], env[LAMBDA_ENV.automationClientId]].filter((c): c is string => !!c) } });
       }
       return toLambdaResult(await route(toHttpRequest(event)));
     } catch (e) {

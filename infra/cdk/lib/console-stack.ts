@@ -21,6 +21,12 @@ export interface ConsoleStackProps extends StackProps {
   /** Optional customer domain; the ACM certificate must be in us-east-1 for CloudFront. */
   domainName?: string;
   certificateArn?: string;
+  /**
+   * Adds an app client for scripted test users (for example the fleet test). It allows only
+   * ADMIN_USER_PASSWORD_AUTH, which needs AWS credentials with cognito-idp:AdminInitiateAuth on this pool; users
+   * still need TOTP MFA. No OAuth flows, no secret. Off by default.
+   */
+  automationClient?: boolean;
 }
 
 export function contentSecurityPolicy(region: string): string {
@@ -43,6 +49,7 @@ export class ConsoleStack extends Stack {
   readonly distribution: cloudfront.Distribution;
   readonly consoleUrl: string;
   readonly userPoolClient: cognito.UserPoolClient;
+  readonly automationClient?: cognito.UserPoolClient;
 
   constructor(scope: Construct, id: string, props: ConsoleStackProps) {
     super(scope, id, props);
@@ -136,6 +143,22 @@ export class ConsoleStack extends Stack {
         logoutUrls: [`${this.consoleUrl}/`],
       },
     });
+
+    if (props.automationClient) {
+      this.automationClient = new cognito.UserPoolClient(this, 'AutomationClient', {
+        userPool: props.userPool,
+        userPoolClientName: `acp-${name}-automation`,
+        generateSecret: false,
+        authFlows: { userSrp: false, userPassword: false, adminUserPassword: true, custom: false },
+        disableOAuth: true,
+        preventUserExistenceErrors: true,
+        enableTokenRevocation: true,
+        accessTokenValidity: Duration.hours(1),
+        idTokenValidity: Duration.hours(1),
+        refreshTokenValidity: Duration.hours(1),
+      });
+      new CfnOutput(this, OUTPUTS.automationClientId, { value: this.automationClient.userPoolClientId, description: 'Cognito app client for scripted test users (ADMIN_USER_PASSWORD_AUTH only)' });
+    }
 
     new CfnOutput(this, OUTPUTS.consoleUrl, { value: `${this.consoleUrl}/` });
     new CfnOutput(this, OUTPUTS.consoleBucket, { value: this.bucket.bucketName });

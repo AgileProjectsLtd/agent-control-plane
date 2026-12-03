@@ -90,6 +90,51 @@ describe('console stack', () => {
   it('app client uses authorization code flow without a secret', () => {
     consoleT.hasResourceProperties('AWS::Cognito::UserPoolClient', { GenerateSecret: false, AllowedOAuthFlows: ['code'], AllowedOAuthFlowsUserPoolClient: true });
   });
+  it('has no automation client unless asked for', () => {
+    consoleT.resourceCountIs('AWS::Cognito::UserPoolClient', 1);
+    expect(Object.keys(consoleT.findOutputs('AutomationClientId'))).toHaveLength(0);
+    expect(JSON.stringify(application.toJSON())).not.toMatch(/ACP_AUTOMATION_CLIENT_ID/);
+  });
+});
+
+describe('automation client (opt-in, for scripted test installations)', () => {
+  let c: Template;
+  let a: Template;
+  beforeAll(() => {
+    const lambdaDir = mkdtempSync(join(tmpdir(), 'acp-lambdas-'));
+    for (const e of LAMBDA_ENTRIES) {
+      mkdirSync(join(lambdaDir, e.name));
+      writeFileSync(join(lambdaDir, e.name, 'index.mjs'), 'export const handler = async () => ({});\n');
+      if (e.embedDefaults) writeFileSync(join(lambdaDir, e.name, 'defaults.json'), '{"documents":[]}');
+    }
+    const stacks = buildStacks(new App({ context: { 'aws:cdk:bundling-stacks': [] } }), {
+      installationName: 'fleet',
+      stageLabel: 'prod',
+      logRetentionDays: 30,
+      lambdaDir,
+      consoleAssetDir: join(lambdaDir, 'no-console-build'),
+      boundaryDocPath: join(REPO_ROOT, 'config', 'defaults', 'permissions-boundary.md'),
+      version: '0.1.0-test',
+      automationClient: true,
+    });
+    c = Template.fromStack(stacks.console);
+    a = Template.fromStack(stacks.application);
+  });
+  it('allows only admin-initiated password sign-in, with no OAuth and no secret', () => {
+    c.resourceCountIs('AWS::Cognito::UserPoolClient', 2);
+    c.hasResourceProperties('AWS::Cognito::UserPoolClient', {
+      ClientName: 'acp-fleet-automation',
+      GenerateSecret: false,
+      ExplicitAuthFlows: Match.arrayEquals(['ALLOW_ADMIN_USER_PASSWORD_AUTH', 'ALLOW_REFRESH_TOKEN_AUTH']),
+      AllowedOAuthFlowsUserPoolClient: false,
+    });
+    expect(Object.keys(c.findOutputs('AutomationClientId'))).toHaveLength(1);
+  });
+  it('the API accepts its tokens: JWT audience and Lambda environment', () => {
+    const auth = Object.values(a.findResources('AWS::ApiGatewayV2::Authorizer'))[0]!;
+    expect(auth.Properties.JwtConfiguration.Audience).toHaveLength(2);
+    expect(JSON.stringify(a.toJSON())).toMatch(/ACP_AUTOMATION_CLIENT_ID/);
+  });
 });
 
 describe('application stack', () => {

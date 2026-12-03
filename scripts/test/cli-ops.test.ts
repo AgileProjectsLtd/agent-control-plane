@@ -31,6 +31,14 @@ const client = (h: () => unknown = () => ({})): Sendable => ({ send: async () =>
 const aws = (): AwsClients => ({ region: 'us-east-1', sts: client(), cfn: client(() => ({ Stacks: [] })), lambda: client(), dynamodb: client(), s3: client() });
 const deps = (i: Io): Deps => ({ io: i, aws: () => aws(), now: () => new Date('2026-12-02T00:00:00Z'), repoRoot: REPO, nodeVersion: 'v22.20.0' });
 
+describe('--automation-client', () => {
+  it('is off by default and passes automationClient=true to CDK only when asked', () => {
+    const base = ['install', '--region', 'us-east-1', '--name', 'fleet', '--admin-email', 'a@example.org'];
+    expect(cdkArgs('deploy', installInputFrom(parseCommand(base))).join(' ')).not.toContain('automationClient');
+    expect(cdkArgs('deploy', installInputFrom(parseCommand([...base, '--automation-client']))).join(' ')).toContain('-c automationClient=true');
+  });
+});
+
 describe('--tag', () => {
   it('validates and propagates tags to every stack via cdk --tags', () => {
     const p = parseCommand(['install', '--region', 'us-east-1', '--name', 'acp-test-run42', '--admin-email', 'a@example.org', '--tag', 'acp:test-run=run42', '--tag', 'Owner=release-validation']);

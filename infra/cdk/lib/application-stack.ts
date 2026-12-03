@@ -42,6 +42,8 @@ export interface ApplicationStackProps extends StackProps {
   configBucket: s3.IBucket;
   userPool: cognito.IUserPool;
   userPoolClient: cognito.IUserPoolClient;
+  /** Optional app client for scripted test users; its access tokens are accepted alongside the console's. */
+  automationClient?: cognito.IUserPoolClient;
   cognitoDomainPrefix: string;
   consoleUrl: string;
   consoleBucket: s3.IBucket;
@@ -210,6 +212,7 @@ export class ApplicationStack extends Stack {
       [LAMBDA_ENV.agentApiId]: this.api.apiId,
       [LAMBDA_ENV.userPoolId]: props.userPool.userPoolId,
       [LAMBDA_ENV.userPoolClientId]: props.userPoolClient.userPoolClientId,
+      ...(props.automationClient ? { [LAMBDA_ENV.automationClientId]: props.automationClient.userPoolClientId } : {}),
       [LAMBDA_ENV.issuer]: `https://cognito-idp.${Aws.REGION}.amazonaws.com/${props.userPool.userPoolId}`,
       [LAMBDA_ENV.approvalsQueueUrl]: approvalsQueue.queueUrl,
       [LAMBDA_ENV.telemetryQueueUrl]: telemetryQueue.queueUrl,
@@ -337,7 +340,7 @@ export class ApplicationStack extends Stack {
 
     // ---------------- routes ----------------
     const jwt = new HttpJwtAuthorizer('CognitoJwt', `https://cognito-idp.${Aws.REGION}.amazonaws.com/${props.userPool.userPoolId}`, {
-      jwtAudience: [props.userPoolClient.userPoolClientId],
+      jwtAudience: [props.userPoolClient.userPoolClientId, ...(props.automationClient ? [props.automationClient.userPoolClientId] : [])],
       identitySource: ['$request.header.Authorization'],
     });
     const iamAuth = new HttpIamAuthorizer();

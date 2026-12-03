@@ -82,7 +82,7 @@ export function errorResponse(err: AcpError, requestId: string): HttpResponse {
 export interface RouterOptions {
   service?: ServiceName;
   handlers: Partial<Record<string, RouteHandler>>;
-  claimsExpectation?: { issuer?: string; clientId?: string };
+  claimsExpectation?: { issuer?: string; clientId?: string | string[] };
 }
 
 /** Builds a request dispatcher for a service (or all services in local mode). */
