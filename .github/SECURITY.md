@@ -12,7 +12,7 @@ tests are then added to this repository. There is no bug bounty.
 
 ## Scope and limitations
 Agent Control Plane is self-hosted in your AWS account. Its guarantees are deliberately limited and documented in
-`docs/security/threat-model.md` and `docs/architecture/coverage-and-limits.md`, including:
+[docs/security.md](../docs/security.md) and [docs/overview.md](../docs/overview.md#coverage-levels), including:
 - It enforces controls only on requests that flow through its gateway and on IAM resources it manages or verifies.
 - The default IAM-managed profile does not prevent arbitrary network egress from agent workloads.
 - It cannot constrain privileged AWS account administrators or unmanaged workloads.
