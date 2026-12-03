@@ -1,14 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { AuditEvent } from '@acp/contracts';
-import { Badge, Button, EmptyState, ErrorState, Field, Spinner, Table } from '@acp/ui';
+import { Badge, Button, EmptyState, ErrorState, Field, Spinner, Table, dataRefresh } from '@acp/ui';
 import { api, download, qs } from '../api';
 import { useAgentNames } from '../components/agentNames';
 import { dateTime, short } from '../format';
 
 const today = () => new Date().toISOString().slice(0, 10);
 const daysAgo = (n: number) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+
+/** The newest page of events placed above those already listed, without repeating any. */
+export function mergeNewest(newest: AuditEvent[], listed: AuditEvent[]): AuditEvent[] {
+  const seen = new Set(listed.map((e) => e.eventId));
+  return [...newest.filter((e) => !seen.has(e.eventId)), ...listed];
+}
 
 export function AuditPage() {
   const names = useAgentNames();
@@ -18,11 +24,14 @@ export function AuditPage() {
   const [cursor, setCursor] = useState<string>();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<unknown>();
+  // Whether "Load more" has added older pages below the first one.
+  const extended = useRef(false);
   const load = useCallback(async (more: boolean, from?: string) => {
     setLoading(true);
     setError(undefined);
     try {
       const r = await api.get<AuditEvent[]>(`/api/v1/audit${qs({ ...applied, limit: 50, cursor: more ? from : undefined })}`);
+      extended.current = more;
       setRows((prev) => (more ? [...prev, ...r.data] : r.data));
       setCursor(r.meta?.nextCursor);
     } catch (e) {
@@ -34,6 +43,27 @@ export function AuditPage() {
   useEffect(() => {
     load(false);
   }, [load]);
+  // Background refresh re-reads the newest page. Older pages the reader has loaded stay where they are,
+  // with new events added above them.
+  useEffect(() => {
+    let alive = true;
+    const unsubscribe = dataRefresh.subscribe(async () => {
+      try {
+        const r = await api.get<AuditEvent[]>(`/api/v1/audit${qs({ ...applied, limit: 50 })}`);
+        if (!alive) return undefined;
+        if (extended.current) return void setRows((prev) => mergeNewest(r.data, prev));
+        setRows(r.data);
+        setCursor(r.meta?.nextCursor);
+        return undefined;
+      } catch (e) {
+        return e ?? new Error('refresh failed');
+      }
+    });
+    return () => {
+      alive = false;
+      unsubscribe();
+    };
+  }, [applied]);
   return (
     <div className="acp-stack">
       <div className="page-head">
@@ -45,6 +75,7 @@ export function AuditPage() {
       </div>
       <form
         className="filters"
+        role="search"
         onSubmit={(e) => {
           e.preventDefault();
           setApplied(filters);

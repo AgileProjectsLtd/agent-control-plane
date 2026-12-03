@@ -115,7 +115,7 @@ export function DemoGate({ children, onSession }: { children: ReactNode; onSessi
         const r = await demoCall<{ state: SimulationStateView; newEvents: number; busy: boolean; events: DemoEvent[] }>('POST', '/demo/v1/simulation/tick');
         setSim(r.state);
         setEvents(r.events);
-        if (r.newEvents > 0) dataRefresh.emit();
+        if (r.newEvents > 0) void dataRefresh.emit();
         backoff.current = r.busy ? Math.min(backoff.current + 1, 4) : 0;
       } catch (e) {
         if (e instanceof ApiError && e.status === 429) backoff.current = Math.min(backoff.current + 1, 4);
@@ -205,7 +205,7 @@ export function DemoGate({ children, onSession }: { children: ReactNode; onSessi
         const r = await demoCall<{ state: SimulationStateView; newEvents: number; events: DemoEvent[] }>('POST', '/demo/v1/simulation/step');
         setSim(r.state);
         setEvents(r.events);
-        dataRefresh.emit();
+        void dataRefresh.emit();
       }),
     reset: () =>
       act(async () => {
@@ -214,7 +214,7 @@ export function DemoGate({ children, onSession }: { children: ReactNode; onSessi
         setSim(await demoCall<SimulationStateView>('GET', '/demo/v1/simulation'));
         await onSessionRef.current();
         await refreshEvents();
-        dataRefresh.emit();
+        void dataRefresh.emit();
       }),
   };
   return <DemoContext.Provider value={state}>{children}</DemoContext.Provider>;

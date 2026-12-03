@@ -511,6 +511,12 @@ export function Dialog({ open, title, onClose, children, actions, wide }: { open
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const previous = useRef<Element | null>(null);
+  // The latest onClose without making it a dependency: a parent that re-renders (a background refresh, say)
+  // must not move focus back to the first control of an open dialog.
+  const close = useRef(onClose);
+  useEffect(() => {
+    close.current = onClose;
+  });
   useEffect(() => {
     if (!open) return;
     previous.current = document.activeElement;
@@ -520,7 +526,7 @@ export function Dialog({ open, title, onClose, children, actions, wide }: { open
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        close.current();
       } else if (e.key === 'Tab') {
         const f = focusables();
         if (f.length === 0) return;
@@ -540,7 +546,7 @@ export function Dialog({ open, title, onClose, children, actions, wide }: { open
       document.removeEventListener('keydown', onKey);
       (previous.current as HTMLElement | null)?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open]);
   if (!open) return null;
   return (
     <div className="acp-dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -572,35 +578,60 @@ export function Kpi({ label, value, note, tone, icon, accent = 'cobalt' }: { lab
 
 export { BarChart, LineChart, chartDate, monotonePath, niceScale, wrapToWidth, type ChartProps, type ChartSeries } from './charts';
 
-/** Simple async state hook. */
 /**
- * Background data refresh signal. Emitting asks every mounted `useAsync` to refetch quietly
- * (keeping current data on screen). Used by the interactive demo after simulation ticks.
+ * True while focus is in a field whose text a background refresh could disturb. Search and filter fields
+ * (inside a `role="search"` region) hold no unsaved work, so they do not hold a refresh back.
+ */
+export function isEditing(el: Element | null): boolean {
+  if (!el || el.closest('[role="search"]')) return false;
+  if (el.tagName === 'TEXTAREA') return true;
+  return el.tagName === 'INPUT' && !['checkbox', 'radio', 'search'].includes((el as HTMLInputElement).type);
+}
+
+/** A refresh listener resolves with the error if its refetch failed, and with nothing if it succeeded. */
+type RefreshListener = () => unknown;
+
+/**
+ * Background data refresh signal. Emitting asks every mounted `useAsync` to refetch quietly (keeping
+ * current data on screen) and resolves with the errors of the refetches that failed: none when all
+ * succeeded. Used by the console's per-screen refresh and by the interactive demo after simulation ticks.
  * Refreshes are skipped while the user is typing in a form field so edits are never lost.
  */
-const refreshListeners = new Set<() => void>();
+const refreshListeners = new Set<RefreshListener>();
 export const dataRefresh = {
-  emit(): void {
-    const el = typeof document !== 'undefined' ? document.activeElement : null;
-    if (el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && (el as HTMLInputElement).type !== 'checkbox'))) return;
-    refreshListeners.forEach((l) => l());
+  async emit(): Promise<unknown[]> {
+    if (typeof document !== 'undefined' && isEditing(document.activeElement)) return [];
+    const results = await Promise.all([...refreshListeners].map((l) => Promise.resolve().then(l).catch((e: unknown) => e ?? new Error('refresh failed'))));
+    return results.filter((r) => r !== undefined && r !== null);
   },
-  subscribe(l: () => void): () => void {
+  subscribe(l: RefreshListener): () => void {
     refreshListeners.add(l);
     return () => refreshListeners.delete(l);
   },
 };
 
+/** Simple async state hook. Refetches quietly whenever `dataRefresh` emits. */
 export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]): { data: T | undefined; error: unknown; loading: boolean; reload: () => void } {
   const [state, setState] = useState<{ data?: T; error?: unknown; loading: boolean }>({ loading: true });
   const [tick, setTick] = useState(0);
   const run = useCallback(fn, deps);
+  // Requests are numbered so that a slow, older response never replaces a newer one: a background
+  // refresh that started just before the user's own reload must not put the earlier state back.
+  const started = useRef(0);
+  const shown = useRef(0);
   useEffect(() => {
     let alive = true;
+    const n = ++started.current;
+    const settle = (next: { data?: T; error?: unknown }) => {
+      if (!alive) return;
+      if (n < shown.current) return setState((s) => ({ ...s, loading: false }));
+      shown.current = n;
+      setState({ ...next, loading: false });
+    };
     setState((s) => ({ ...s, loading: true, error: undefined }));
     run().then(
-      (data) => alive && setState({ data, loading: false }),
-      (error: unknown) => alive && setState({ error, loading: false }),
+      (data) => settle({ data }),
+      (error: unknown) => settle({ error }),
     );
     return () => {
       alive = false;
@@ -609,9 +640,14 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]): { data: T | 
   useEffect(() => {
     let alive = true;
     const unsubscribe = dataRefresh.subscribe(() => {
-      run().then(
-        (data) => alive && setState({ data, loading: false }),
-        () => undefined, // keep showing the last good data on a failed background refresh
+      const n = ++started.current;
+      return run().then(
+        (data) => {
+          if (!alive || n < shown.current) return;
+          shown.current = n;
+          setState((s) => ({ data, loading: s.loading }));
+        },
+        (error: unknown) => error ?? new Error('refresh failed'), // keep showing the last good data; the emitter decides what a failure means
       );
     });
     return () => {

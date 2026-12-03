@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import type { AgentSummary, ApprovalRecord, ReleaseVersion, RunRecord } from '@acp/contracts';
 import { Alert, EmptyState, ErrorState, Spinner, StatusPill, Table, useAsync } from '@acp/ui';
@@ -32,11 +31,6 @@ export function ReleasesPage() {
     const approvals = s.can('approvals.read') ? await api.data<ApprovalRecord[]>('/api/v1/approvals?state=pending').catch(() => [] as ApprovalRecord[]) : [];
     return { agents, versions, runs, approvals };
   }, []);
-  // Poll for live run/approval state without requiring a page refresh.
-  useEffect(() => {
-    const t = setInterval(data.reload, 15000);
-    return () => clearInterval(t);
-  }, [data.reload]);
   const d = data.data;
   return (
     <div className="acp-stack">

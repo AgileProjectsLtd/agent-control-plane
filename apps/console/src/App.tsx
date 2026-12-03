@@ -8,6 +8,7 @@ import { withBase } from './base';
 import { completeSignIn, getConfig, getDevUser, listDemoUsers, loadRuntimeConfig, setDevUser, signIn, signOut, type DemoUser } from './auth';
 import { makeSession, SessionContext, type Session } from './session';
 import { DemoBar, DemoGate, EventFeed, Tour, useDemo } from './demo';
+import { useBackgroundRefresh } from './refresh';
 import { OverviewPage } from './pages/Overview';
 import { AgentsPage } from './pages/Agents';
 import { AgentDetailPage } from './pages/AgentDetail';
@@ -182,6 +183,8 @@ export function App() {
 
 function Shell({ me, reload }: { me: MeResponse; reload: () => void }) {
   const demo = useDemo();
+  // The interactive demo refreshes on its simulation clock; everywhere else each screen keeps itself current.
+  const refresh = useBackgroundRefresh(!demo);
   const [feedOpen, setFeedOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
   const session = makeSession(me, reload, getConfig()?.mode === 'local');
@@ -255,6 +258,18 @@ function Shell({ me, reload }: { me: MeResponse; reload: () => void }) {
                   </Button>
                 </div>
               </header>
+              {refresh === 'signed_out' ? (
+                <div className="app__stale" role="status" data-testid="refresh-status">
+                  <span>Your sign-in has ended, so this page is no longer updating.</span>
+                  <Button size="small" onClick={() => (getConfig()?.mode === 'cognito' ? void signIn() : window.location.reload())}>
+                    Sign in again
+                  </Button>
+                </div>
+              ) : refresh === 'failing' ? (
+                <div className="app__stale" role="status" data-testid="refresh-status">
+                  Some of this page could not be refreshed and may be out of date. Retrying.
+                </div>
+              ) : null}
             </>
           )}
           <main className="app__content" id="main" tabIndex={-1}>
