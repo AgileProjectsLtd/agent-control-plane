@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Action plane: authorises and executes individual controlled model and tool requests.
-// Decision order (spec §8.1): workload → agent/stage → run/release → suspension →
+// Decision order (docs/overview.md): workload → agent/stage → run/release → suspension →
 // active config → trusted capability/target → agent grant → policy → budget reservation →
 // audit → execute or create approval → record outcome and usage.
 import {

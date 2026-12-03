@@ -31,5 +31,5 @@ Does not pay invoices or change accounting records.
 
 ## Notes
 This is a template. Copy it, change `id`, owners and references, then register it from the console
-(Agents → Register) or with `pnpm ac agents register --file my-agent.md`.
+(Agents → Register) or with the API (`POST /api/v1/agents`).
 `managedByACP` is always `false`: Agent Control Plane never hosts or runs agent code.

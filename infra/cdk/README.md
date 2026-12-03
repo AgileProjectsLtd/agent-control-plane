@@ -15,7 +15,7 @@ pnpm synth                             # offline synthesis (no AWS calls)
 ```
 
 Context: `installationName` (default `acp`), `adminEmail`, `stageLabel` (`dev|uat|prod`), `logRetentionDays`,
-optional `domainName` + `certificateArn` (us-east-1). `existingUserPoolId` is **not supported** in V1 (rejected).
+optional `domainName` + `certificateArn` (us-east-1). `existingUserPoolId` is **not supported** (rejected).
 
 ## Design notes
 
@@ -28,8 +28,8 @@ optional `domainName` + `certificateArn` (us-east-1). `existingUserPoolId` is **
   and writes outside that path. Audit table writers get `PutItem` only. Nobody gets `Scan`.
 - **Model timeout:** HTTP API integrations time out at 30 s; the Bedrock adapter caps inference at 25 s and treats
   a timeout as an ambiguous outcome (reservation retained, no automatic retry).
-- **Cross-account workloads:** HTTP APIs have no resource policies, so V1 supports agent workloads in the same
+- **Cross-account workloads:** HTTP APIs have no resource policies, so ACP supports agent workloads in the same
   account as the installation only.
 - **Seeding:** the custom resource inserts only missing default documents and invites the first administrator
   if no user with that email exists; it never overwrites customer edits. Stack deletion retains all data.
-- Untested against a live AWS account from this repository (see `IMPLEMENTATION_STATUS.md`).
+- Not yet verified against a live AWS account (synthesis and template assertions only).

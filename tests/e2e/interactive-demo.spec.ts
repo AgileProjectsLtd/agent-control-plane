@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Interactive demo E2E (demo addendum §3, §11) against the local interactive demo server:
+// Interactive demo E2E against the local interactive demo server:
 // anonymous sessions, per-visitor workspaces, server-side roles, simulated agents.
 import { expect, test, type Page } from '@playwright/test';
 

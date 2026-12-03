@@ -69,7 +69,7 @@ for (const f of files) {
 }
 if (history) {
   const log = execFileSync('git', ['-C', root, 'log', '--all', '-p', '--format=COMMIT %H%n%an <%ae>%n%B', '--', '.', ':(exclude)pnpm-lock.yaml', ':(exclude)scripts/security/secret-scan.mjs'], { encoding: 'utf8', maxBuffer: 1 << 30 });
-  // DCO sign-off trailers in commit messages are public by design (CONTRIBUTING.md); diff lines never match (prefix).
+  // DCO sign-off trailers in commit messages are public by design (.github/CONTRIBUTING.md); diff lines never match (prefix).
   // An author identity is accepted only when that exact identity has signed off somewhere in the history.
   const lines = log.split('\n');
   const signedOff = new Set(lines.filter((l) => DCO_TRAILER.test(l)).map((l) => l.slice('Signed-off-by: '.length)));
