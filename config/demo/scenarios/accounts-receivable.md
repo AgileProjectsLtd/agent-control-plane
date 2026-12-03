@@ -33,7 +33,7 @@ outcome:
   type: overdue_collected
   benefitType: working_capital
   unit: "invoice"
-  attribution: "Days sales outstanding indicator; not P&L (fictional)"
+  attribution: "Days sales outstanding indicator; not P&L"
 humanReviewDelayMinutes: 60
 dependencies: [ledger-read]
 history:

@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import type { MeResponse, Permission } from '@acp/contracts';
-import { Alert, Button, ErrorState, Field, Spinner } from '@acp/ui';
+import { Alert, Avatar, Button, ErrorState, Field, Icon, Spinner, type IconName } from '@acp/ui';
 import { api } from './api';
 import { withBase } from './base';
 import { completeSignIn, getConfig, getDevUser, listDemoUsers, loadRuntimeConfig, setDevUser, signIn, signOut, type DemoUser } from './auth';
@@ -23,21 +23,22 @@ import { SettingsPage } from './pages/Settings';
 interface NavItem {
   to: string;
   label: string;
+  icon: IconName;
   allowed: (s: Session) => boolean;
 }
 
 const DASHBOARD_PERMS: Permission[] = ['dashboards.ceo', 'dashboards.cfo', 'dashboards.cto', 'dashboards.compliance'];
 
 export const NAV: NavItem[] = [
-  { to: '/overview', label: 'Overview', allowed: () => true },
-  { to: '/agents', label: 'Agents', allowed: (s) => s.can('agents.read') },
-  { to: '/releases', label: 'Sandbox & Releases', allowed: (s) => s.canAny('releases.submit', 'releases.approve', 'releases.activate') },
-  { to: '/approvals', label: 'Approvals', allowed: (s) => s.canAny('approvals.read', 'approvals.decide') },
-  { to: '/models', label: 'Models & Tools', allowed: (s) => s.can('config.read') },
-  { to: '/policies', label: 'Policies', allowed: (s) => s.can('config.read') },
-  { to: '/finance', label: 'Finance', allowed: (s) => s.can('benefits.validate') },
-  { to: '/audit', label: 'Audit', allowed: (s) => s.can('audit.read') },
-  { to: '/settings', label: 'Settings', allowed: (s) => s.canAny('users.admin', 'setup.admin', 'health.read') },
+  { to: '/overview', label: 'Overview', icon: 'grid', allowed: () => true },
+  { to: '/agents', label: 'Agents', icon: 'bot', allowed: (s) => s.can('agents.read') },
+  { to: '/releases', label: 'Sandbox & Releases', icon: 'flask', allowed: (s) => s.canAny('releases.submit', 'releases.approve', 'releases.activate') },
+  { to: '/approvals', label: 'Approvals', icon: 'approve', allowed: (s) => s.canAny('approvals.read', 'approvals.decide') },
+  { to: '/models', label: 'Models & Tools', icon: 'cpu', allowed: (s) => s.can('config.read') },
+  { to: '/policies', label: 'Policies', icon: 'shield', allowed: (s) => s.can('config.read') },
+  { to: '/finance', label: 'Finance', icon: 'wallet', allowed: (s) => s.can('benefits.validate') },
+  { to: '/audit', label: 'Audit', icon: 'list', allowed: (s) => s.can('audit.read') },
+  { to: '/settings', label: 'Settings', icon: 'sliders', allowed: (s) => s.canAny('users.admin', 'setup.admin', 'health.read') },
 ];
 
 function LocalIdentityPicker({ onPick }: { onPick: (u: string) => void }) {
@@ -53,7 +54,7 @@ function LocalIdentityPicker({ onPick }: { onPick: (u: string) => void }) {
           <strong>Local demo identity — not authentication.</strong> This console is connected to the local demo server ({getConfig()?.localLabel}). Choose a demo identity to explore role-based views.
         </p>
       </Alert>
-      <div className="acp-stack" style={{ marginTop: 16 }}>
+      <div className="acp-stack signin__list">
         {users.map((u) => (
           <div key={u.userId} className="acp-row acp-row--between">
             <span>
@@ -196,45 +197,66 @@ function Shell({ me, reload }: { me: MeResponse; reload: () => void }) {
       <div className="app">
         <aside className="app__side">
           <a className="app__brand" href={withBase('/overview')}>
-            <img src="logo-mark.svg" alt="" /> Agent Control Plane
+            <img src="logo-mark-dark.svg" alt="" /> <span>Agent Control Plane</span>
           </a>
           <nav aria-label="Primary" className="app__nav">
             {nav.map((n) => (
               <NavLink key={n.to} to={n.to} className={({ isActive }) => (isActive ? 'active' : undefined)}>
+                <Icon name={n.icon} />
                 {n.label}
               </NavLink>
             ))}
           </nav>
-          <div className="acp-small acp-muted">
-            {inst.installationName} · {inst.region} · {inst.stageLabel}
-            <br />v{inst.version} · config rev {inst.configRevision}
+          <div className="app__meta">
+            <strong>{inst.installationName}</strong>
+            {inst.region} · {inst.stageLabel}
+            <br />
+            {demo ? (
+              <span data-testid="demo-release">
+                Release {demo.session.release.version} ({demo.session.release.sourceCommit ? demo.session.release.sourceCommit.slice(0, 7) : 'unknown commit'})
+              </span>
+            ) : (
+              <>
+                v{inst.version} · config rev {inst.configRevision}
+              </>
+            )}
           </div>
         </aside>
         <div className="app__main">
-          {demo ? <DemoBar onTour={() => setTourOpen(true)} onFeed={() => setFeedOpen((o) => !o)} feedOpen={feedOpen} /> : null}
-          {inst.demoMode && !demo ? (
-            <div className="app__banner" role="status" data-testid="demo-banner">
-              Demo mode — records shown include clearly labelled synthetic demo data. Not live customer metrics.
-            </div>
-          ) : null}
-          {session.local ? <div className="app__local">Local demo server: in-memory store, simulated AWS adapters, header-based identity (not authentication).</div> : null}
-          <header className="app__top">
-            <div className="acp-small acp-muted">
-              Inference: <strong>{inst.inferenceMode}</strong>
-              {inst.degraded.length ? ` · ${inst.degraded.length} degraded feature${inst.degraded.length > 1 ? 's' : ''}` : ''}
-            </div>
-            <div className="acp-row">
-              {session.local ? <IdentitySwitcher /> : null}
-              <span className="acp-small" data-testid="current-user">
-                {demo ? `${demo.session.actor.displayName} (fictional ${demo.session.roleLabel})` : (me.email ?? me.userId)} · {me.roles.join(', ') || 'no roles'}
-              </span>
-              {demo ? null : (
-                <Button size="small" onClick={() => signOut()}>
-                  Sign out
-                </Button>
-              )}
-            </div>
-          </header>
+          {demo ? (
+            <DemoBar onTour={() => setTourOpen(true)} onFeed={() => setFeedOpen((o) => !o)} feedOpen={feedOpen} />
+          ) : (
+            <>
+              {inst.demoMode ? (
+                <div className="app__banner" role="status" data-testid="demo-banner">
+                  Demo mode — records shown include clearly labelled synthetic demo data. Not live customer metrics.
+                </div>
+              ) : null}
+              {session.local ? <div className="app__local">Local demo server: in-memory store, simulated AWS adapters, header-based identity (not authentication).</div> : null}
+              <header className="app__top">
+                <div className="app__status">
+                  <Icon name="cpu" size={16} />
+                  <span>
+                    Inference: <strong>{inst.inferenceMode}</strong>
+                    {inst.degraded.length ? ` · ${inst.degraded.length} degraded feature${inst.degraded.length > 1 ? 's' : ''}` : ''}
+                  </span>
+                </div>
+                <div className="app__top-group">
+                  {session.local ? <IdentitySwitcher /> : null}
+                  <span className="app__user">
+                    <Avatar name={me.email ?? me.userId} size="small" />
+                    <span className="acp-small" data-testid="current-user">
+                      {me.email ?? me.userId} · {me.roles.join(', ') || 'no roles'}
+                    </span>
+                  </span>
+                  <Button size="small" onClick={() => signOut()}>
+                    <Icon name="logout" size={15} />
+                    Sign out
+                  </Button>
+                </div>
+              </header>
+            </>
+          )}
           <main className="app__content" id="main" tabIndex={-1}>
             <Routes key={me.userId}>
               <Route path="/" element={<Navigate to="/overview" replace />} />

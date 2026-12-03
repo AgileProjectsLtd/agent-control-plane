@@ -2,7 +2,7 @@
 kind: AgentCard
 schemaVersion: 1
 id: accounts-receivable
-name: "Accounts Receivable Agent (fictional)"
+name: "Accounts Receivable Agent"
 businessUnitId: finance
 businessOwnerUserId: hannah.kowal
 technicalOwnerUserId: daniel.mensah
@@ -21,14 +21,14 @@ successMetric: reminder_led_to_payment
 benefitMethod: working_capital
 tags: [demo, fictional]
 ---
-# Accounts Receivable Agent (fictional)
+# Accounts Receivable Agent
 
 ## Purpose
 Review overdue receivables and request approval to send polite payment reminders.
 
 ## Limitations
-25300000
+Sends payment reminders only. It never changes ledger entries or agrees payment terms.
 
 ## Notes
-Fictional agent used by the Agent Control Plane interactive demo. Its runs are produced by an external synthetic
-scenario driver; Agent Control Plane does not run agent code.
+Runs in the owning team's own workload. Agent Control Plane governs its model and tool access and does not run its
+code.

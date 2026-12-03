@@ -2,7 +2,7 @@
 kind: AgentCard
 schemaVersion: 1
 id: ecommerce-conversion
-name: "E-commerce Conversion Agent (fictional)"
+name: "E-commerce Conversion Agent"
 businessUnitId: sales
 businessOwnerUserId: tomas.reyes
 technicalOwnerUserId: omar.siddiq
@@ -21,14 +21,14 @@ successMetric: recommendation_converted
 benefitMethod: revenue_uplift
 tags: [demo, fictional]
 ---
-# E-commerce Conversion Agent (fictional)
+# E-commerce Conversion Agent
 
 ## Purpose
 Recommend product bundles and offers from the catalogue for online sessions.
 
 ## Limitations
-2100000
+Recommends from the published catalogue only. It never changes prices or stock.
 
 ## Notes
-Fictional agent used by the Agent Control Plane interactive demo. Its runs are produced by an external synthetic
-scenario driver; Agent Control Plane does not run agent code.
+Runs in the owning team's own workload. Agent Control Plane governs its model and tool access and does not run its
+code.

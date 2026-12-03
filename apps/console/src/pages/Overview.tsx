@@ -2,9 +2,11 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { METRIC_DEFINITIONS, type DashboardResponse, type DashboardWidgetData } from '@acp/contracts';
-import { Alert, BarChart, Button, EmptyState, ErrorState, Field, Kpi, LineChart, Spinner, Table, Tabs, useAsync } from '@acp/ui';
+import { Alert, BarChart, Button, EmptyState, ErrorState, Icon, Kpi, LineChart, Spinner, Table, Tabs, useAsync, type IconName, type KpiAccent } from '@acp/ui';
 import { api, download, qs } from '../api';
-import { chartValue, dateTime, metric } from '../format';
+import { useAgentNames } from '../components/agentNames';
+import { useDemo } from '../demo';
+import { chartValue, dateTime, metric, title } from '../format';
 import { useSession } from '../session';
 
 const ROLES = [
@@ -15,7 +17,7 @@ const ROLES = [
 ] as const;
 
 const PRESETS = [
-  { id: '', label: 'Dashboard default' },
+  { id: '', label: 'Default period' },
   { id: 'last_7_days', label: 'Last 7 days' },
   { id: 'last_30_days', label: 'Last 30 days' },
   { id: 'last_90_days', label: 'Last 90 days' },
@@ -25,6 +27,39 @@ const PRESETS = [
 
 const metricLabel = (id: string) => METRIC_DEFINITIONS.find((m) => m.id === id)?.label ?? id;
 
+const KPI_ICONS: Record<string, IconName> = {
+  registered_agents: 'bot',
+  draft_agents: 'flask',
+  active_production_agents: 'check',
+  suspended_agents: 'alert',
+  agents_missing_owners: 'users',
+  run_count: 'activity',
+  technical_success_rate: 'check',
+  functional_success_rate: 'check',
+  business_success_rate: 'trend',
+  business_outcome_coverage: 'gauge',
+  human_intervention_rate: 'approve',
+  model_cost_usd: 'wallet',
+  cost_per_run: 'dollar',
+  cost_per_success: 'dollar',
+  budget_utilisation: 'gauge',
+  budget_reserved_usd: 'lock',
+  policy_blocks: 'shield',
+  approvals_requested: 'approve',
+  approvals_pending: 'approve',
+  approvals_expired: 'clock',
+  latency_p95_ms: 'clock',
+  gateway_failures: 'alert',
+  compliance_coverage: 'shield',
+  claimed_benefit_usd: 'dollar',
+  verified_gross_benefit_usd: 'trend',
+  realised_benefit_usd: 'trend',
+  net_operating_benefit_usd: 'dollar',
+  operating_roi: 'trend',
+};
+const KPI_ACCENTS: KpiAccent[] = ['hero', 'sky', 'violet', 'ok', 'amber', 'cobalt'];
+const TABLE_PREVIEW_ROWS = 5;
+
 function drillLink(groupBy: string | undefined, key: string): string | null {
   if (groupBy === 'agent') return `/agents/${encodeURIComponent(key)}`;
   if (groupBy === 'business_unit') return `/agents?businessUnitId=${encodeURIComponent(key)}`;
@@ -32,11 +67,15 @@ function drillLink(groupBy: string | undefined, key: string): string | null {
   return null;
 }
 
-function Widget({ w }: { w: DashboardWidgetData }) {
+type AgentNames = ReadonlyMap<string, string>;
+type Series = NonNullable<DashboardWidgetData['series']>[number];
+
+function Widget({ w, index, names, wide }: { w: DashboardWidgetData; index: number; names: AgentNames; wide?: boolean }) {
   const [asTable, setAsTable] = useState(false);
+  const [showAll, setShowAll] = useState(false);
   if (w.type === 'kpi') {
     const v = w.values?.[0];
-    return <Kpi label={w.title} value={metric(v)} note={v?.note ?? (v && !v.complete ? 'incomplete' : undefined)} />;
+    return <Kpi label={w.title} value={metric(v)} note={v?.note ?? (v && !v.complete ? 'incomplete' : undefined)} icon={KPI_ICONS[w.metrics[0] ?? ''] ?? 'chart'} accent={KPI_ACCENTS[index % KPI_ACCENTS.length]} />;
   }
   const series = w.series ?? [];
   if (series.length === 0)
@@ -46,21 +85,25 @@ function Widget({ w }: { w: DashboardWidgetData }) {
         <EmptyState title="No data for this period">{w.alternativeText}</EmptyState>
       </section>
     );
+  const name = (s: Series) => (w.groupBy === 'agent' ? (names.get(s.key) ?? s.label) : w.groupBy === 'business_unit' ? title(s.label) : s.label);
+  const isTable = w.type === 'table' || asTable;
+  const long = isTable && series.length > TABLE_PREVIEW_ROWS;
   const table = (
     <Table
       caption={w.type === 'table' ? undefined : `${w.title} (data)`}
       columns={[
         {
           key: 'group',
-          header: w.groupBy ? w.groupBy.replace('_', ' ') : 'group',
-          render: (s: (typeof series)[number]) => {
+          header: title(w.groupBy ?? 'group'),
+          sortValue: name,
+          render: (s: Series) => {
             const href = drillLink(w.groupBy, s.key);
-            return href ? <Link to={href}>{s.label}</Link> : s.label;
+            return href ? <Link to={href}>{name(s)}</Link> : name(s);
           },
         },
-        ...w.metrics.map((m, mi) => ({ key: m, header: metricLabel(m), numeric: true, render: (s: (typeof series)[number]) => metric(s.values[mi]) })),
+        ...w.metrics.map((m, mi) => ({ key: m, header: metricLabel(m), numeric: true, sortValue: (s: Series) => s.values[mi]?.value, render: (s: Series) => metric(s.values[mi]) })),
       ]}
-      rows={series}
+      rows={long && !showAll ? series.slice(0, TABLE_PREVIEW_ROWS) : series}
       rowKey={(s) => s.key}
     />
   );
@@ -68,24 +111,42 @@ function Widget({ w }: { w: DashboardWidgetData }) {
   const usdUnit = series[0]?.values[0]?.unit === 'micro_usd';
   const fmt = (n: number) => (usdUnit ? `$${n.toLocaleString('en-US', { maximumFractionDigits: 2 })}` : n.toLocaleString('en-US', { maximumFractionDigits: 1 }));
   return (
-    <section className="acp-card" aria-label={w.title}>
-      <div className="acp-row acp-row--between">
+    <section className={`acp-card${wide ? ' widget--wide' : ''}`} aria-label={w.title}>
+      <div className="section-title">
         <h3>{w.title}</h3>
         {w.type !== 'table' ? (
-          <Button size="small" variant="ghost" onClick={() => setAsTable((t) => !t)} aria-pressed={asTable}>
-            {asTable ? 'Show chart' : 'Show data table'}
+          <Button size="small" variant="ghost" className="acp-btn--icon" onClick={() => setAsTable((t) => !t)} aria-pressed={asTable} aria-label={asTable ? 'Show chart' : 'Show data table'} title={asTable ? 'Show chart' : 'Show data table'}>
+            <Icon name={asTable ? 'chart' : 'rows'} size={16} />
           </Button>
         ) : null}
       </div>
-      {w.type === 'table' || asTable ? (
+      {isTable ? (
         table
       ) : w.type === 'line' ? (
-        <LineChart title={w.title} description={w.alternativeText} categories={series.map((s) => s.label)} series={chartSeries} format={fmt} />
+        <LineChart title={w.title} description={w.alternativeText} categories={series.map(name)} series={chartSeries} format={fmt} wide={wide} />
       ) : (
-        <BarChart title={w.title} description={w.alternativeText} categories={series.map((s) => s.label)} series={chartSeries} format={fmt} />
+        <BarChart title={w.title} description={w.alternativeText} categories={series.map(name)} series={chartSeries} format={fmt} wide={wide} />
       )}
+      {long ? (
+        <p className="widget-more">
+          <Button size="small" variant="ghost" onClick={() => setShowAll((x) => !x)} aria-expanded={showAll}>
+            {showAll ? 'Show fewer' : `Show all ${series.length}`}
+          </Button>
+        </p>
+      ) : null}
     </section>
   );
+}
+
+/**
+ * Widgets that take the full row: tables with three or more value columns, and the last half-width
+ * widget when an odd number of them would otherwise leave a hole in the grid.
+ */
+function wideWidgets(panels: DashboardWidgetData[]): Set<string> {
+  const wide = new Set(panels.filter((w) => w.type === 'table' && w.metrics.length >= 3).map((w) => w.title));
+  const halves = panels.filter((w) => !wide.has(w.title));
+  if (halves.length % 2 === 1) wide.add(halves[halves.length - 1]!.title);
+  return wide;
 }
 
 function Dashboard({ role }: { role: string }) {
@@ -93,33 +154,38 @@ function Dashboard({ role }: { role: string }) {
   const [stage, setStage] = useState('');
   const query = qs({ preset, stage });
   const { data, error, loading, reload } = useAsync(() => api.data<DashboardResponse>(`/api/v1/dashboards/${role}${query}`), [role, query]);
+  const names = useAgentNames();
   const [exportError, setExportError] = useState<unknown>();
+  const panels = (data?.widgets ?? []).filter((w) => w.type !== 'kpi');
+  const wideTitles = wideWidgets(panels);
   return (
     <div className="acp-stack">
-      <div className="filters">
-        <Field label="Period" htmlFor="period">
-          <select id="period" className="acp-select" value={preset} onChange={(e) => setPreset(e.target.value)}>
+      <div className="toolbar">
+        {data ? (
+          <p className="meta-line">
+            <span>{data.title}</span>
+            <span>
+              {data.period.from} → {data.period.to}
+            </span>
+            <span>Updated {data.freshness.computedAt ? dateTime(data.freshness.computedAt) : 'never'}</span>
+          </p>
+        ) : null}
+        <div className="toolbar__end">
+          <select className="acp-select" aria-label="Period" value={preset} onChange={(e) => setPreset(e.target.value)}>
             {PRESETS.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.label}
               </option>
             ))}
           </select>
-        </Field>
-        <Field label="Stage" htmlFor="stage">
-          <select id="stage" className="acp-select" value={stage} onChange={(e) => setStage(e.target.value)}>
-            <option value="">Dashboard default</option>
+          <select className="acp-select" aria-label="Stage" value={stage} onChange={(e) => setStage(e.target.value)}>
+            <option value="">Default stage</option>
             <option value="production">Production</option>
             <option value="sandbox">Sandbox</option>
             <option value="combined">Combined</option>
           </select>
-        </Field>
-        <div>
-          <Button
-            onClick={() =>
-              download(`/api/v1/metrics-export${qs({ dashboard: role, preset, stage })}`, `acp-${role}.csv`).catch(setExportError)
-            }
-          >
+          <Button onClick={() => download(`/api/v1/metrics-export${qs({ dashboard: role, preset, stage })}`, `acp-${role}.csv`).catch(setExportError)}>
+            <Icon name="download" size={16} />
             Export CSV
           </Button>
         </div>
@@ -129,25 +195,24 @@ function Dashboard({ role }: { role: string }) {
       {error ? <ErrorState error={error} onRetry={reload} /> : null}
       {data ? (
         <>
-          <div className="acp-row acp-small acp-muted">
-            <span>
-              {data.title} · {data.stage} · {data.period.from} → {data.period.to}
-            </span>
-            <span>· Data computed {data.freshness.computedAt ? dateTime(data.freshness.computedAt) : 'never'}</span>
-          </div>
           {data.freshness.stale ? (
             <Alert tone="warn" role="status">
-              <p>Aggregates may be stale (last computed {data.freshness.computedAt ? dateTime(data.freshness.computedAt) : 'never'}). Enforcement is unaffected.</p>
+              <p>Figures may be out of date (last computed {data.freshness.computedAt ? dateTime(data.freshness.computedAt) : 'never'}). Enforcement is unaffected.</p>
             </Alert>
           ) : null}
-          {data.demo ? (
-            <Alert tone="warn">
-              <p>Demo mode: this installation includes labelled synthetic demo records.</p>
-            </Alert>
-          ) : null}
-          <div className="acp-grid">{data.widgets.filter((w) => w.type === 'kpi').map((w) => <Widget key={w.title} w={w} />)}</div>
-          <div className="acp-grid acp-grid--wide">{data.widgets.filter((w) => w.type !== 'kpi').map((w) => <Widget key={w.title} w={w} />)}</div>
-          <details>
+          <div className="acp-grid acp-grid--fit">
+            {data.widgets
+              .filter((w) => w.type === 'kpi')
+              .map((w, i) => (
+                <Widget key={w.title} w={w} index={i} names={names} />
+              ))}
+          </div>
+          <div className="widget-grid">
+            {panels.map((w) => (
+              <Widget key={w.title} w={w} index={0} names={names} wide={wideTitles.has(w.title)} />
+            ))}
+          </div>
+          <details className="notice">
             <summary>Data completeness and definitions</summary>
             <ul>
               {data.completeness.notes.map((n) => (
@@ -164,50 +229,47 @@ function Dashboard({ role }: { role: string }) {
 
 export function OverviewPage({ hasDashboards }: { hasDashboards: boolean }) {
   const s = useSession();
+  const demo = useDemo();
   const roles = ROLES.filter((r) => s.can(`dashboards.${r.id}` as never));
   const [active, setActive] = useState<string>(roles[0]?.id ?? '');
   const inst = s.me.installation;
+  const dashboards = hasDashboards && roles.length > 0;
   return (
-    <div className="acp-stack">
+    <div>
       <div className="page-head">
-        <div>
-          <h1>Overview</h1>
-          <p className="acp-muted">Registered agents, enforcement coverage, cost and verified value.</p>
-        </div>
+        <h1>Overview</h1>
+        {dashboards ? <Tabs label="Dashboards" tabs={roles.map((r) => ({ id: r.id, label: `${r.label} dashboard` }))} active={active} onChange={setActive} /> : null}
       </div>
-      {inst.degraded.length ? (
-        <Alert tone="info">
-          <p>
-            <strong>Degraded features</strong>
-          </p>
-          <ul style={{ margin: '4px 0 0' }}>
-            {inst.degraded.map((d) => (
-              <li key={d.feature}>
-                {d.feature}: {d.reason}
-              </li>
-            ))}
-          </ul>
-        </Alert>
-      ) : null}
-      {!inst.setupComplete && s.can('setup.admin') ? (
-        <Alert tone="info">
-          <p>
-            Setup is not complete. <Link to="/settings">Continue the setup wizard</Link>.
-          </p>
-        </Alert>
-      ) : null}
-      {hasDashboards && roles.length ? (
-        <>
-          <Tabs label="Dashboards" tabs={roles.map((r) => ({ id: r.id, label: `${r.label} dashboard` }))} active={active} onChange={setActive} />
+      <div className="acp-stack">
+        {inst.degraded.length && !demo ? (
+          <details className="notice">
+            <summary>
+              {inst.degraded.length} degraded feature{inst.degraded.length > 1 ? 's' : ''}
+            </summary>
+            <ul>
+              {inst.degraded.map((d) => (
+                <li key={d.feature}>
+                  {d.feature}: {d.reason}
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
+        {!inst.setupComplete && s.can('setup.admin') ? (
+          <Alert tone="info">
+            <p>
+              Setup is not complete. <Link to="/settings">Continue the setup wizard</Link>.
+            </p>
+          </Alert>
+        ) : null}
+        {dashboards ? (
           <div role="tabpanel" id={`panel-${active}`} aria-labelledby={`tab-${active}`}>
             <Dashboard role={active} key={active} />
           </div>
-        </>
-      ) : (
-        <EmptyState title="No executive dashboard assigned">
-          Your roles ({s.me.roles.join(', ') || 'none'}) do not include a dashboard. Use the navigation to reach your areas.
-        </EmptyState>
-      )}
+        ) : (
+          <EmptyState title="No dashboard assigned">Your roles ({s.me.roles.join(', ') || 'none'}) do not include a dashboard.</EmptyState>
+        )}
+      </div>
     </div>
   );
 }

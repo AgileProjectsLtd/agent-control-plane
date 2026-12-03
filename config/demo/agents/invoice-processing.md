@@ -2,7 +2,7 @@
 kind: AgentCard
 schemaVersion: 1
 id: invoice-processing
-name: "Invoice Processing Agent (fictional)"
+name: "Invoice Processing Agent"
 businessUnitId: finance
 businessOwnerUserId: hannah.kowal
 technicalOwnerUserId: daniel.mensah
@@ -21,14 +21,14 @@ successMetric: invoice_posted_without_rework
 benefitMethod: capacity_released
 tags: [demo, fictional]
 ---
-# Invoice Processing Agent (fictional)
+# Invoice Processing Agent
 
 ## Purpose
 Extract supplier invoice fields, match them to purchase orders and post matched invoices to the ERP.
 
 ## Limitations
-7800000
+Posts only invoices that match a purchase order. Unmatched invoices go to accounts payable.
 
 ## Notes
-Fictional agent used by the Agent Control Plane interactive demo. Its runs are produced by an external synthetic
-scenario driver; Agent Control Plane does not run agent code.
+Runs in the owning team's own workload. Agent Control Plane governs its model and tool access and does not run its
+code.

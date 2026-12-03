@@ -100,3 +100,12 @@ product API on per-visitor workspaces isolated in the storage layer (every key p
 capped), with HttpOnly session cookies, CSRF tokens, exact allowed origins, quotas and a kill switch. A seeded scenario
 driver produces synthetic activity through the real services on bounded ticks requested by the browser; it executes no
 code. See [demo](demo.md).
+
+## Console shows each fact once, and the demo carries a single marker
+The console presents an agent through one Agent Card (name, owners, purpose, risk, coverage, models, tools and
+month-to-date performance) that is both the mini card in the Agents list and the header of the agent page; the Markdown
+source is reachable through "Edit card" and "Export" rather than shown beside the rendered card. Lists default to
+sortable cards with a list view whose columns sort. Per-agent figures come from the existing metrics drill-down
+(`groupBy=agent`), so cards add no API. In the interactive demo the header keeps one persistent "Demo" marker whose
+tooltip and accessible text carry the full notice; display names in `config/demo` carry no "(fictional)" suffix, while
+model IDs keep the `fictional.` prefix and simulated or synthetic adapters stay labelled in the data they produce.

@@ -4,8 +4,8 @@
 // UI: pages, dashboards, Agent Cards and policy editor are not reimplemented here.
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { DEMO_BANNER, DEMO_ROLES, type DemoEvent, type DemoRole, type DemoSessionView, type SimulationStateView } from '@acp/contracts';
-import { Alert, Button, Dialog, Spinner, dataRefresh } from '@acp/ui';
+import { DEMO_BANNER, DEMO_ROLES, DEMO_SPEEDS, type DemoEvent, type DemoRole, type DemoSessionView, type SimulationStateView } from '@acp/contracts';
+import { Alert, Avatar, Button, Dialog, Icon, Spinner, dataRefresh } from '@acp/ui';
 import { ApiError, credentialsMode } from './api';
 import { authHeaders, getConfig, setDemoCsrf } from './auth';
 
@@ -32,13 +32,11 @@ export interface DemoState {
   session: DemoSessionView;
   sim: SimulationStateView | null;
   events: DemoEvent[];
-  lastActivity: string | null;
   busy: boolean;
   setRole(role: DemoRole): Promise<void>;
   control(action: 'play' | 'pause' | 'speed', speed?: number): Promise<void>;
   step(): Promise<void>;
   reset(): Promise<void>;
-  startFresh(): Promise<void>;
   refreshEvents(): Promise<void>;
 }
 
@@ -52,7 +50,6 @@ export function DemoGate({ children, onSession }: { children: ReactNode; onSessi
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
   const [sim, setSim] = useState<SimulationStateView | null>(null);
   const [events, setEvents] = useState<DemoEvent[]>([]);
-  const [lastActivity, setLastActivity] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const backoff = useRef(0);
   // Keep the latest callback without re-running session bootstrap on every parent render.
@@ -118,10 +115,7 @@ export function DemoGate({ children, onSession }: { children: ReactNode; onSessi
         const r = await demoCall<{ state: SimulationStateView; newEvents: number; busy: boolean; events: DemoEvent[] }>('POST', '/demo/v1/simulation/tick');
         setSim(r.state);
         setEvents(r.events);
-        if (r.newEvents > 0) {
-          setLastActivity(new Date().toISOString());
-          dataRefresh.emit();
-        }
+        if (r.newEvents > 0) dataRefresh.emit();
         backoff.current = r.busy ? Math.min(backoff.current + 1, 4) : 0;
       } catch (e) {
         if (e instanceof ApiError && e.status === 429) backoff.current = Math.min(backoff.current + 1, 4);
@@ -144,9 +138,11 @@ export function DemoGate({ children, onSession }: { children: ReactNode; onSessi
   if (phase.kind === 'loading')
     return (
       <main className="signin" id="main">
-        <h1>Agent Control Plane — interactive demo</h1>
+        <h1 className="brand-title">
+          <img src="logo-mark.svg" alt="" width={44} height={44} /> Agent Control Plane
+        </h1>
         <p className="acp-muted">{DEMO_BANNER}</p>
-        <Spinner label="Preparing your private demo workspace" />
+        <Spinner label="Preparing your demo workspace" />
       </main>
     );
   if (phase.kind !== 'ready') {
@@ -160,11 +156,13 @@ export function DemoGate({ children, onSession }: { children: ReactNode; onSessi
             : `The demo could not start: ${phase.message}`;
     return (
       <main className="signin acp-card" id="main">
-        <h1>Agent Control Plane — interactive demo</h1>
+        <h1 className="brand-title">
+          <img src="logo-mark.svg" alt="" width={44} height={44} /> Agent Control Plane
+        </h1>
         <Alert tone={phase.kind === 'error' ? 'danger' : 'warn'} role="alert">
           <p>{text}</p>
         </Alert>
-        <div className="acp-row" style={{ marginTop: 12 }}>
+        <div className="acp-row demo-tour__actions">
           <Button variant="primary" onClick={() => void start(phase.kind === 'expired')}>
             {phase.kind === 'expired' ? 'Start a new demo' : 'Try again'}
           </Button>
@@ -189,7 +187,6 @@ export function DemoGate({ children, onSession }: { children: ReactNode; onSessi
     session: phase.session,
     sim,
     events,
-    lastActivity,
     busy,
     refreshEvents,
     setRole: (role) =>
@@ -208,7 +205,6 @@ export function DemoGate({ children, onSession }: { children: ReactNode; onSessi
         const r = await demoCall<{ state: SimulationStateView; newEvents: number; events: DemoEvent[] }>('POST', '/demo/v1/simulation/step');
         setSim(r.state);
         setEvents(r.events);
-        setLastActivity(new Date().toISOString());
         dataRefresh.emit();
       }),
     reset: () =>
@@ -220,12 +216,9 @@ export function DemoGate({ children, onSession }: { children: ReactNode; onSessi
         await refreshEvents();
         dataRefresh.emit();
       }),
-    startFresh: () => start(true),
   };
   return <DemoContext.Provider value={state}>{children}</DemoContext.Provider>;
 }
-
-const shortSha = (s: string | null) => (s ? s.slice(0, 7) : 'unknown commit');
 
 function simTime(iso?: string) {
   if (!iso) return '—';
@@ -233,7 +226,10 @@ function simTime(iso?: string) {
   return `${d.toISOString().slice(0, 10)} ${d.toISOString().slice(11, 16)} UTC`;
 }
 
-/** Persistent banner + controls. Rendered above every page in demo mode. */
+/**
+ * The console's top bar in demo mode: one compact row with the demo marker, the role being viewed,
+ * the simulation controls and the demo tools.
+ */
 export function DemoBar({ onTour, onFeed, feedOpen }: { onTour: () => void; onFeed: () => void; feedOpen: boolean }) {
   const demo = useDemo()!;
   const navigate = useNavigate();
@@ -242,13 +238,22 @@ export function DemoBar({ onTour, onFeed, feedOpen }: { onTour: () => void; onFe
   const { session, sim } = demo;
   const run = (p: Promise<void>) => p.catch((e: unknown) => setError(e instanceof Error ? e.message : 'request failed'));
   return (
-    <div className="demo-bar" data-testid="demo-bar">
-      <div className="app__banner" role="status" data-testid="interactive-demo-banner">
-        {session.banner} <span className="demo-bar__release" data-testid="demo-release">Release {session.release.version} ({shortSha(session.release.sourceCommit)})</span>
-      </div>
-      <div className="demo-bar__controls">
-        <div className="demo-bar__group">
-          <label htmlFor="demo-role" className="demo-bar__label">
+    <>
+      <header className="app__top" data-testid="demo-bar">
+        <div className="app__top-group">
+          <span className="demo-chip" role="status" title={session.banner} data-testid="interactive-demo-banner">
+            <Icon name="flask" size={14} />
+            Demo
+            <span className="acp-visually-hidden">: {session.banner}</span>
+          </span>
+          <span className="demo-persona">
+            <Avatar name={session.actor.displayName} size="small" />
+            <span data-testid="current-user">
+              {session.actor.displayName}
+              <span className="acp-visually-hidden"> · {session.roleLabel}</span>
+            </span>
+          </span>
+          <label htmlFor="demo-role" className="acp-visually-hidden">
             Viewing as
           </label>
           <select
@@ -256,7 +261,7 @@ export function DemoBar({ onTour, onFeed, feedOpen }: { onTour: () => void; onFe
             className="acp-select"
             value={session.role}
             disabled={demo.busy}
-            aria-describedby="demo-role-help"
+            title="Switch role. In a real installation people sign in and an administrator assigns their roles."
             data-testid="demo-role"
             onChange={(e) =>
               run(
@@ -272,58 +277,54 @@ export function DemoBar({ onTour, onFeed, feedOpen }: { onTour: () => void; onFe
               </option>
             ))}
           </select>
-          <span id="demo-role-help" className="acp-small acp-muted demo-bar__help" title="In a real installation people sign in with their own identity and are assigned roles by an administrator; nobody can switch roles.">
-            {session.actor.displayName} (fictional). Demo only — real users have assigned roles.
-          </span>
         </div>
-        <div className="demo-bar__group" role="group" aria-label="Simulation controls">
-          <span className="acp-small" data-testid="sim-clock" aria-live="off">
-            Simulated time: <strong>{simTime(sim?.virtualNow)}</strong>
-          </span>
-          {sim?.playing ? (
-            <Button size="small" onClick={() => run(demo.control('pause'))} disabled={demo.busy} data-testid="sim-pause">
-              Pause
+        <div className="app__top-group">
+          <div className="demo-sim" role="group" aria-label="Simulation controls">
+            {sim?.playing ? (
+              <Button size="small" variant="primary" className="acp-btn--icon" onClick={() => run(demo.control('pause'))} disabled={demo.busy} aria-label="Pause" title="Pause" data-testid="sim-pause">
+                <Icon name="pause" size={15} />
+              </Button>
+            ) : (
+              <Button size="small" variant="primary" className="acp-btn--icon" onClick={() => run(demo.control('play'))} disabled={demo.busy || (sim?.eventsRemaining ?? 1) === 0} aria-label="Play" title="Play" data-testid="sim-play">
+                <Icon name="play" size={15} />
+              </Button>
+            )}
+            <Button size="small" variant="ghost" className="acp-btn--icon" onClick={() => run(demo.step())} disabled={demo.busy || sim?.playing} aria-label="Step forward five minutes" title="Step forward five minutes (pause first)" data-testid="sim-step">
+              <Icon name="step" size={15} />
             </Button>
-          ) : (
-            <Button size="small" variant="primary" onClick={() => run(demo.control('play'))} disabled={demo.busy || (sim?.eventsRemaining ?? 1) === 0} data-testid="sim-play">
-              Play
-            </Button>
-          )}
-          <Button size="small" onClick={() => run(demo.step())} disabled={demo.busy || sim?.playing} title="Advance five simulated minutes (pause first)" data-testid="sim-step">
-            Step +5 min
-          </Button>
-          <label htmlFor="demo-speed" className="visually-hidden">
-            Simulation speed
-          </label>
-          <select id="demo-speed" className="acp-select" value={sim?.speed ?? 5} disabled={demo.busy} onChange={(e) => run(demo.control('speed', Number(e.target.value)))} data-testid="sim-speed">
-            <option value={1}>1× (real time)</option>
-            <option value={5}>5× (1 simulated min / 12 s)</option>
-            <option value={20}>20× (1 simulated min / 3 s)</option>
-          </select>
-        </div>
-        <div className="demo-bar__group">
-          <span className="acp-small acp-muted">
-            {demo.lastActivity ? `Last activity ${new Date(demo.lastActivity).toLocaleTimeString()}` : 'No new activity yet'}
-            {sim ? ` · ${sim.eventsRemaining} events left` : ''}
-          </span>
+            <label htmlFor="demo-speed" className="acp-visually-hidden">
+              Speed
+            </label>
+            <select id="demo-speed" className="acp-select" value={sim?.speed ?? 5} disabled={demo.busy} onChange={(e) => run(demo.control('speed', Number(e.target.value)))} data-testid="sim-speed">
+              {DEMO_SPEEDS.map((v) => (
+                <option key={v} value={v}>
+                  {v}×
+                </option>
+              ))}
+            </select>
+            <span className="demo-clock" data-testid="sim-clock" aria-live="off" title="Simulated time">
+              <Icon name="clock" size={15} />
+              <strong>{simTime(sim?.virtualNow)}</strong>
+            </span>
+          </div>
           <Button size="small" variant="ghost" onClick={onFeed} aria-expanded={feedOpen} aria-controls="demo-feed" data-testid="feed-toggle">
-            {feedOpen ? 'Hide activity' : 'Live activity'}
+            <Icon name="activity" size={15} />
+            Activity
           </Button>
           <Button size="small" variant="ghost" onClick={onTour} data-testid="tour-open">
-            Guided tour
+            <Icon name="compass" size={15} />
+            Tour
           </Button>
-          <Button size="small" onClick={() => setConfirmReset(true)} data-testid="demo-reset">
+          <Button size="small" variant="ghost" onClick={() => setConfirmReset(true)} data-testid="demo-reset">
+            <Icon name="reset" size={15} />
             Reset
           </Button>
-          <Button size="small" variant="ghost" onClick={() => run(demo.startFresh())} data-testid="demo-fresh" title="Discard this workspace and start a new one">
-            Start fresh
-          </Button>
         </div>
-      </div>
+      </header>
       {error ? (
-        <Alert tone="danger" role="alert">
+        <div className="acp-alert acp-alert--danger demo-error" role="alert">
           <p>{error}</p>
-        </Alert>
+        </div>
       ) : null}
       <Dialog
         open={confirmReset}
@@ -344,14 +345,14 @@ export function DemoBar({ onTour, onFeed, feedOpen }: { onTour: () => void; onFe
                 )
               }
             >
-              Reset to baseline
+              Reset
             </Button>
           </>
         }
       >
-        <p>This discards every change you made (suspensions, policies, budgets, approvals) and starts a clean copy of the fictional company. Your role is kept.</p>
+        <p>This discards every change you made and starts again from the original company. Your role is kept.</p>
       </Dialog>
-    </div>
+    </>
   );
 }
 
@@ -360,16 +361,15 @@ export function EventFeed({ open, onClose }: { open: boolean; onClose: () => voi
   const demo = useDemo()!;
   if (!open) return null;
   return (
-    <aside id="demo-feed" className="demo-feed acp-card" aria-label="Live simulated activity" data-testid="demo-feed">
+    <aside id="demo-feed" className="demo-feed acp-card" aria-label="Simulated agent activity" data-testid="demo-feed">
       <div className="acp-row acp-row--between">
-        <h2>Live activity (simulated)</h2>
-        <Button size="small" variant="ghost" onClick={onClose}>
-          Close
+        <h2>Activity</h2>
+        <Button size="small" variant="ghost" className="acp-btn--icon" onClick={onClose} aria-label="Close activity">
+          <Icon name="x" size={16} />
         </Button>
       </div>
-      <p className="acp-small acp-muted">Synthetic agents act through the same policy, budget and approval checks as real agents. Times are simulated.</p>
       <ol className="demo-feed__list" aria-live="polite" aria-relevant="additions">
-        {demo.events.length === 0 ? <li className="acp-muted">No activity yet. Press Play or Step.</li> : null}
+        {demo.events.length === 0 ? <li className="acp-muted">No activity yet. Press play.</li> : null}
         {demo.events.map((e) => (
           <li key={e.eventId} className={`demo-feed__item demo-feed__item--${e.kind.split('.')[0]}`} data-testid="demo-event">
             <span className="acp-small acp-muted">{simTime(e.virtualAt)}</span>
@@ -395,8 +395,8 @@ const TOUR: TourStep[] = [
   { title: 'Suspend an agent (CTO)', role: 'cto', go: '/agents/sales-proposal-assistant', goLabel: 'View as CTO and open the Sales Proposal Assistant', body: 'Use “Suspend” on the agent page. From the next simulated request, new runs and model or tool calls are refused. Work already dispatched may still finish — ACP never claims to stop external processes.' },
   { title: 'See the business effect (CEO)', role: 'ceo', go: '/overview', goLabel: 'View as CEO', body: 'Let the simulation run, then compare runs and value on the CEO dashboard. Throughput and value from the suspended agent stop accruing; history is kept.' },
   { title: 'Approve an exact email (Compliance)', role: 'compliance', go: '/approvals', goLabel: 'View as Compliance and open Approvals', body: 'Pending outbound emails wait for a decision on the exact content. Approving dispatches it once (simulated); rejecting or editing policy means nothing is sent.' },
-  { title: 'Tighten a budget (CFO)', role: 'cfo', go: '/policies', goLabel: 'View as CFO and open Policies & budgets', body: 'Edit budgets.md, validate and activate it. Later model calls that would exceed the remaining allowance are refused by an atomic reservation; you will see “budget” denials in Live activity.' },
-  { title: 'Reset whenever you like', body: 'Reset restores the original fictional company. Nothing you do here affects anyone else: every visitor has a private workspace.' },
+  { title: 'Tighten a budget (CFO)', role: 'cfo', go: '/policies', goLabel: 'View as CFO and open Policies & budgets', body: 'Edit budgets.md, validate and activate it. Later model calls that would exceed the remaining allowance are refused by an atomic reservation; you will see “budget” denials in Activity.' },
+  { title: 'Reset whenever you like', body: 'Reset restores the original company. Nothing you do here affects anyone else: every visitor has a private workspace.' },
 ];
 
 /** Optional, skippable guided tour. It navigates and switches the viewing role only when you click; it never changes settings. */
@@ -410,8 +410,8 @@ export function Tour({ open, onClose }: { open: boolean; onClose: () => void }) 
   const last = i === TOUR.length - 1;
   return (
     <div className="demo-tour acp-card" role="dialog" aria-modal="false" aria-labelledby="tour-title" data-testid="demo-tour">
-      <p className="acp-small acp-muted">
-        Guided tour · step {i + 1} of {TOUR.length}
+      <p className="acp-eyebrow">
+        Tour · {i + 1} of {TOUR.length}
       </p>
       <h2 id="tour-title">{step.title}</h2>
       <p>{step.body}</p>
@@ -432,7 +432,7 @@ export function Tour({ open, onClose }: { open: boolean; onClose: () => void }) 
           <a href={cfg?.sourceUrl ?? 'https://github.com/AgileProjectsLtd/agent-control-plane'}>Source code</a>
         </p>
       ) : null}
-      <div className="acp-row acp-row--between" style={{ marginTop: 12 }}>
+      <div className="acp-row acp-row--between demo-tour__actions">
         <Button size="small" variant="ghost" onClick={onClose} data-testid="tour-skip">
           {last ? 'Close' : 'Skip tour'}
         </Button>

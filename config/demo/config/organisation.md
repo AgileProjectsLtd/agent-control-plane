@@ -2,7 +2,7 @@
 kind: Organisation
 schemaVersion: 1
 id: default
-name: "Halverton & Brook Services (fictional)"
+name: "Halverton & Brook Services"
 currency: USD
 timezone: UTC
 businessUnits:
@@ -24,7 +24,7 @@ requireIndependentReleaseApprover: true
 requireIndependentConfigApprover: false
 requireIndependentBenefitValidator: true
 ---
-# Halverton & Brook Services (fictional)
+# Halverton & Brook Services
 
 A **fictional** diversified services company used only by the Agent Control Plane interactive demo. Any resemblance to
 a real organisation is coincidental. All people, agents, figures and events are synthetic.

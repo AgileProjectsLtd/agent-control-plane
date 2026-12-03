@@ -2,7 +2,7 @@
 kind: AgentCard
 schemaVersion: 1
 id: purchase-order-assistant
-name: "Purchase Order Assistant (fictional)"
+name: "Purchase Order Assistant"
 businessUnitId: operations
 businessOwnerUserId: isla.mcrae
 technicalOwnerUserId: ravi.kapoor
@@ -21,14 +21,14 @@ successMetric: po_created_first_time_right
 benefitMethod: capacity_released
 tags: [demo, fictional]
 ---
-# Purchase Order Assistant (fictional)
+# Purchase Order Assistant
 
 ## Purpose
 Prepare purchase orders from approved requisitions and create them in the ERP.
 
 ## Limitations
-3700000
+Creates purchase orders only from approved requisitions. It never approves spend.
 
 ## Notes
-Fictional agent used by the Agent Control Plane interactive demo. Its runs are produced by an external synthetic
-scenario driver; Agent Control Plane does not run agent code.
+Runs in the owning team's own workload. Agent Control Plane governs its model and tool access and does not run its
+code.

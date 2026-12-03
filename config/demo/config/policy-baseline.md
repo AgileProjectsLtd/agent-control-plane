@@ -2,7 +2,7 @@
 kind: PolicySet
 schemaVersion: 1
 id: enterprise-baseline
-description: "Enterprise baseline for the fictional demo company."
+description: "Enterprise baseline for Halverton & Brook Services."
 scope:
   level: enterprise
 rules:
@@ -41,7 +41,7 @@ rules:
     effect: require_approval
     approverRole: approver
   - id: permit-routine-reminders
-    description: "This fictional company lets the accounts receivable agent send templated reminders without approval. Compliance can change this."
+    description: "The accounts receivable agent may send templated reminders without approval. Compliance can change this."
     action: tool.invoke
     match: {capability: external_email, agentId: accounts-receivable, toolApproved: true}
     effect: allow
@@ -54,12 +54,12 @@ rules:
     match: {capability: draft_write, toolApproved: true}
     effect: allow
   - id: permit-named-record-writes
-    description: "The demo company permits these specific system-of-record writes. Add a deny rule to see the effect."
+    description: "These specific system-of-record writes are permitted. Add a deny rule to see the effect."
     action: tool.invoke
     match: {capability: system_of_record_write, toolApproved: true, toolId: {in: [crm-write, erp-write, ticket-write]}}
     effect: allow
 ---
-# Enterprise baseline (demo company)
+# Enterprise baseline
 
 Default deny. Outbound email waits for an exact human approval, except templated payment reminders from the accounts
 receivable agent (a deliberate exception Compliance can remove). Sandbox cannot cause real side effects.

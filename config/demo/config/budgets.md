@@ -97,7 +97,7 @@ budgets:
     sandbox:
       monthlyLimitMicroUsd: 2000000
 ---
-# Budgets (demo company)
+# Budgets
 
 Simulated monthly limits in integer micro-USD for the fictional company. They are sized so that the seeded 30-day history
 sits at roughly 40–80% utilisation per agent. The CFO can lower a budget in the demo and watch future simulated requests

@@ -188,7 +188,6 @@ export function SettingsPage() {
       <div className="page-head">
         <div>
           <h1>Settings</h1>
-          <p className="acp-muted">Setup, identity administration and installation health.</p>
         </div>
         {s.can('config.read') ? <Button onClick={() => download('/api/v1/config-export', 'acp-config.md').catch(setErr)}>Export configuration (Markdown)</Button> : null}
       </div>

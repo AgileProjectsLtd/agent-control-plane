@@ -142,7 +142,6 @@ export function ApprovalsPage() {
       <div className="page-head">
         <div>
           <h1>Approvals</h1>
-          <p className="acp-muted">Exact actions awaiting human decision. Notifications never include payload content.</p>
         </div>
         <Field label="State" htmlFor="ap-state">
           <select id="ap-state" className="acp-select" value={state} onChange={(e) => setState(e.target.value)}>

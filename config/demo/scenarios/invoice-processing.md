@@ -32,7 +32,7 @@ outcome:
   benefitType: capacity_released
   unit: "invoice"
   hoursPerSuccess: 0.2
-  attribution: "Accounts payable hours released (fictional)"
+  attribution: "Accounts payable hours released"
 humanReviewDelayMinutes: 0
 dependencies: [erp-read]
 history:

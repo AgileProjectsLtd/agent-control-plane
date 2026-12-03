@@ -1,8 +1,8 @@
 [
   {
     "userId": "demo-ceo",
-    "displayName": "Avery Holt",
-    "title": "Chief Executive Officer (fictional)",
+    "displayName": "Amara Okafor",
+    "title": "Chief Executive Officer",
     "groups": [
       "acp-ceo"
     ],
@@ -10,8 +10,8 @@
   },
   {
     "userId": "demo-cfo",
-    "displayName": "Priya Natarajan-Vale",
-    "title": "Chief Financial Officer (fictional)",
+    "displayName": "David Chen",
+    "title": "Chief Financial Officer",
     "groups": [
       "acp-cfo"
     ],
@@ -19,8 +19,8 @@
   },
   {
     "userId": "demo-cto",
-    "displayName": "Jonas Ferreira-Lund",
-    "title": "Chief Technology Officer (fictional)",
+    "displayName": "Priya Raman",
+    "title": "Chief Technology Officer",
     "groups": [
       "acp-cto"
     ],
@@ -28,8 +28,8 @@
   },
   {
     "userId": "demo-compliance",
-    "displayName": "Mireille Okafor",
-    "title": "Head of Compliance (fictional)",
+    "displayName": "Mateo Alvarez",
+    "title": "Head of Compliance",
     "groups": [
       "acp-compliance"
     ],
@@ -38,7 +38,7 @@
   {
     "userId": "lena.brandt",
     "displayName": "Lena Brandt",
-    "title": "Head of Sales Operations (fictional)",
+    "title": "Head of Sales Operations",
     "groups": [
       "acp-agent-owners"
     ],
@@ -47,7 +47,7 @@
   {
     "userId": "omar.siddiq",
     "displayName": "Omar Siddiq",
-    "title": "Sales Engineering Lead (fictional)",
+    "title": "Sales Engineering Lead",
     "groups": [
       "acp-agent-owners"
     ],
@@ -56,7 +56,7 @@
   {
     "userId": "grace.whitfield",
     "displayName": "Grace Whitfield",
-    "title": "Head of Customer Experience (fictional)",
+    "title": "Head of Customer Experience",
     "groups": [
       "acp-agent-owners"
     ],
@@ -65,7 +65,7 @@
   {
     "userId": "tomas.reyes",
     "displayName": "Tomas Reyes",
-    "title": "Digital Commerce Manager (fictional)",
+    "title": "Digital Commerce Manager",
     "groups": [
       "acp-agent-owners"
     ],
@@ -74,7 +74,7 @@
   {
     "userId": "hannah.kowal",
     "displayName": "Hannah Kowal",
-    "title": "Financial Controller (fictional)",
+    "title": "Financial Controller",
     "groups": [
       "acp-agent-owners"
     ],
@@ -83,7 +83,7 @@
   {
     "userId": "daniel.mensah",
     "displayName": "Daniel Mensah",
-    "title": "Finance Systems Engineer (fictional)",
+    "title": "Finance Systems Engineer",
     "groups": [
       "acp-agent-owners"
     ],
@@ -92,7 +92,7 @@
   {
     "userId": "isla.mcrae",
     "displayName": "Isla McRae",
-    "title": "Procurement Director (fictional)",
+    "title": "Procurement Director",
     "groups": [
       "acp-agent-owners"
     ],
@@ -101,7 +101,7 @@
   {
     "userId": "ravi.kapoor",
     "displayName": "Ravi Kapoor",
-    "title": "Operations Platform Engineer (fictional)",
+    "title": "Operations Platform Engineer",
     "groups": [
       "acp-agent-owners"
     ],
@@ -110,7 +110,7 @@
   {
     "userId": "sofia.lindqvist",
     "displayName": "Sofia Lindqvist",
-    "title": "Customer Service Manager (fictional)",
+    "title": "Customer Service Manager",
     "groups": [
       "acp-agent-owners"
     ],
@@ -119,7 +119,7 @@
   {
     "userId": "noah.adeyemi",
     "displayName": "Noah Adeyemi",
-    "title": "People Operations Lead (fictional)",
+    "title": "People Operations Lead",
     "groups": [
       "acp-agent-owners"
     ],
@@ -128,7 +128,7 @@
   {
     "userId": "chloe.marchetti",
     "displayName": "Chloe Marchetti",
-    "title": "IT Service Manager (fictional)",
+    "title": "IT Service Manager",
     "groups": [
       "acp-agent-owners"
     ],
@@ -137,7 +137,7 @@
   {
     "userId": "felix.okonkwo",
     "displayName": "Felix Okonkwo",
-    "title": "Engineering Manager (fictional)",
+    "title": "Engineering Manager",
     "groups": [
       "acp-agent-owners"
     ],
@@ -146,7 +146,7 @@
   {
     "userId": "mei.tanaka-ross",
     "displayName": "Mei Tanaka-Ross",
-    "title": "Risk and Controls Manager (fictional)",
+    "title": "Risk and Controls Manager",
     "groups": [
       "acp-agent-owners"
     ],
@@ -155,7 +155,7 @@
   {
     "userId": "arjun.desai",
     "displayName": "Arjun Desai",
-    "title": "Legal Operations Lead (fictional)",
+    "title": "Legal Operations Lead",
     "groups": [
       "acp-agent-owners"
     ],

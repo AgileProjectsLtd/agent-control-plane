@@ -136,7 +136,7 @@ async function governedRelease(ctx: ReturnType<typeof workspaceContext>, content
   });
   await releaseService.submitVersion(ctx, card.id, version, owner);
   if (!activate) return v.releaseId;
-  await releaseService.approveVersion(ctx, cto, card.id, version, { decision: 'approve', comment: 'Baseline release (fictional history)' });
+  await releaseService.approveVersion(ctx, cto, card.id, version, { decision: 'approve', comment: 'Baseline release' });
   await simulateExternalDeployment(ctx, card.id, version, v.releaseId);
   await releaseService.activateVersion(ctx, cto, card.id, version);
   return v.releaseId;

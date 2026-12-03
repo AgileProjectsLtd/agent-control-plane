@@ -4,12 +4,14 @@ import { Link } from 'react-router-dom';
 import type { AgentSummary, ApprovalRecord, ReleaseVersion, RunRecord } from '@acp/contracts';
 import { Alert, EmptyState, ErrorState, Spinner, StatusPill, Table, useAsync } from '@acp/ui';
 import { api, qs } from '../api';
+import { useAgentNames } from '../components/agentNames';
 import { dateTime, relative, short } from '../format';
 import { useSession } from '../session';
 
 const QUEUE_STATES = new Set(['draft', 'tested', 'submitted', 'approved']);
 
 export function ReleasesPage() {
+  const names = useAgentNames();
   const s = useSession();
   const data = useAsync(async () => {
     const agents = (await api.data<AgentSummary[]>(`/api/v1/agents${qs({ limit: 200 })}`)).filter((a) => a.state !== 'retired');
@@ -41,7 +43,6 @@ export function ReleasesPage() {
       <div className="page-head">
         <div>
           <h1>Sandbox &amp; Releases</h1>
-          <p className="acp-muted">Release queue, pending approvals and active runs. Updates every 15 seconds.</p>
         </div>
       </div>
       <Alert tone="info">
@@ -101,7 +102,7 @@ export function ReleasesPage() {
               empty={<p className="acp-muted acp-small">No runs currently reported as running.</p>}
               columns={[
                 { key: 'id', header: 'Run', render: (r) => <Link to={`/runs/${r.runId}`}>{short(r.runId, 18)}</Link> },
-                { key: 'agent', header: 'Agent', render: (r) => r.agentId },
+                { key: 'agent', header: 'Agent', render: (r) => <Link to={`/agents/${r.agentId}`}>{names.get(r.agentId) ?? r.agentId}</Link> },
                 { key: 'stage', header: 'Stage', render: (r) => r.stage },
                 { key: 'hb', header: 'Last heartbeat', render: (r) => relative(r.lastHeartbeatAt) },
                 { key: 'calls', header: 'Model / tool calls', numeric: true, render: (r) => `${r.modelCalls} / ${r.toolCalls}` },
