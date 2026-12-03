@@ -1,6 +1,8 @@
 # GitHub Actions integration (OIDC, no long-lived keys)
 
-Reusable workflows for an **agent team's** repository. They are templates: this repository does not run them.
+Reusable workflows for an **agent team's** repository. They are templates: this repository does not run them. Copy
+them into your agent's repository; the release flow they implement is described in
+[Integrating agents](../../docs/agents.md#github-actions).
 
 | File | Purpose |
 |---|---|

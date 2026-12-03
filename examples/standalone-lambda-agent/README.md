@@ -27,7 +27,7 @@ Prerequisites: an ACP installation (`pnpm ac install …`), its `ApiUrl` output,
    `POST /api/v1/agents/invoice-review/permissions/apply {stage:"sandbox", mode:"create"}` and again for
    `production`). ACP's IAM controller creates `acp-<name>-invoice-review-sbx` / `-prod` under
    `/acp/<name>/workloads/` with the workload boundary. Bind your CI deployer roles per stage
-   (`POST …/bindings {kind:"deployer", stage, roleArn}`), see `integrations/github-actions`.
+   (`POST …/bindings {kind:"deployer", stage, roleArn}`), see [`examples/github-actions`](../github-actions).
 2. **Build** the immutable artifact:
    ```bash
    cd examples/standalone-lambda-agent && pnpm build   # prints artifactDigest (hex) and CodeSha256 (base64)
@@ -67,14 +67,14 @@ pnpm cdk destroy InvoiceReviewSandbox -c stage=sandbox -c workloadRoleArn=… -c
 ```
 Then revoke bindings / retire the agent in ACP. The workload roles belong to ACP's IAM controller.
 
-## Known V1 limitation: resume-state writes
+## Known limitation: resume-state writes
 
 The ACP-compiled workload policy and permissions boundary allow only the ACP agent API, the function's own logs
 and *read-only* direct grants (`s3-read`, `dynamodb-read`, `sqs-consume`). Writing this agent's own resume-state
-table therefore **requires a write grant that the V1 capability vocabulary does not yet include**. Until it does,
+table therefore **requires a write grant that the capability vocabulary does not yet include**. Until it does,
 either run without durable state (approvals then resolve but the run stays `running` until marked stale), or use
 an adopted customer-owned role that adds scoped `dynamodb:GetItem/PutItem/Query` on this table only — ACP's drift
-check will report the extra policy. This is recorded in `IMPLEMENTATION_STATUS.md`.
+check will report the extra policy.
 
 ## Testing
 

@@ -26,7 +26,7 @@ export async function createBenefit(ctx: AppContext, agentId: string, body: Reco
   for (const f of ['evidence', 'assumptions']) if (typeof body[f] !== 'string' || (body[f] as string).length < 3 || (body[f] as string).length > 4000) throw invalid(`${f} must be 3-4000 characters`);
   if (typeof body.attributionRef !== 'string' || !/^[A-Za-z0-9._:-]{3,100}$/.test(body.attributionRef)) throw invalid('attributionRef must be a unique reference (3-100 characters)');
   // Capacity, quality, risk and working-capital improvements are not P&L cash benefits unless
-  // Finance explicitly converts them at validation (spec §11.3).
+  // Finance explicitly converts them at validation.
   const nonCash = type === 'capacity_released' || type === 'quality' || type === 'risk' || type === 'working_capital';
   let marginPercent: number | undefined;
   if (body.marginPercent !== undefined) {

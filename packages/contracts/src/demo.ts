@@ -12,7 +12,7 @@ export type DemoSpeed = (typeof DEMO_SPEEDS)[number];
 export const DEMO_COOKIE = 'acp_demo';
 export const DEMO_CSRF_HEADER = 'x-acp-csrf';
 
-/** Configurable defaults (spec §4, §9). */
+/** Configurable defaults. */
 export const DEMO_LIMITS = {
   inactivityMinutes: 30,
   absoluteLifetimeMinutes: 120,

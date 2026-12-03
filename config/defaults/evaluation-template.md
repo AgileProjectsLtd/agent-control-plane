@@ -40,6 +40,6 @@ cases:
 ---
 # Evaluation template
 
-Deterministic tests are primary in V1. Fixtures are synthetic. The external sandbox pipeline runs these cases
+Deterministic tests are primary. Fixtures are synthetic. The external sandbox pipeline runs these cases
 against its own deployment and submits results to `/deploy/v1/agents/{id}/releases/{v}/evaluations`.
 Agent Control Plane never executes the cases itself.

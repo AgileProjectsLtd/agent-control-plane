@@ -33,4 +33,4 @@ Status colours (success, warning, danger) are semantic and independent of the br
 
 ## Provenance
 The mark was designed by the project owner (supplied as a raster image) and redrawn as vector artwork for this
-repository. © 2026 Agile Projects Limited. See [`TRADEMARKS.md`](../TRADEMARKS.md).
+repository. © 2026 Agile Projects Limited. See [names and logo](../.github/CONTRIBUTING.md#names-and-logo).

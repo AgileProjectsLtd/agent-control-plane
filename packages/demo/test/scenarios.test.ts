@@ -1,4 +1,4 @@
-// Interactive demo acceptance tests (demo addendum §8 and §11), executed locally against the
+// Interactive demo acceptance tests, executed locally against the
 // in-memory store. They exercise the real product services through the demo entry point.
 import { describe, expect, it } from 'vitest';
 import { ROUTES } from '@acp/contracts';
@@ -72,7 +72,7 @@ describe('demo roles and authorisation', () => {
   });
 });
 
-describe('§8 scenarios', () => {
+describe('demo scenarios', () => {
   it('suspending the sales proposal agent blocks new runs (CTO)', async () => {
     const { app, clock } = setup();
     const b = browser(app);
@@ -175,7 +175,7 @@ describe('§8 scenarios', () => {
   }, 60_000);
 });
 
-describe('§11 isolation, lifecycle and integrity', () => {
+describe('isolation, lifecycle and integrity', () => {
   it('two browser contexts are fully isolated across views, exports, audit and cursors', async () => {
     const { app, clock } = setup();
     const a = browser(app);
