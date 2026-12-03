@@ -61,7 +61,6 @@ const dashboardPermission = (role: string) => `dashboards.${role}` as Permission
 
 const reportScope = (p: HumanPrincipal, permission: Permission): reporting.ReportScope => ({
   agentVisible: (a) => can(p, permission, resourceOf(a)) || can(p, 'agents.read', resourceOf(a)),
-  unitVisible: (u) => can(p, permission, { businessUnitId: u }),
 });
 
 const ok = (data: unknown, status = 200, meta?: Record<string, unknown>): RouteResult => ({ status, data, meta });
@@ -293,8 +292,8 @@ export const handlers: Record<string, RouteHandler> = {
   },
   'GET /api/v1/config/{id}/revisions': async (rc) => ok(await config.listRevisions(rc.ctx, rc.params.id!)),
   'GET /api/v1/config/{id}/revisions/{rev}': async (rc) => {
-    const rev = Number(rc.params.rev);
-    if (!Number.isInteger(rev) || rev < 1) throw invalid('revision must be a positive integer');
+    const rev = /^[1-9]\d{0,9}$/.test(rc.params.rev!) ? Number(rc.params.rev) : NaN;
+    if (!Number.isSafeInteger(rev)) throw invalid('revision must be a positive integer');
     const { markdown, meta, doc } = await config.loadRevision(rc.ctx, rc.params.id!, rev);
     return ok({ meta, markdown, data: doc.data, issues: doc.issues });
   },

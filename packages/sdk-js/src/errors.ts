@@ -92,7 +92,7 @@ const POLICY_CODES = new Set([
 
 export function toApiError(status: number, raw: unknown): AcpApiError {
   const body: ApiErrorBody =
-    raw && typeof raw === 'object' && 'error' in raw && typeof (raw as { error: unknown }).error === 'object'
+    raw && typeof raw === 'object' && 'error' in raw && typeof (raw as { error: unknown }).error === 'object' && (raw as { error: unknown }).error !== null
       ? ((raw as { error: ApiErrorBody }).error)
       : { code: status >= 500 ? 'dependency_unavailable' : 'internal_error', message: `HTTP ${status}`, retryable: status >= 500 && status !== 502 };
   const safe: ApiErrorBody = {

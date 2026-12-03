@@ -57,7 +57,12 @@ export function matchRoute(method: string, path: string): { route: RouteDef; par
     if (c.route.method !== method) continue;
     const params: Record<string, string> = {};
     for (const [k, v] of Object.entries(m.groups ?? {})) {
-      const decoded = decodeURIComponent(v);
+      let decoded: string;
+      try {
+        decoded = decodeURIComponent(v);
+      } catch {
+        return undefined; // malformed percent-encoding: no such route
+      }
       if (decoded.length > 128 || hasControlChars(decoded)) return undefined;
       params[k] = decoded;
     }
@@ -129,14 +134,24 @@ export function createRouter(ctx: AppContext, opts: RouterOptions) {
       if (result.meta) payload.meta = result.meta;
       return { status: result.status ?? 200, headers: { ...SECURITY_HEADERS, 'x-request-id': requestId }, body: JSON.stringify(payload) };
     } catch (e) {
-      if (e instanceof AcpError) return errorResponse(e, requestId);
-      if (e instanceof StoreUnavailableError) return errorResponse(new AcpError('dependency_unavailable', 'authoritative storage unavailable; failing closed'), requestId);
+      const known = asClientError(e);
+      if (known) return errorResponse(known, requestId);
       // Log the error class and code location only (messages may contain request data).
       const where = e instanceof Error ? (e.stack ?? '').split('\n').slice(1, 3).map((l) => l.trim().replace(/\(.*[\\/]/, '(')).join(' | ') : '';
       ctx.log.error('unhandled error', { requestId, error: e instanceof Error ? e.name : 'unknown', where });
       return errorResponse(new AcpError('internal_error', 'internal error'), requestId);
     }
   };
+}
+
+/**
+ * The client-facing error for an expected failure: an AcpError as is, a storage outage as a
+ * retryable 503 (fail closed). Undefined for anything else, which is an internal error.
+ */
+export function asClientError(e: unknown): AcpError | undefined {
+  if (e instanceof AcpError) return e;
+  if (e instanceof StoreUnavailableError) return new AcpError('dependency_unavailable', 'authoritative storage unavailable; failing closed');
+  return undefined;
 }
 
 export function pageParams(q: Record<string, string | undefined>): { limit: number; cursor?: string } {

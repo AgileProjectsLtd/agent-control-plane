@@ -183,11 +183,20 @@ export async function listBindings(ctx: AppContext, agentId: string): Promise<Bi
   return (await queryAll(ctx.store, 'registry', { index: 'gsi1', pk: `AGENT#${agentId}#BINDINGS` }, 200)) as BindingItem[];
 }
 
-export async function activeWorkloadBinding(ctx: AppContext, agentId: string, stage: Stage): Promise<BindingItem | undefined> {
-  const lock = await ctx.store.get('registry', `AGENT#${agentId}`, `BINDING#workload#${stage}`);
+/**
+ * The live binding an agent-stage workload lock points at. The lock names a role, and a revoked
+ * role can later be bound to another agent (overwriting the binding item), so the binding must
+ * still be the one this lock recorded, for this agent and stage, and not revoked.
+ */
+async function lockedWorkloadBinding(ctx: AppContext, lock: Item | undefined, agentId: string, stage: Stage): Promise<BindingItem | undefined> {
   if (!lock) return undefined;
   const b = await getBinding(ctx, lock.accountId as string, lock.roleName as string);
-  return b && b.status !== 'revoked' ? b : undefined;
+  if (!b || b.status === 'revoked' || b.agentId !== agentId || b.stage !== stage || b.kind !== 'workload') return undefined;
+  return lock.bindingId === undefined || b.bindingId === lock.bindingId ? b : undefined;
+}
+
+export async function activeWorkloadBinding(ctx: AppContext, agentId: string, stage: Stage): Promise<BindingItem | undefined> {
+  return lockedWorkloadBinding(ctx, await ctx.store.get('registry', `AGENT#${agentId}`, `BINDING#workload#${stage}`), agentId, stage);
 }
 
 /**
@@ -236,10 +245,7 @@ export async function createBinding(
   if (input.kind === 'workload') {
     const lockSk = `BINDING#workload#${input.stage}`;
     const lock = await ctx.store.get('registry', `AGENT#${input.agentId}`, lockSk);
-    if (lock) {
-      const prior = await getBinding(ctx, lock.accountId as string, lock.roleName as string);
-      if (prior && prior.status !== 'revoked') throw conflict(`agent already has an active ${input.stage} workload binding; revoke it first`);
-    }
+    if (await lockedWorkloadBinding(ctx, lock, input.agentId, input.stage)) throw conflict(`agent already has an active ${input.stage} workload binding; revoke it first`);
     ops.push({
       type: 'put',
       table: 'registry',

@@ -62,3 +62,12 @@ describe('AcpTransportError', () => {
     expect(e.timedOut).toBe(true);
   });
 });
+
+describe('toApiError with a null error envelope', () => {
+  it('maps {"error": null} to an AcpApiError from the status instead of throwing', () => {
+    const e = toApiError(503, { error: null });
+    expect(e).toBeInstanceOf(AcpApiError);
+    expect(e).toMatchObject({ status: 503, code: 'dependency_unavailable', retryable: true });
+    expect(toApiError(400, { error: null })).toMatchObject({ status: 400, code: 'internal_error', retryable: false });
+  });
+});

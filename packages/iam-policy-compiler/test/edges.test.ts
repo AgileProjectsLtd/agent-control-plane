@@ -339,3 +339,25 @@ describe('scopedPassRoleStatement', () => {
     expect(scopedPassRoleStatement([]).Resource).toEqual([]);
   });
 });
+
+describe('computeDrift with a missing trust policy', () => {
+  it('reports trust_mismatch instead of throwing when the observed role has no trust policy', () => {
+    const desired = compile();
+    const observed: ObservedRole = {
+      exists: true,
+      roleArn: desired.roleArn,
+      roleId: 'AROA1',
+      path: desired.path,
+      trustPolicy: undefined as never,
+      boundaryArn: desired.boundaryPolicyArn,
+      inlinePolicies: { 'acp-workload': desired.inlinePolicy },
+      attachedPolicyArns: [],
+      tags: desired.tags,
+      complete: true,
+      observedAt: '2026-01-01T00:00:00Z',
+    };
+    const r = computeDrift(desired, observed);
+    expect(r).toMatchObject({ status: 'drifted', critical: true });
+    expect(r.findings.map((f) => f.code)).toEqual(['trust_mismatch']);
+  });
+});

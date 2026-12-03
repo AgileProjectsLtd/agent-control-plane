@@ -155,9 +155,9 @@ export function presetRange(preset: DatePreset, now: Date): { from: string; to: 
   }
 }
 
+/** Reporting scope. Every reported dataset is per agent, so agent visibility is the single scope rule. */
 export interface ReportScope {
   agentVisible: (a: Pick<AgentItem, 'businessUnitId' | 'businessOwnerUserId' | 'technicalOwnerUserId'>) => boolean;
-  unitVisible: (businessUnitId: string) => boolean;
 }
 
 export async function loadMetricInputs(ctx: AppContext, range: { from: string; to: string }, stage: 'production' | 'sandbox' | 'combined', scope: ReportScope, filter: { agentId?: string } = {}): Promise<{ input: MetricInputs; agents: AgentItem[]; computedAt?: string }> {

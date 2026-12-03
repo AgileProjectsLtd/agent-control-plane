@@ -6,7 +6,7 @@
 // `/agent/v1` and `/deploy/v1` do not exist here: simulated agents act only through the
 // in-process scenario driver.
 import { DEMO_BANNER, DEMO_COOKIE, DEMO_CSRF_HEADER, DEMO_LIMITS, DEMO_ROLES, DEMO_ROUTES, type DemoRole, type DemoSessionView } from '@acp/contracts';
-import { AcpError, audit, createRouter, errorResponse, handlers, matchRoute, queryAll, releaseService, type HttpResponse, invalid, notFound, forbidden } from '@acp/core';
+import { AcpError, asClientError, audit, createRouter, errorResponse, forbidden, handlers, invalid, matchRoute, notFound, queryAll, releaseService, type HttpResponse } from '@acp/core';
 import { buildBaseline, cloneBaseline, simAgents, simulateExternalDeployment, type Baseline, type DemoContent } from './baseline';
 import { EventLog, listEvents, loadState } from './driver';
 import { scopePrefix } from './scope';
@@ -129,7 +129,7 @@ export function createDemoApp(opts: DemoAppOptions & { content: DemoContent }): 
         if (!csrfOk(resolved, req)) return csrfRefused(requestId);
         return resetWorkspace(resolved);
       }
-      if (await opts.killSwitch?.()) return demoUnavailable(requestId);
+      // The kill switch has already refused this request in handle(); only GET /session passes it.
       await sessions.admit();
       const ws = await newWorkspace(1);
       const created = await sessions.createSession(ws, 'ceo');
@@ -167,7 +167,6 @@ export function createDemoApp(opts: DemoAppOptions & { content: DemoContent }): 
       }
       case 'POST /demo/v1/simulation/tick':
       case 'POST /demo/v1/simulation/step': {
-        if (await opts.killSwitch?.()) return fail(new AcpError('dependency_unavailable', 'Simulation is paused by the operators.'), requestId);
         await sessions.rateLimit(resolved.workspace.workspaceId, 'tick');
         await simulatePipelines(ctx, now());
         const r = await advance(env, req.path.endsWith('/step') ? 'step' : 'tick');
@@ -218,7 +217,8 @@ export function createDemoApp(opts: DemoAppOptions & { content: DemoContent }): 
         const res = await router({ method, path: req.path, query: req.query, headers: {}, rawBody: req.rawBody, requestId, claims });
         return fromCore(res);
       } catch (e) {
-        if (e instanceof AcpError) return fail(e, requestId);
+        const known = asClientError(e);
+        if (known) return fail(known, requestId);
         opts.log.error('demo request failed', { requestId, error: e instanceof Error ? e.name : 'unknown', where: e instanceof Error ? (e.stack ?? '').split('\n')[1]?.trim() : '' });
         return fail(new AcpError('internal_error', 'internal error'), requestId);
       }

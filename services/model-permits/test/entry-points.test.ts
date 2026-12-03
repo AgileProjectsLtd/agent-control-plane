@@ -109,3 +109,17 @@ describe('Bedrock invocation log reconciler', () => {
     expect(totals).toEqual({ objects: 2, records: 3, unpermitted: 2, underreported: 0, breakersTripped: 1 });
   });
 });
+
+describe('Bedrock invocation log reconciler with malformed events', () => {
+  it('tolerates an undefined event and skips undecodable keys without aborting the batch', async () => {
+    local.ctx = (await createHarness()).ctx;
+    const warn = vi.spyOn(local.ctx.log, 'warn');
+    expect(await reconcileHandler(undefined)).toMatchObject({ objects: 0 });
+    vi.mocked(readS3Object).mockResolvedValue(new Uint8Array(gzipSync('')));
+    const good = 'AWSLogs/111111111111/BedrockModelInvocationLogs/us-east-1/2026/12/03/00/ok.json.gz';
+    const totals = await reconcileHandler({ Records: [{ s3: { bucket: { name: LOG_BUCKET }, object: { key: 'AWSLogs/%E0%A4%A/BedrockModelInvocationLogs/x' } } }, { s3: { bucket: { name: LOG_BUCKET }, object: { key: good } } }] });
+    expect(totals.objects).toBe(1);
+    expect(readS3Object).toHaveBeenCalledWith(LOG_BUCKET, good);
+    expect(warn).toHaveBeenCalledWith('skipping S3 record with an undecodable object key', { bucket: LOG_BUCKET });
+  });
+});

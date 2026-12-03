@@ -42,7 +42,7 @@ export function conditionMatches(cond: Condition, value: AttributeValue | undefi
     if (!known) return restrictive;
     return !(cond.notIn as AttributeValue[]).includes(value as AttributeValue);
   }
-  if ('exists' in cond) return cond.exists ? known : !known && (restrictive || value === undefined);
+  if ('exists' in cond) return cond.exists ? known : !known && restrictive;
   return false;
 }
 

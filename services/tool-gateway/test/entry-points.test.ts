@@ -61,3 +61,11 @@ describe('approved-action dispatcher', () => {
     expect(JSON.stringify(error.mock.calls)).not.toContain('not json');
   });
 });
+
+describe('dispatcher with JSON null bodies', () => {
+  it('logs and discards a null JSON body instead of failing the record', async () => {
+    const warn = vi.spyOn(local.ctx!.log, 'warn');
+    expect(await dispatchHandler({ Records: [{ messageId: 'null', body: 'null' }] })).toEqual({ batchItemFailures: [] });
+    expect(warn).toHaveBeenCalledWith('discarding malformed dispatch message', { messageId: 'null' });
+  });
+});

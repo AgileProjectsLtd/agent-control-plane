@@ -195,7 +195,7 @@ export class DemoSessions {
     for (let attempt = 0; attempt < 6; attempt++) {
       const c = await this.store.get('registry', `DEMORATE#${workspaceId}#${minute}`, kind);
       const n = (c?.n as number | undefined) ?? 0;
-      if (n >= limit) throw new AcpError('rate_limited', kind === 'tick' ? 'Simulation is advancing as fast as allowed.' : 'Too many requests; slow down.', { status: 429, retryable: true });
+      if (n >= limit) throw new AcpError('rate_limited', kind === 'tick' ? 'Simulation is advancing as fast as allowed.' : 'Too many requests; slow down.');
       try {
         await this.store.put('registry', { pk: `DEMORATE#${workspaceId}#${minute}`, sk: kind, n: n + 1, revision: ((c?.revision as number) ?? 0) + 1, ttl: epoch(this.now()) + 300 }, revisionIs((c?.revision as number) ?? 0));
         return;
@@ -203,5 +203,7 @@ export class DemoSessions {
         if (!(e instanceof ConditionFailedError)) throw e;
       }
     }
+    // Fail closed: a counter we cannot update must not become a free pass.
+    throw new AcpError('rate_limited', 'The demo is busy. Please try again shortly.');
   }
 }

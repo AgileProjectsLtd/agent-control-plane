@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Storage port. Separate logical tables mirror the DynamoDB tables (different
 // retention and IAM boundaries). All authoritative reads are strongly consistent.
-import { ConditionFailedError } from './errors';
+import { ConditionFailedError, invalid } from './errors';
 
 export const TABLES = ['registry', 'config', 'runs', 'approvals', 'ledger', 'audit', 'aggregates', 'outbox'] as const;
 export type TableName = (typeof TABLES)[number];
@@ -80,11 +80,19 @@ export function evaluateCondition(cond: Condition | undefined, item: Item | unde
 
 const clone = <T>(v: T): T => (v === undefined ? v : structuredClone(v));
 const encodeCursor = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url');
-const decodeCursor = (s: string): { pk: string; sk: string } => {
-  const v = JSON.parse(Buffer.from(s, 'base64url').toString('utf8')) as { pk: string; sk: string };
-  if (typeof v?.pk !== 'string' || typeof v?.sk !== 'string') throw new Error('invalid cursor');
+/** Decodes a client-supplied pagination cursor; anything malformed is a 422, never a 500. */
+export function decodeJsonCursor<T>(s: string, valid: (v: unknown) => v is T): T {
+  let v: unknown;
+  try {
+    v = JSON.parse(Buffer.from(s, 'base64url').toString('utf8'));
+  } catch {
+    throw invalid('invalid cursor');
+  }
+  if (!valid(v)) throw invalid('invalid cursor');
   return v;
-};
+}
+const isKeyCursor = (v: unknown): v is { pk: string; sk: string } => typeof (v as { pk?: unknown })?.pk === 'string' && typeof (v as { sk?: unknown })?.sk === 'string';
+const decodeCursor = (s: string) => decodeJsonCursor(s, isKeyCursor);
 
 /**
  * In-memory implementation with the same conditional and transactional semantics.

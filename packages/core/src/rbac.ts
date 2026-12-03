@@ -99,11 +99,15 @@ export interface ScopedResource {
   ownerUserIds?: Array<string | undefined>;
 }
 
-/** True when any role grant gives `permission` over the resource's scope. */
+/**
+ * True when any role grant gives `permission` over the resource's scope. Without a resource it
+ * answers the route-level question "is this permission held in any scope?" (owner-scoped grants
+ * included); object-level checks must then pass the resource.
+ */
 export function can(p: HumanPrincipal, permission: Permission, resource?: ScopedResource): boolean {
   return p.grants.some((g) => {
     if (!g.permissions.has(permission)) return false;
-    if (!resource) return !g.ownedAgentsOnly || true;
+    if (!resource) return true;
     if (g.businessUnits !== '*' && !g.businessUnits.has(resource.businessUnitId)) return false;
     if (g.ownedAgentsOnly && !(resource.ownerUserIds ?? []).includes(p.userId)) return false;
     return true;

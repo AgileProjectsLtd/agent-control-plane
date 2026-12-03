@@ -5,8 +5,8 @@ import * as reportingService from '../src/services/reporting';
 import { importDailySummary } from '../src/services/imports';
 import { errorOf, registerAgent, setup, testClock } from './service-fixtures';
 
-const everything: reportingService.ReportScope = { agentVisible: () => true, unitVisible: () => true };
-const nothing: reportingService.ReportScope = { agentVisible: () => false, unitVisible: () => false };
+const everything: reportingService.ReportScope = { agentVisible: () => true };
+const nothing: reportingService.ReportScope = { agentVisible: () => false };
 
 async function seeded() {
   const clock = testClock('2026-12-02T10:00:00.000Z');

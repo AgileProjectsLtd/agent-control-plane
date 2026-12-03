@@ -101,3 +101,10 @@ describe('stale-run job', () => {
     expect(await staleHandler(undefined)).toEqual({ marked: 1 });
   });
 });
+
+describe('telemetry consumer with JSON null bodies', () => {
+  it('drops a null or scalar JSON body instead of failing the record', async () => {
+    for (const body of ['null', '42', '"x"']) await expect(ingestRecord(ctx, { messageId: 'n', body })).resolves.toBeUndefined();
+    expect(await handler({ Records: [{ messageId: 'null', body: 'null' }] })).toEqual({ batchItemFailures: [] });
+  });
+});

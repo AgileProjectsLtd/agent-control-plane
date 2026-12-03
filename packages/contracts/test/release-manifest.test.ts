@@ -102,11 +102,13 @@ describe('validateReleaseManifest', () => {
   it('rejects null entries in the artifacts array without throwing', () => {
     const m = manifest();
     (m.artifacts as unknown[]).push(null);
-    expect(validateReleaseManifest(m)).toEqual([
-      'unsafe artifact path undefined',
-      'artifact undefined has an invalid sha256',
-      'artifact undefined has an invalid size',
-    ]);
+    expect(validateReleaseManifest(m)).toEqual(['each artifact must be an object']);
+  });
+
+  it('reports non-array artifacts as problems instead of throwing', () => {
+    for (const artifacts of ['x', {}, 42]) {
+      expect(validateReleaseManifest({ ...manifest(), artifacts })).toEqual(expect.arrayContaining(['artifacts must be a non-empty array', 'a source archive artifact is required']));
+    }
   });
 
   it('rejects duplicate artifact paths', () => {

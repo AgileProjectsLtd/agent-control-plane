@@ -192,3 +192,11 @@ describe('IamControllerClient', () => {
     expect(() => new AwsIamController(cfg)).not.toThrow();
   });
 });
+
+describe('validateDesired with a malformed inline policy', () => {
+  it('rejects a missing inline policy or non-object statements with IamRequestRejected, not a TypeError', () => {
+    for (const inlinePolicy of [undefined, null, {}, { Statement: 'x' }, { ...desired.inlinePolicy, Statement: [...desired.inlinePolicy.Statement, null] }]) {
+      expect(() => validateDesired({ ...desired, inlinePolicy } as never, cfg)).toThrow(IamRequestRejected);
+    }
+  });
+});

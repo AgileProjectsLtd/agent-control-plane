@@ -82,30 +82,33 @@ export async function advance(env: SimEnv, mode: 'tick' | 'step'): Promise<TickR
     throw e;
   }
   const from = Date.parse(s.virtualNow);
-  const elapsedReal = s.lastTickReal ? Math.min(Math.max(0, real.getTime() - Date.parse(s.lastTickReal)), env.limits.maxTickCatchUpSeconds * 1000) : 0;
-  const to = mode === 'step' ? from + STEP_VIRTUAL_MS : from + elapsedReal * s.speed;
-  const epoch = Date.parse(s.virtualEpoch);
-  env.ctx.setVirtualNow(new Date(from));
-  const config = await configService.loadActiveConfig(env.ctx);
   const names = new Map([...env.agents.values()].map((a) => [a.profile.agentId, a.card.name]));
   const log = new EventLog(env.ctx, env.realNow, names);
-  const due: Array<{ t: number; agent: SimAgent; k: number }> = [];
   const nextRun = { ...s.nextRun };
-  for (const agent of env.agents.values()) {
-    let k = nextRun[agent.profile.agentId] ?? 0;
-    for (let guard = 0; guard < 500; guard++, k++) {
-      const t = scheduledAt(agent, epoch, k);
-      const nominal = epoch + (k * 3600_000) / Math.max(agent.profile.cadence.runsPerHour, 1);
-      if (nominal > to || agent.profile.cadence.runsPerHour <= 0) break;
-      if (t !== null && t > to) break;
-      if (t !== null && t > from) due.push({ t, agent, k });
-      else if (t !== null && t <= from) continue;
-    }
-  }
-  due.sort((a, b) => a.t - b.t || a.agent.profile.agentId.localeCompare(b.agent.profile.agentId));
-  let cutoff = to;
+  // Until the setup below succeeds, virtual time does not advance. Everything after the lease is
+  // taken runs inside try/finally so the lease is always released.
+  let cutoff = from;
   let committed: SimState;
   try {
+    const elapsedReal = s.lastTickReal ? Math.min(Math.max(0, real.getTime() - Date.parse(s.lastTickReal)), env.limits.maxTickCatchUpSeconds * 1000) : 0;
+    const to = mode === 'step' ? from + STEP_VIRTUAL_MS : from + elapsedReal * s.speed;
+    const epoch = Date.parse(s.virtualEpoch);
+    env.ctx.setVirtualNow(new Date(from));
+    const config = await configService.loadActiveConfig(env.ctx);
+    const due: Array<{ t: number; agent: SimAgent; k: number }> = [];
+    for (const agent of env.agents.values()) {
+      let k = nextRun[agent.profile.agentId] ?? 0;
+      for (let guard = 0; guard < 500; guard++, k++) {
+        const t = scheduledAt(agent, epoch, k);
+        const nominal = epoch + (k * 3600_000) / Math.max(agent.profile.cadence.runsPerHour, 1);
+        if (nominal > to || agent.profile.cadence.runsPerHour <= 0) break;
+        if (t !== null && t > to) break;
+        if (t !== null && t > from) due.push({ t, agent, k });
+        else if (t !== null && t <= from) continue;
+      }
+    }
+    due.sort((a, b) => a.t - b.t || a.agent.profile.agentId.localeCompare(b.agent.profile.agentId));
+    cutoff = to;
     for (const d of due) {
       if (log.events.length >= env.limits.eventsPerTick) {
         cutoff = d.t - 1; // remaining runs happen on the next tick; time does not skip them

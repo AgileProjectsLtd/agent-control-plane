@@ -320,6 +320,12 @@ describe('computeMetric: benefits', () => {
     const input = base({ rollups, benefits: [benefit({ state: 'validated', amountMicroUsd: 14_000_000, validation: approve })] });
     expect(computeMetric('operating_roi', input)).toMatchObject({ value: 100, provisional: false });
   });
+
+  it('counts distinct days, not rollup rows, when deciding whether ROI is provisional', () => {
+    const rollups = Array.from({ length: 7 }, (_, i) => roll('2026-11-01', `agent-${i}`, { model_cost_micro_usd: 1_000_000 }));
+    const input = base({ rollups, benefits: [benefit({ state: 'validated', amountMicroUsd: 14_000_000, validation: approve })] });
+    expect(computeMetric('operating_roi', input)).toMatchObject({ value: 100, provisional: true });
+  });
 });
 
 describe('computeGrouped', () => {

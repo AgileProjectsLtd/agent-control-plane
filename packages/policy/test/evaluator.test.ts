@@ -49,6 +49,8 @@ describe('conditionMatches', () => {
     expect(conditionMatches({ exists: false }, 'unknown', true)).toBe(true);
     expect(conditionMatches({ exists: false }, undefined, true)).toBe(true);
     expect(conditionMatches({ exists: false }, 'unknown', false)).toBe(false);
+    // Non-restrictive (allow) rules never match on an absent attribute, as docs/decisions.md states.
+    expect(conditionMatches({ exists: false }, undefined, false)).toBe(false);
   });
 
   it('rejects unrecognised operator objects', () => {
