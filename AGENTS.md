@@ -15,15 +15,15 @@
 - `packages/core` — domain services over the `TableStore` port, HTTP router and handlers (`src/api/handlers.ts`).
 - `packages/aws-adapters` — AWS implementations of the ports. `services/*` — Lambda entry points.
 - `apps/console` — customer SPA. `infra/cdk` — customer stacks. `scripts/ac.ts` — operator CLI (incl. `release`, `verify-release`).
-- `scripts/security` — secret/privacy scan, licence policy, third-party notices. `SPECIFICATION.md` — product contract.
+- `scripts/security` — secret/privacy scan, licence policy. `docs/` — product documentation (`docs/overview.md` first).
 
 ## Repository boundary
-- This repository is the complete, self-sufficient product. Never add dependencies on private code, private registries,
-  project-operated services or the maintainers' operations repository; never reference it. The marketing website and
-  official release publication are not here. Public CI never gets cloud credentials or publishes anything.
+- This repository is the complete, self-sufficient product. Never add dependencies on private code, private registries
+  or project-operated services. Public CI never gets cloud credentials or publishes anything.
 - Contributions require DCO sign-off by a human contributor; agents must not add `Signed-off-by` on anyone's behalf.
 - `scripts/local` — local harness/demo server (simulated identities; never deployed).
 
 ## Workflow
-`pnpm lint && pnpm typecheck && pnpm test` before committing. Add ADRs for decisions (`docs/adr`). Keep
-`IMPLEMENTATION_STATUS.md` accurate: mark anything not executed against AWS as `NOT_RUN`.
+`pnpm lint && pnpm typecheck && pnpm test` before committing. Record decisions in `docs/decisions.md`. Keep the status
+statements in `README.md` and `docs/overview.md` honest: say plainly what has not been verified on AWS.
+Contributor rules, including DCO, are in `.github/CONTRIBUTING.md`.

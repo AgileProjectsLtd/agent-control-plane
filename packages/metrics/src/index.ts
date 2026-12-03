@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Metric formulas and rollups (spec §11.2). Ratios are always recomputed from summed
+// Metric formulas and rollups. Ratios are always recomputed from summed
 // numerators and denominators, never averaged. Unknown values are null (displayed N/A).
 import { metricDefinition, type BenefitRecord, type MetricValue, type Stage } from '@acp/contracts';
 

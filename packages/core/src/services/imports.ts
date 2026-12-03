@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Historical telemetry import (spec §1.2 SHOULD "telemetry import"). Records an externally
+// Historical telemetry import. Records an externally
 // produced daily summary for one agent stage as canonical, idempotent items: a run-summary
 // item in the runs day partition and a usage event in the usage ledger. Rollups and ledger
 // reconciliation therefore include imported history; nothing is hard-coded in dashboards.

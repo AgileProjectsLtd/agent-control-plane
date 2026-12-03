@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Central metric dictionary (spec §11.2). Dashboards may reference only these IDs.
+// Central metric dictionary. Dashboards may reference only these IDs.
 
 export interface MetricDefinition {
   id: string;

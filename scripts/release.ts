@@ -3,7 +3,7 @@
 // committed tree: source archive, Lambda bundles, console bundle, synthesised templates,
 // SDK source package, CycloneDX SBOM, licence inventory, notes, release-manifest.json and
 // SHA256SUMS. It never publishes. Publication happens only after independent validation
-// and maintainer approval (see SECURITY.md and docs/operations/releases.md).
+// and maintainer approval (see .github/SECURITY.md and docs/operations.md).
 //
 // `pnpm ac verify-release --dir <path>` is the reference verifier for the manifest contract
 // in packages/contracts/src/release-manifest.ts.

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: Apache-2.0
 // Licence policy for SHIPPED (production) dependencies. Input: `pnpm licenses list --prod --json`.
-// Permissive licences pass; anything else must be reviewed and recorded as an exception in
-// THIRD_PARTY_NOTICES.md before release. Exit 1 on unreviewed licences.
+// Permissive licences pass; anything else must be reviewed and added as an exception in this
+// script before release. Each release candidate carries dependency-licences.json. Exit 1 on unreviewed licences.
 import { readFileSync } from 'node:fs';
 
 const ALLOWED = new Set(['MIT', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', 'ISC', '0BSD', 'BlueOak-1.0.0', 'CC0-1.0', 'Unlicense', 'Python-2.0', 'CC-BY-4.0']);

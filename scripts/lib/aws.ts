@@ -42,7 +42,7 @@ export async function callerIdentity(aws: Pick<AwsClients, 'sts'>): Promise<Call
   return { account: r.Account, arn: r.Arn, userId: r.UserId };
 }
 
-/** Refuses root account credentials (spec §4.1: never require root). */
+/** Refuses root account credentials (never require root). */
 export function assertNotRoot(id: CallerIdentity): void {
   if (/^arn:aws[a-z-]*:iam::\d{12}:root$/.test(id.arn)) {
     throw new CliError('Refusing to run with AWS account root credentials. Use an IAM Identity Center (SSO) or IAM role session with installer permissions.');

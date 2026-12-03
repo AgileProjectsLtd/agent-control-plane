@@ -1,4 +1,4 @@
-// Acceptance tests (spec §15.2) executed locally against the in-memory store and simulated
+// Acceptance tests executed locally against the in-memory store and simulated
 // AWS adapters. These do NOT certify AWS behaviour; AWS variants are tracked as NOT_RUN.
 import { describe, expect, it } from 'vitest';
 import { createHarness } from '../../scripts/local/harness';

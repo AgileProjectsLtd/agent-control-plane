@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// OPT-IN interactive demo installation (demo addendum §2, §9). Deployed only through
+// OPT-IN interactive demo installation. Deployed only through
 // bin/demo.ts; the customer app (bin/app.ts) never references this stack. One shared stack
 // serves every visitor: per-visitor isolation is logical (workspace scope in @acp/demo), never
 // per-visitor infrastructure. The runtime holds no model, email, IAM or deployment

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// LIVE acceptance checks against a real, disposable ACP installation (spec §15.2 A01, A06, A07,
-// A26, A32). Skipped unless ACP_LIVE_INSTALLATION and ACP_LIVE_REGION are set; run by the
-// maintainers' private release validation in an isolated engineering account with bounded
+// LIVE acceptance checks against a real, disposable ACP installation. Skipped unless ACP_LIVE_INSTALLATION and ACP_LIVE_REGION are set; run by
+// release validation in an isolated engineering account with bounded
 // cost. Results here are the only evidence of AWS behaviour; local tests are not.
 //
 //   ACP_LIVE_INSTALLATION=acp-test-run42 ACP_LIVE_REGION=us-east-1 ACP_LIVE_MAX_MODEL_CALLS=5 pnpm test:live
