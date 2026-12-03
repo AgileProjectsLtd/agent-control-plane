@@ -214,7 +214,9 @@ describe('application stack', () => {
       PolicyDocument: {
         Statement: Match.arrayWith([
           Match.objectLike({ Sid: 'CeilingBedrockInvoke', Effect: 'Allow', Action: ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'] }),
-          Match.objectLike({ Sid: 'DenyDirectInference', Effect: 'Deny', Action: Match.arrayWith(['bedrock:StartAsyncInvoke', 'bedrock:CreateModelInvocationJob']) }),
+          Match.objectLike({ Sid: 'DenyDirectInference', Effect: 'Deny', Action: Match.arrayWith(['bedrock:CreateModelInvocationJob', 'bedrock:CallWithBearerToken', 'bedrock-mantle:*']) }),
+          // CloudFormation renders one-element lists as scalars; asynchronous invocation is denied by resource.
+          Match.objectLike({ Sid: 'DenyAsyncInference', Effect: 'Deny', Action: 'bedrock:InvokeModel', Resource: { 'Fn::Join': ['', Match.arrayWith([Match.stringLikeRegexp(':bedrock:\\*:\\*:async-invoke/\\*$')])] } }),
         ]),
       },
     });

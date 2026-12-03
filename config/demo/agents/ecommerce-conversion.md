@@ -12,7 +12,7 @@ runtime:
   provider: aws
   service: lambda
   managedByACP: false
-accessProfile: iam-managed
+accessProfile: registered
 modelRefs: [meridian-8b]
 toolRefs: [catalogue-read]
 budgetRef: ecommerce-conversion-budget
@@ -30,5 +30,5 @@ Recommend product bundles and offers from the catalogue for online sessions.
 Recommends from the published catalogue only. It never changes prices or stock.
 
 ## Notes
-Runs in the owning team's own workload. Agent Control Plane governs its model and tool access and does not run its
-code.
+Registered only: the owning team runs it in its own workload and manages its IAM role. Agent Control Plane keeps
+its record, decides the requests it sends and does not run its code.

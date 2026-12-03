@@ -344,7 +344,8 @@ export async function computeCoverage(ctx: AppContext, agent: AgentItem): Promis
   if (!iamVerified && agent.accessProfile !== 'registered') limitations.push('IAM enforcement not verified: the model allowlist and direct-access denial cannot be claimed.');
   if (!loggingVerified) limitations.push('Bedrock invocation logging not verified: model calls made without a permit cannot be detected.');
   limitations.push('Version enforcement relies on an exclusive active production binding; self-reported versions are not attestation.');
-  return { overall, model, tool, approvals, telemetry, networkNonBypass: 'not_claimed', limitations };
+  const iamStatus = agent.accessProfile === 'registered' ? 'not_managed' : iamVerified ? 'verified' : iamSimulatedInSync ? 'simulated' : 'unverified';
+  return { overall, iam: iamStatus, model, tool, approvals, telemetry, networkNonBypass: 'not_claimed', limitations };
 }
 
 export async function toSummary(ctx: AppContext, a: AgentItem): Promise<AgentSummary> {
@@ -361,5 +362,5 @@ export async function toDetail(ctx: AppContext, a: AgentItem): Promise<AgentDeta
   const runs = await ctx.store.query('runs', { index: 'gsi1', pk: `AGENT#${a.agentId}#production`, descending: true, limit: 1 });
   const sruns = await ctx.store.query('runs', { index: 'gsi1', pk: `AGENT#${a.agentId}#sandbox`, descending: true, limit: 1 });
   const last = [runs.items[0]?.startedAt, sruns.items[0]?.startedAt].filter(Boolean).sort().pop() as string | undefined;
-  return { ...(await toSummary(ctx, a)), purpose: card.purpose, cardMarkdown: markdown, bindings, lastRunAt: last };
+  return { ...(await toSummary(ctx, a)), purpose: card.purpose, card, cardMarkdown: markdown, bindings, lastRunAt: last };
 }

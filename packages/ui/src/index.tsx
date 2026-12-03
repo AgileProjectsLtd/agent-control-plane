@@ -126,6 +126,12 @@ const ICONS = {
       <path d="M8 11V8a4 4 0 0 1 8 0v3" />
     </>
   ),
+  eye: (
+    <>
+      <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" />
+      <circle cx="12" cy="12" r="2.8" />
+    </>
+  ),
   check: <path d="M5 12.5 9.5 17 19 7.5" />,
   x: <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />,
   plus: <path d="M12 5v14M5 12h14" />,
@@ -327,13 +333,19 @@ export function EmptyState({ title, children, action }: { title: string; childre
 }
 
 export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
-  const e = error as { code?: string; message?: string; requestId?: string } | undefined;
+  const e = error as { status?: number; code?: string; message?: string; requestId?: string } | undefined;
+  // Too many requests is not a fault of the screen: say what to do, in words, without the error code.
+  const throttled = e?.status === 429;
   return (
-    <div className="acp-alert acp-alert--danger" role="alert">
-      <p>
-        <strong>{e?.code ?? 'error'}</strong>: {e?.message ?? String(error)}
-        {e?.requestId ? <span className="acp-small"> (request {e.requestId})</span> : null}
-      </p>
+    <div className={`acp-alert acp-alert--${throttled ? 'warn' : 'danger'}`} role="alert">
+      {throttled ? (
+        <p>Too many requests in the last minute. Wait a few seconds, then retry.</p>
+      ) : (
+        <p>
+          <strong>{e?.code ?? 'error'}</strong>: {e?.message ?? String(error)}
+          {e?.requestId ? <span className="acp-small"> (request {e.requestId})</span> : null}
+        </p>
+      )}
       {onRetry ? (
         <p style={{ marginTop: 8 }}>
           <Button size="small" onClick={onRetry}>

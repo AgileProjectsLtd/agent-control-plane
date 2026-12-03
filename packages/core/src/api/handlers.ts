@@ -90,6 +90,10 @@ export const handlers: Record<string, RouteHandler> = {
     if (q.businessUnitId) items = items.filter((a) => a.businessUnitId === q.businessUnitId);
     if (q.owner) items = items.filter((a) => a.businessOwnerUserId === q.owner || a.technicalOwnerUserId === q.owner);
     if (q.model) items = items.filter((a) => a.modelRefs.includes(q.model!));
+    // How the agent is controlled: `managed` (ACP compiles and verifies its IAM role) or `registered` (it does not).
+    if (q.control === 'managed') items = items.filter((a) => a.accessProfile !== 'registered');
+    else if (q.control === 'registered') items = items.filter((a) => a.accessProfile === 'registered');
+    else if (q.control) throw invalid('control must be managed or registered');
     if (q.search) {
       const s = q.search.toLowerCase().slice(0, 100);
       items = items.filter((a) => a.agentId.includes(s) || a.name.toLowerCase().includes(s));
@@ -156,6 +160,25 @@ export const handlers: Record<string, RouteHandler> = {
   'GET /api/v1/agents/{id}/versions': async (rc) => {
     const a = await scopedAgent(rc, 'agents.read');
     return ok((await releases.listVersions(rc.ctx, a.agentId)).map(releases.toVersion));
+  },
+  'GET /api/v1/releases': async (rc) => {
+    const p = human(rc);
+    const agents = (await registry.listAgentItems(rc.ctx)).filter((a) => a.state !== 'retired' && can(p, 'agents.read', resourceOf(a)));
+    const versions = (
+      await Promise.all(agents.map(async (a) => (await releases.listVersions(rc.ctx, a.agentId)).map((v) => ({ agentId: a.agentId, agentName: a.name, activeVersion: a.activeVersion, version: releases.toVersion(v) }))))
+    ).flat();
+    // Runs in progress: the latest runs of each stage, as the agent page lists them, kept only while still running.
+    const readable = agents.filter((a) => can(p, 'runs.read', resourceOf(a)));
+    const runningRuns = can(p, 'runs.read')
+      ? (
+          await Promise.all(
+            readable.flatMap((a) =>
+              (['sandbox', 'production'] as const).map(async (stage) => (await rc.ctx.store.query('runs', { index: 'gsi1', pk: `AGENT#${a.agentId}#${stage}`, descending: true, limit: 20 })).items.map((i) => runs.toRunRecord(i as runs.RunItem)).filter((r) => r.status === 'running')),
+            ),
+          )
+        ).flat()
+      : undefined;
+    return ok({ versions, ...(runningRuns ? { runningRuns } : {}) });
   },
   'POST /api/v1/agents/{id}/versions': async (rc) => {
     const a = await scopedAgent(rc, 'releases.submit');

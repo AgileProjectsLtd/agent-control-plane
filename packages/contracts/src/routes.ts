@@ -72,6 +72,7 @@ export const ROUTES: RouteDef[] = [
   h('POST', '/api/v1/agents/{id}/versions/{v}/activate', 'control-api', 'Activate a verified, externally deployed release', 'releases.activate', [200, 401, 403, 409, 422]),
   h('POST', '/api/v1/agents/{id}/versions/{v}/rollback', 'control-api', 'Authorise rollback to a previously approved digest after revalidation', 'releases.approve', [200, 401, 403, 409, 422]),
   h('POST', '/api/v1/agents/{id}/versions/{v}/withdraw', 'control-api', 'Withdraw a candidate', 'releases.submit', [200, 401, 403, 409]),
+  h('GET', '/api/v1/releases', 'control-api', 'Release workspace: versions of every visible agent and their runs in progress', 'agents.read'),
   h('POST', '/api/v1/agents/{id}/suspend', 'control-api', 'Stop future controlled actions', 'agents.suspend', [200, 401, 403, 409]),
   h('POST', '/api/v1/agents/{id}/resume', 'control-api', 'Explicit authorised resume with revalidation', 'agents.suspend', [200, 401, 403, 409, 422]),
   h('POST', '/api/v1/agents/{id}/retire', 'control-api', 'Retire an agent (history retained)', 'agents.retire', [200, 401, 403, 409]),

@@ -14,6 +14,8 @@ export interface RuntimeConfig {
   localLabel?: string;
   installUrl?: string;
   sourceUrl?: string;
+  /** Demo only: the website the demo is part of; the console's logo leads back to it. */
+  homeUrl?: string;
 }
 
 export interface DemoUser {
@@ -96,7 +98,7 @@ export async function loadRuntimeConfig(): Promise<RuntimeConfig> {
   if (!res.ok) throw new Error('console configuration (/config.json) is unavailable');
   const c = (await res.json()) as Partial<RuntimeConfig>;
   if (c.mode === 'demo') {
-    config = { mode: 'demo', apiUrl: (c.apiUrl ?? '').replace(/\/$/, ''), installUrl: c.installUrl, sourceUrl: c.sourceUrl };
+    config = { mode: 'demo', apiUrl: (c.apiUrl ?? '').replace(/\/$/, ''), installUrl: c.installUrl, sourceUrl: c.sourceUrl, homeUrl: c.homeUrl };
     return config;
   }
   if (!c.cognitoDomain || !c.clientId) throw new Error('console configuration is incomplete');

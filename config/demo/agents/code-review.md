@@ -12,7 +12,7 @@ runtime:
   provider: aws
   service: lambda
   managedByACP: false
-accessProfile: iam-managed
+accessProfile: registered
 modelRefs: [aurora-large, meridian-70b]
 toolRefs: [code-repo-read, report-draft]
 budgetRef: code-review-budget
@@ -30,5 +30,5 @@ Review pull requests for common defects and summarise findings for engineers.
 Comments on pull requests only. It never approves, merges or changes code.
 
 ## Notes
-Runs in the owning team's own workload. Agent Control Plane governs its model and tool access and does not run its
-code.
+Registered only: the owning team runs it in its own workload and manages its IAM role. Agent Control Plane keeps
+its record, decides the requests it sends and does not run its code.

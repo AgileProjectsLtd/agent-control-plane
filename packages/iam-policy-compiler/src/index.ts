@@ -57,8 +57,15 @@ export class IamCompileError extends Error {
  * (see MODEL_INVOKE_ACTIONS), and the boundary caps it to model resources in this account.
  */
 export const MODEL_INVOKE_ACTIONS = ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'];
+/**
+ * Asynchronous invocation (the StartAsyncInvoke operation) has no IAM action of its own: AWS authorises it as
+ * bedrock:InvokeModel on an async-invoke resource. It is therefore denied by resource (see denyStatements),
+ * not by an action name in the list below.
+ */
+export const ASYNC_INVOKE_RESOURCE = 'async-invoke/*';
+/** The account's default Bedrock project: the resource the opt-in `bedrock-default-project` capability adds. */
+export const DEFAULT_PROJECT_RESOURCE = 'project/default';
 export const DENIED_INFERENCE_ACTIONS = [
-  'bedrock:StartAsyncInvoke',
   'bedrock:CreateModelInvocationJob',
   'bedrock:InvokeAgent',
   'bedrock:InvokeInlineAgent',
@@ -69,6 +76,10 @@ export const DENIED_INFERENCE_ACTIONS = [
   'bedrock:CreateInferenceProfile',
   'bedrock:PutModelInvocationLoggingConfiguration',
   'bedrock:DeleteModelInvocationLoggingConfiguration',
+  // Bedrock API keys (bearer tokens): a workload signs its requests with its role's credentials only.
+  'bedrock:CallWithBearerToken',
+  // The OpenAI-compatible endpoint has its own IAM namespace and is not a governed inference path.
+  'bedrock-mantle:*',
   'bedrock-agentcore:*',
   'sagemaker:InvokeEndpoint',
   'sagemaker:InvokeEndpointAsync',
@@ -155,6 +166,7 @@ function denyStatements(ctx: InstallationIamContext, deniedPrefixes: string[]): 
   const prefixActions = deniedPrefixes.map((s) => `${s}:*`);
   return [
     { Sid: 'DenyDirectInference', Effect: 'Deny', Action: DENIED_INFERENCE_ACTIONS, Resource: '*' },
+    { Sid: 'DenyAsyncInference', Effect: 'Deny', Action: ['bedrock:InvokeModel'], Resource: [`arn:${p}:bedrock:*:*:${ASYNC_INVOKE_RESOURCE}`] },
     { Sid: 'DenyEscalationAndMediatedServices', Effect: 'Deny', Action: [...new Set([...DENIED_ESCALATION_ACTIONS, ...prefixActions])].sort(), Resource: '*' },
     {
       Sid: 'DenyAcpInternalState',
@@ -169,6 +181,8 @@ function denyStatements(ctx: InstallationIamContext, deniedPrefixes: string[]): 
     },
   ];
 }
+
+const defaultProjectArn = (ctx: InstallationIamContext): string => `arn:${ctx.partition}:bedrock:*:${ctx.accountId}:${DEFAULT_PROJECT_RESOURCE}`;
 
 /** Compiles the managed permissions boundary (the ceiling for every workload role). */
 export function compileBoundary(ctx: InstallationIamContext, boundary: PermissionsBoundaryDocument): PolicyDocument {
@@ -195,6 +209,11 @@ export function compileBoundary(ctx: InstallationIamContext, boundary: Permissio
       Action: MODEL_INVOKE_ACTIONS,
       Resource: [`arn:${p}:bedrock:*::foundation-model/*`, `arn:${p}:bedrock:*:${ctx.accountId}:inference-profile/*`, `arn:${p}:bedrock:*:${ctx.accountId}:application-inference-profile/*`],
     });
+  }
+  if (caps.has('bedrock-default-project')) {
+    if (!caps.has('bedrock-invoke')) throw new IamCompileError(['bedrock-default-project requires the bedrock-invoke capability']);
+    // Opt-in: some Bedrock API paths also authorise the call against the account's default project.
+    allow.push({ Sid: 'CeilingBedrockDefaultProject', Effect: 'Allow', Action: MODEL_INVOKE_ACTIONS, Resource: [defaultProjectArn(ctx)] });
   }
   for (const cap of ['s3-read', 'dynamodb-read', 'sqs-consume'] as const) {
     if (caps.has(cap)) allow.push({ Sid: `Ceiling${cap.replace(/(^|-)(\w)/g, (_m, _d, c: string) => c.toUpperCase())}`, Effect: 'Allow', Action: CAPABILITY_ACTIONS[cap]!.actions, Resource: '*' });
@@ -365,6 +384,16 @@ function modelStatements(input: CompileInput, allowedCaps: Set<string>, problems
     });
   });
   if (direct.size) out.unshift({ Sid: 'ApprovedModels', Effect: 'Allow', Action: MODEL_INVOKE_ACTIONS, Resource: [...direct].sort() });
+  if (allowedCaps.has('bedrock-default-project')) {
+    // Never a grant on its own: the call must still be allowed on the model, and the project permission
+    // applies only while the model being called is one of this agent's approved models or profiles.
+    const approved = new Set<string>();
+    for (const g of grants) {
+      g.foundationModelArns.forEach((a) => approved.add(a));
+      if (g.inferenceProfileArn) approved.add(g.inferenceProfileArn);
+    }
+    out.push({ Sid: 'ApprovedModelsDefaultProject', Effect: 'Allow', Action: MODEL_INVOKE_ACTIONS, Resource: [defaultProjectArn(ctx)], Condition: { StringEquals: { 'bedrock:ModelArn': [...approved].sort() } } });
+  }
   return out;
 }
 

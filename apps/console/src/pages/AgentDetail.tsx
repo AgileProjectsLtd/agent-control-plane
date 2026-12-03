@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { BENEFIT_TYPES, type AgentDetail, type ApprovalRecord, type AuditEvent, type BenefitRecord, type ReleaseManifest, type ReleaseVersion, type RunRecord } from '@acp/contracts';
 import { Alert, Badge, Button, Dialog, EmptyState, ErrorState, Field, Icon, Spinner, StatusPill, TabPanel, Table, Tabs, useAsync } from '@acp/ui';
-import { api, download, issuesOf, qs } from '../api';
+import { api, download, issuesOf, qs, saveFile } from '../api';
+import { CONTROL, describePolicy, trustText, type PolicyLike, type RoleLine } from '../agentText';
 import { dateTime, label, relative, short, usd } from '../format';
-import { AgentCard, useAgentStats } from '../components/AgentCard';
+import { AgentCard, ControlValue, useAgentStats } from '../components/AgentCard';
+import { IssueList } from '../components/IssueList';
 import { Markdown, splitFrontMatter } from '../markdown';
 import { useSession } from '../session';
-import { IssueList } from './Agents';
+import { AgentFormDialog } from './AgentForm';
 
 const SUSPENSION_NOTICE =
   'Suspension stops new controlled actions and pending approvals. Actions already dispatched to external systems may still complete, and Agent Control Plane cannot terminate external runtimes or reverse completed side effects.';
@@ -95,8 +97,10 @@ function OverviewTab({ agent }: { agent: AgentDetail }) {
           </dd>
           <dt>Active release</dt>
           <dd>{agent.activeVersion ? `${agent.activeVersion} (${short(agent.activeReleaseId, 16)})` : 'none'}</dd>
-          <dt>Access profile</dt>
-          <dd>{agent.accessProfile}</dd>
+          <dt>Control</dt>
+          <dd>
+            <ControlValue agent={agent} />
+          </dd>
           <dt>Card revision</dt>
           <dd>
             {agent.cardRevision} <code className="acp-small">{short(agent.cardHash, 12)}</code>
@@ -110,7 +114,7 @@ function OverviewTab({ agent }: { agent: AgentDetail }) {
         <Table
           rows={agent.bindings}
           rowKey={(b) => b.bindingId}
-          empty={<EmptyState title="No bindings">Bind sandbox and production workload roles from the Permissions tab.</EmptyState>}
+          empty={<EmptyState title="No bindings">Create or bind the sandbox and production roles on the IAM role tab.</EmptyState>}
           columns={[
             { key: 'kind', header: 'Kind', render: (b) => b.kind },
             { key: 'stage', header: 'Stage', render: (b) => b.stage },
@@ -121,37 +125,6 @@ function OverviewTab({ agent }: { agent: AgentDetail }) {
         />
       </section>
     </div>
-  );
-}
-
-// ---------------- Agent Card editor ----------------
-
-function EditCardDialog({ agent, onClose, onSaved }: { agent: AgentDetail; onClose: () => void; onSaved: () => void }) {
-  const [md, setMd] = useState(agent.cardMarkdown);
-  const act = useAction(onSaved);
-  return (
-    <Dialog
-      open
-      wide
-      title="Edit Agent Card"
-      onClose={onClose}
-      actions={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={act.busy} onClick={() => act.run(() => api.patch(`/api/v1/agents/${agent.agentId}`, { markdown: md, expectedRevision: agent.revision }))}>
-            Save draft revision
-          </Button>
-        </>
-      }
-    >
-      <div className="acp-stack">
-        <p className="acp-small acp-muted">Saving creates a new card revision. The active production release stays pinned to the revision it was approved with.</p>
-        <Field label="Agent Card Markdown" htmlFor="card-edit">
-          <textarea id="card-edit" className="acp-textarea" value={md} onChange={(e) => setMd(e.target.value)} spellCheck={false} />
-        </Field>
-        <ActionError error={act.error} />
-      </div>
-    </Dialog>
   );
 }
 
@@ -574,13 +547,90 @@ function VersionsTab({ agent, versions, reload }: { agent: AgentDetail; versions
   );
 }
 
-// ---------------- Permissions ----------------
+// ---------------- IAM role ----------------
 
+interface CompiledRole {
+  roleArn?: string;
+  roleName?: string;
+  boundaryPolicyArn?: string;
+  desiredHash?: string;
+  inlinePolicy?: PolicyLike;
+  trustPolicy?: PolicyLike;
+  error?: { message?: string } | string;
+}
 interface StageView {
-  desired?: { roleArn?: string; roleName?: string; boundaryPolicyArn?: string; desiredHash?: string; error?: { message?: string } };
-  observed?: { drift?: { status: string; critical: boolean; findings: Array<{ code: string; severity: string; detail: string }> }; roleId?: string; lastObservedAt?: string; simulated?: boolean; adopted?: boolean; roleArn?: string } | null;
+  desired?: CompiledRole;
+  observed?: { drift?: { status: string; critical: boolean; findings: Array<{ code: string; severity: string; detail: string }> }; roleId?: string; lastObservedAt?: string; simulated?: boolean; adopted?: boolean; roleArn?: string; desiredHash?: string } | null;
   binding?: { roleArn: string; status: string; roleId?: string } | null;
   desiredMatchesApplied?: boolean;
+}
+
+/** Where a stage's role stands, in the words someone deciding what to do next needs. */
+function roleStatus(v: StageView, managed: boolean): { text: string; tone: 'ok' | 'warn' | 'danger' | 'neutral' | 'info' } {
+  const drift = v.observed?.drift;
+  if (!v.observed || !drift) return managed ? { text: 'Not created yet', tone: 'warn' } : { text: v.binding ? 'Role bound' : 'No role bound', tone: 'neutral' };
+  // A registered agent's role is only identified, never judged against a desired policy.
+  if (!managed) return { text: v.binding ? (v.observed.simulated ? 'Role bound (simulated)' : 'Role bound') : 'No role bound', tone: 'neutral' };
+  if (drift.status === 'in_sync') {
+    // Applied from an earlier version of the desired role (its models or grants have changed since).
+    if (managed && v.observed.desiredHash && !v.desiredMatchesApplied) return { text: 'Out of date: apply again', tone: 'warn' };
+    if (v.observed.simulated) return { text: 'In place (simulated)', tone: 'info' };
+    return { text: v.observed.adopted ? 'Your role, verified' : 'In place and verified', tone: 'ok' };
+  }
+  if (drift.status === 'unverified') return { text: 'Could not be checked', tone: 'warn' };
+  return drift.critical && managed ? { text: 'Changed outside ACP: calls blocked', tone: 'danger' } : { text: 'Differs from the desired role', tone: 'warn' };
+}
+
+function RoleLines({ lines, kind }: { lines: RoleLine[]; kind: 'allow' | 'deny' }) {
+  return (
+    <ul className={`role-lines role-lines--${kind}`}>
+      {lines.map((line) => (
+        <li key={line.text}>
+          <Icon name={kind === 'allow' ? 'check' : 'x'} size={16} />
+          <span>
+            {line.text}
+            {kind === 'allow' && line.items?.length ? <span className="role-lines__items">{line.items.join(', ')}</span> : null}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The compiled IAM documents, shown and downloaded only when asked for. */
+function RoleJson({ stage, role }: { stage: string; role: CompiledRole }) {
+  const [open, setOpen] = useState(false);
+  const policy = JSON.stringify(role.inlinePolicy, null, 2);
+  const trust = JSON.stringify(role.trustPolicy, null, 2);
+  return (
+    <div className="role-json">
+      <div>
+        <Button size="small" variant="ghost" aria-expanded={open} onClick={() => setOpen(!open)} data-testid={`show-role-json-${stage}`}>
+          {open ? 'Hide IAM policy JSON' : 'Show IAM policy JSON'}
+        </Button>
+      </div>
+      {open ? (
+        <>
+          <div className="role-json__bar">
+            <p className="acp-small acp-muted">Compiled by Agent Control Plane. It is never edited by hand.</p>
+            <span className="acp-row">
+              <Button size="small" onClick={() => saveFile(`${role.roleName ?? stage}-policy.json`, `${policy}\n`, 'application/json')}>
+                <Icon name="download" size={14} />
+                Role policy
+              </Button>
+              <Button size="small" onClick={() => saveFile(`${role.roleName ?? stage}-trust.json`, `${trust}\n`, 'application/json')}>
+                <Icon name="download" size={14} />
+                Trust policy
+              </Button>
+            </span>
+          </div>
+          <pre tabIndex={0} data-testid={`role-json-${stage}`}>
+            {policy}
+          </pre>
+        </>
+      ) : null}
+    </div>
+  );
 }
 
 function PermissionsTab({ agent, reload }: { agent: AgentDetail; reload: () => void }) {
@@ -593,44 +643,84 @@ function PermissionsTab({ agent, reload }: { agent: AgentDetail; reload: () => v
   const [adopt, setAdopt] = useState({ stage: 'sandbox', roleArn: '' });
   const [deployer, setDeployer] = useState({ stage: 'sandbox', roleArn: '' });
   const deployers = agent.bindings.filter((b) => b.kind === 'deployer');
+  const managed = CONTROL[agent.accessProfile].managed;
+  const canApply = s.can('permissions.apply');
   return (
     <div className="acp-stack">
+      <section className="acp-card role-intro" data-testid="role-intro">
+        <div>
+          <ControlValue agent={agent} />
+          <p className="acp-small acp-muted">
+            {managed
+              ? 'Agent Control Plane compiles one role per stage from this agent’s approved models and its permissions document; nobody writes IAM JSON. Creating the role changes AWS. Checking it only looks.'
+              : 'This agent is registered only: Agent Control Plane builds no role for it and does not limit what its own role can do. Bind the role it uses so that its requests are recognised. To have its role managed, edit the agent and change how it is controlled.'}
+          </p>
+        </div>
+        <Button disabled={act.busy} onClick={() => act.run(() => api.post(`/api/v1/agents/${agent.agentId}/permissions/reconcile`), 'Checked. Nothing was changed in IAM.')}>
+          Check against AWS
+        </Button>
+      </section>
       {act.message ? <Alert tone="ok">{act.message}</Alert> : null}
       <ActionError error={act.error} />
       {view.loading && !view.data ? <Spinner /> : null}
       {view.error ? <ErrorState error={view.error} /> : null}
-      <div className="acp-row">
-        <Button disabled={act.busy} onClick={() => act.run(() => api.post(`/api/v1/agents/${agent.agentId}/permissions/reconcile`), 'Observation recorded (report only; nothing was changed in IAM)')}>
-          Reconcile (observe IAM)
-        </Button>
-      </div>
       {view.data ? (
         <div className="acp-split">
           {(['sandbox', 'production'] as const).map((stage) => {
             const v = view.data![stage];
             const drift = v.observed?.drift;
+            const status = roleStatus(v, managed);
+            const role = v.desired;
+            const failure = role?.error ? (typeof role.error === 'string' ? role.error : (role.error.message ?? 'The role could not be compiled.')) : undefined;
+            const summary = managed && role?.inlinePolicy ? describePolicy(role.inlinePolicy) : undefined;
             return (
-              <section className="acp-card" key={stage} aria-label={`${stage} permissions`}>
-                <h2 style={{ textTransform: 'capitalize' }}>{stage}</h2>
+              <section className="acp-card role-stage" key={stage} aria-label={`${stage} role`} data-testid={`role-${stage}`}>
+                <div className="role-stage__head">
+                  <h2>{stage}</h2>
+                  <Badge tone={status.tone}>{status.text}</Badge>
+                </div>
+                {managed && role?.roleName ? (
+                  <p className="role-stage__name">
+                    <code title={role.roleArn}>{role.roleName}</code>
+                  </p>
+                ) : null}
+                {managed && failure ? (
+                  <Alert tone="danger">
+                    <p className="acp-small">The role cannot be compiled: {failure}</p>
+                  </Alert>
+                ) : null}
+                {summary ? (
+                  <>
+                    <h3>What it allows</h3>
+                    <RoleLines kind="allow" lines={summary.allows} />
+                    {summary.callsModels || summary.modelAccessSuspended ? null : (
+                      <p className="acp-small acp-muted">No model: none of this agent’s models is approved for {stage} yet, so the role can call none.</p>
+                    )}
+                    <h3>What it can never do</h3>
+                    <RoleLines kind="deny" lines={summary.denies} />
+                    <p className="acp-small acp-muted">
+                      {trustText(role?.trustPolicy)} The installation’s permissions boundary caps the role, so a policy added to it in AWS cannot widen it.
+                    </p>
+                    {role ? <RoleJson stage={stage} role={role} /> : null}
+                  </>
+                ) : null}
                 <dl className="acp-dl">
-                  <dt>Desired role</dt>
-                  <dd>{v.desired?.roleArn ? <code className="acp-small">{v.desired.roleArn}</code> : v.desired?.error?.message ?? '—'}</dd>
-                  <dt>Boundary</dt>
-                  <dd>{v.desired?.boundaryPolicyArn ? <code className="acp-small">{v.desired.boundaryPolicyArn}</code> : '—'}</dd>
                   <dt>Bound role</dt>
                   <dd>{v.binding ? <code className="acp-small">{v.binding.roleArn}</code> : 'none'}</dd>
-                  <dt>Binding</dt>
-                  <dd>{v.binding ? <StatusPill status={v.binding.status} /> : '—'}</dd>
-                  <dt>Observed drift</dt>
-                  <dd>{drift ? <StatusPill status={drift.status} /> : 'not observed'}</dd>
-                  <dt>Applied = desired</dt>
-                  <dd>{v.desiredMatchesApplied ? <Badge tone="ok">yes</Badge> : <Badge tone="warn">no</Badge>}</dd>
-                  <dt>Last observed</dt>
-                  <dd>{relative(v.observed?.lastObservedAt)}</dd>
+                  {v.binding ? (
+                    <>
+                      <dt>Binding</dt>
+                      <dd>
+                        <StatusPill status={v.binding.status} />
+                      </dd>
+                    </>
+                  ) : null}
+                  <dt>Last checked</dt>
+                  <dd>{v.observed?.lastObservedAt ? relative(v.observed.lastObservedAt) : 'never'}</dd>
                 </dl>
                 {v.observed?.simulated ? (
                   <Alert tone="warn">
-                    <p className="acp-small">Observed by a simulated IAM controller: not evidence of AWS enforcement.</p>
+                    <p className="acp-small">Checked by a simulated IAM controller: not evidence of AWS enforcement.</p>
                   </Alert>
                 ) : null}
                 {drift?.findings.length ? (
@@ -642,21 +732,33 @@ function PermissionsTab({ agent, reload }: { agent: AgentDetail; reload: () => v
                     ))}
                   </ul>
                 ) : null}
-                {s.can('permissions.apply') ? (
-                  <Button size="small" disabled={act.busy} onClick={() => act.run(() => api.post(`/api/v1/agents/${agent.agentId}/permissions/apply`, { stage, mode: 'create' }), `${stage} role applied through the scoped IAM controller`)}>
-                    Apply desired {stage} role
-                  </Button>
+                {managed && canApply && !failure ? (
+                  <div>
+                    <Button
+                      size="small"
+                      variant={status.tone === 'ok' || status.tone === 'info' ? 'default' : 'primary'}
+                      disabled={act.busy}
+                      onClick={() => act.run(() => api.post(`/api/v1/agents/${agent.agentId}/permissions/apply`, { stage, mode: 'create' }), `${stage} role applied through the scoped IAM controller`)}
+                    >
+                      {v.observed ? `Update the ${stage} role in AWS` : `Create the ${stage} role in AWS`}
+                    </Button>
+                  </div>
                 ) : null}
               </section>
             );
           })}
         </div>
       ) : null}
-      {s.can('permissions.apply') ? (
+      {canApply ? null : (
+        <p className="acp-small acp-muted" data-testid="role-needs-admin">
+          Creating, updating or binding a role changes AWS access, so it needs the permission to apply permissions (the administrator role).
+        </p>
+      )}
+      {canApply ? (
         <div className="acp-split">
           <section className="acp-card">
-            <h3>Adopt an existing workload role (verify only)</h3>
-            <p className="acp-small acp-muted">Customer-owned roles are observed and verified, never modified.</p>
+            <h3>{managed ? 'Use a role you already have (verify only)' : 'Bind the role this agent uses'}</h3>
+            <p className="acp-small acp-muted">Your own roles are observed and verified, never modified.</p>
             <div className="filters">
               <Field label="Stage" htmlFor="ad-stage">
                 <select id="ad-stage" className="acp-select" value={adopt.stage} onChange={(e) => setAdopt({ ...adopt, stage: e.target.value })}>
@@ -886,14 +988,16 @@ const TABS = [
   { id: 'evaluations', label: 'Evaluations' },
   { id: 'value', label: 'Value' },
   { id: 'versions', label: 'Versions' },
-  { id: 'permissions', label: 'Permissions' },
+  { id: 'permissions', label: 'IAM role' },
   { id: 'audit', label: 'Audit' },
 ];
 
 export function AgentDetailPage() {
   const { id = '' } = useParams();
   const s = useSession();
-  const [tab, setTab] = useState('overview');
+  const [params] = useSearchParams();
+  // A link can open a section directly, for example straight after an agent is added.
+  const [tab, setTab] = useState(() => (TABS.some((t) => t.id === params.get('tab')) ? params.get('tab')! : 'overview'));
   const [suspendOpen, setSuspendOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [notice, setNotice] = useState<string>();
@@ -961,7 +1065,7 @@ export function AgentDetailPage() {
                 {s.can('agents.write') && a.state !== 'retired' ? (
                   <Button size="small" onClick={() => setEditOpen(true)}>
                     <Icon name="edit" size={14} />
-                    Edit card
+                    Edit agent
                   </Button>
                 ) : null}
                 <Button size="small" variant="ghost" onClick={() => download(`/api/v1/agents/${a.agentId}/card`, `${a.agentId}.md`)}>
@@ -997,7 +1101,7 @@ export function AgentDetailPage() {
         </div>
       </div>
       {editOpen ? (
-        <EditCardDialog
+        <AgentFormDialog
           agent={a}
           onClose={() => setEditOpen(false)}
           onSaved={() => {

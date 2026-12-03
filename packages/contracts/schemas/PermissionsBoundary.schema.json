@@ -25,7 +25,8 @@
           "logs-write",
           "xray-write",
           "acp-agent-api",
-          "bedrock-invoke"
+          "bedrock-invoke",
+          "bedrock-default-project"
         ]
       },
       "maxItems": 20,
