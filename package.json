@@ -11,6 +11,7 @@
   },
   "scripts": {
     "ac": "tsx scripts/ac.ts",
+    "fleet": "tsx scripts/fleet/fleet.ts",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",

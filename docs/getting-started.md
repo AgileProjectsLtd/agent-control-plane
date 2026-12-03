@@ -100,6 +100,9 @@ enabled").
 6. **Invite users** and assign groups.
 7. **Register your first agent** from an Agent Card and take it through a [release](operations.md#releases).
 
+To see the whole flow with real model calls before onboarding your own agents, run the [fleet test](fleet-test.md)
+in a separate account: it installs a disposable ACP, releases 20 test agents, runs them for ten minutes and reports.
+
 ## When a model can be used
 
 ACP issues permits for a model, and grants agents' roles IAM permission to invoke it, only when all of these hold (see

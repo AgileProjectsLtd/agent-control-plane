@@ -129,5 +129,20 @@ export async function health(ctx: AppContext) {
   const stuck = await queryAll(ctx.store, 'outbox', { index: 'gsi1', pk: 'OUTBOX#pending' }, 100).catch(() => []);
   checks.push({ name: 'outbox', ok: stuck.filter((o) => o.status === 'pending').length === 0, detail: `${stuck.filter((o) => o.status === 'pending').length} pending dispatches` });
   checks.push({ name: 'iam-controller', ok: Boolean(ctx.iam), detail: ctx.iam ? (ctx.iam.simulated ? 'simulated' : 'AWS IAM') : 'unavailable' });
-  return { ok: checks.every((c) => c.ok), checks, status: await installationStatus(ctx) };
+  // Bedrock invocation logging feeds the independent check of model calls. It only matters with live inference.
+  const live = await loadActiveConfig(ctx).then((c) => c.deployment.inferenceMode === 'live').catch(() => false);
+  const logging = await ctx.store.get('registry', 'INSTALLATION', 'BEDROCK_LOGGING').catch(() => undefined);
+  checks.push({
+    name: 'bedrock-invocation-logging',
+    ok: !live || logging?.verified === true,
+    detail: logging ? `${logging.verified ? 'verified' : 'not verified'}${logging.simulated ? ' (simulated)' : ''}: ${String(logging.detail ?? '')}` : live ? 'never checked' : 'not needed in demo inference mode',
+  });
+  const bedrockLogs = await ctx.store.get('registry', 'INSTALLATION', 'BEDROCK_LOGS').catch(() => undefined);
+  checks.push({ name: 'bedrock-log-reconciliation', ok: true, detail: bedrockLogs ? `last log object processed ${String(bedrockLogs.lastRecordAt)}` : 'no invocation-log objects processed yet' });
+  return {
+    ok: checks.every((c) => c.ok),
+    checks,
+    status: await installationStatus(ctx),
+    bedrockLogs: bedrockLogs ? { lastRecordAt: bedrockLogs.lastRecordAt as string, lastSummary: bedrockLogs.lastSummary } : null,
+  };
 }

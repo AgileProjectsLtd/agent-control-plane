@@ -90,7 +90,7 @@ Use it for evaluation, not production.
 
 [Overview](docs/overview.md) · [Getting started](docs/getting-started.md) · [Configuration](docs/configuration.md) ·
 [Integrating agents](docs/agents.md) · [Operations](docs/operations.md) · [Security](docs/security.md) ·
-[Demo](docs/demo.md) · [Design decisions](docs/decisions.md)
+[Demo](docs/demo.md) · [Fleet test](docs/fleet-test.md) · [Design decisions](docs/decisions.md)
 
 ## Contributing, security and licence
 

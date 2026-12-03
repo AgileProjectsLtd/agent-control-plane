@@ -214,7 +214,8 @@ export interface ModelInvokeGrant {
   inferenceProfileArn?: string | null;
 }
 
-const FOUNDATION_MODEL_ARN_RE = /^arn:(aws|aws-cn|aws-us-gov):bedrock:[a-z0-9-]+::foundation-model\/[A-Za-z0-9._:-]{1,200}$/;
+// The Region may be empty: global cross-Region inference also authorises the Region-less foundation-model ARN.
+const FOUNDATION_MODEL_ARN_RE = /^arn:(aws|aws-cn|aws-us-gov):bedrock:[a-z0-9-]*::foundation-model\/[A-Za-z0-9._:-]{1,200}$/;
 const INFERENCE_PROFILE_ARN_RE = /^arn:(aws|aws-cn|aws-us-gov):bedrock:[a-z0-9-]+:\d{12}:(application-)?inference-profile\/[A-Za-z0-9._:-]{1,200}$/;
 
 export interface CompileInput {
@@ -347,6 +348,7 @@ function modelStatements(input: CompileInput, allowedCaps: Set<string>, problems
   grants.forEach((g, i) => {
     for (const arn of g.foundationModelArns) {
       if (!FOUNDATION_MODEL_ARN_RE.test(arn) || !arn.startsWith(`arn:${ctx.partition}:`)) problems.push(`model ${g.ref}: malformed foundation-model ARN ${arn}`);
+      else if (arn.includes(':bedrock:::') && !/\/global\./.test(g.inferenceProfileArn ?? '')) problems.push(`model ${g.ref}: a Region-less foundation-model ARN is only valid with a global inference profile`);
     }
     if (!g.inferenceProfileArn) {
       g.foundationModelArns.forEach((a) => direct.add(a));

@@ -45,6 +45,16 @@ describe('compileWorkloadRole', () => {
     expect(JSON.stringify(r.inlinePolicy)).not.toMatch(/foundation-model\/\*/);
     expect(r.desiredHash).not.toBe(compileWorkloadRole({ ctx, agentId: 'invoice-review', stage: 'production', boundary, permissions: perms }).desiredHash);
   });
+  it('a global inference profile also grants the Region-less foundation-model ARN, only through the profile', () => {
+    const profile = 'arn:aws:bedrock:us-east-1:123456789012:inference-profile/global.vendor.model-c-v1:0';
+    const fms = ['arn:aws:bedrock:us-east-1::foundation-model/vendor.model-c-v1:0', 'arn:aws:bedrock:::foundation-model/vendor.model-c-v1:0'];
+    const r = compileWorkloadRole({ ctx, agentId: 'invoice-review', stage: 'production', boundary, permissions: perms, models: [{ ref: 'global', foundationModelArns: fms, inferenceProfileArn: profile }] });
+    const via = r.inlinePolicy.Statement.find((s) => s.Sid === 'ApprovedModelViaProfile0')!;
+    expect(via.Resource).toEqual([...fms].sort());
+    expect(via.Condition).toEqual({ StringEquals: { 'bedrock:InferenceProfileArn': profile } });
+    expect(r.inlinePolicy.Statement.some((s) => s.Sid === 'ApprovedModels')).toBe(false);
+    expect(() => compileWorkloadRole({ ctx, agentId: 'invoice-review', stage: 'production', boundary, permissions: perms, models: [{ ref: 'x', foundationModelArns: ['arn:aws:bedrock:::foundation-model/m'] }] })).toThrow(/global inference profile/);
+  });
   it('the circuit breaker replaces model allows with an explicit deny', () => {
     const r = compileWorkloadRole({ ctx, agentId: 'invoice-review', stage: 'production', boundary, permissions: perms, models: [{ ref: 'direct', foundationModelArns: ['arn:aws:bedrock:us-east-1::foundation-model/vendor.model-a-v1:0'] }], modelAccessSuspended: true });
     expect(r.inlinePolicy.Statement.find((s) => s.Sid === 'ModelCircuitBreaker')).toMatchObject({ Effect: 'Deny', Action: ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'], Resource: '*' });

@@ -94,6 +94,22 @@ describe('Bedrock invocation-log reconciliation', () => {
   });
 });
 
+describe('model matching helpers', () => {
+  it('matches a logged foundation-model ARN, model ID or profile to the catalogue entry', async () => {
+    const { catalogueModelFor } = await import('../../packages/core/src/services/model-usage');
+    const { isGlobalProfile } = await import('../../packages/core/src/services/model-access');
+    const config = { models: { models: [{ id: 'm', modelId: 'amazon.nova-micro-v1:0', inferenceProfileArn: 'arn:aws:bedrock:ap-southeast-1:111111111111:inference-profile/apac.amazon.nova-micro-v1:0' }] } } as never;
+    for (const id of ['amazon.nova-micro-v1:0', 'arn:aws:bedrock:ap-northeast-1::foundation-model/amazon.nova-micro-v1:0', 'apac.amazon.nova-micro-v1:0', 'arn:aws:bedrock:ap-southeast-1:111111111111:inference-profile/apac.amazon.nova-micro-v1:0']) {
+      expect(catalogueModelFor(config, id)?.id).toBe('m');
+    }
+    expect(catalogueModelFor(config, 'arn:aws:bedrock:us-east-1::foundation-model/other-model')).toBeUndefined();
+    expect(isGlobalProfile('arn:aws:bedrock:us-east-1:111111111111:inference-profile/global.anthropic.claude-haiku-5-5')).toBe(true);
+    expect(isGlobalProfile('global.x')).toBe(true);
+    expect(isGlobalProfile('arn:aws:bedrock:us-east-1:111111111111:inference-profile/us.x')).toBe(false);
+    expect(isGlobalProfile(null)).toBe(false);
+  });
+});
+
 describe('IAM model allowlist from configuration', () => {
   it('grants only approved, policy-allowed Bedrock models in live mode, and none in demo mode', async () => {
     const { h, s } = await setup();

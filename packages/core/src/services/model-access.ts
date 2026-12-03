@@ -37,6 +37,11 @@ export function modelRegions(model: ModelEntry): string[] {
   return [...new Set([model.inferenceRegion, ...extra])];
 }
 
+/** True for a global cross-Region inference profile (ID or ARN starting `global.`). */
+export function isGlobalProfile(profile: string | null | undefined): boolean {
+  return typeof profile === 'string' && /(^|\/)global\./.test(profile);
+}
+
 export function foundationModelArn(partition: string, region: string, modelId: string): string {
   return `arn:${partition}:bedrock:${region}::foundation-model/${modelId}`;
 }
@@ -53,9 +58,12 @@ export async function approvedModelGrants(ctx: AppContext, config: ActiveConfig,
     if (!model || model.provider !== 'aws-bedrock') continue;
     if (!(await modelApproval(ctx, config, model)).approved) continue;
     if (evaluate(layers, 'model.invoke', modelAttributes(agent, stage, model), ctx.clock.now()).effect !== 'allow') continue;
+    const arns = modelRegions(model).map((r) => foundationModelArn(ctx.installation.partition, r, model.modelId));
+    // A global inference profile is also authorised against the Region-less foundation-model ARN.
+    if (isGlobalProfile(model.inferenceProfileArn)) arns.push(foundationModelArn(ctx.installation.partition, '', model.modelId));
     grants.push({
       ref,
-      foundationModelArns: modelRegions(model).map((r) => foundationModelArn(ctx.installation.partition, r, model.modelId)),
+      foundationModelArns: arns,
       inferenceProfileArn: model.inferenceProfileArn ?? null,
     });
   }

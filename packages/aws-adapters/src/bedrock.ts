@@ -37,7 +37,7 @@ export function evaluateLoggingConfig(cfg: Record<string, any> | undefined, logB
   return { enabled: true, deliveredToAcp, contentDelivery, detail: problems.length ? problems.join('; ') : `metadata-only logs delivered to s3://${logBucket}`, simulated: false };
 }
 
-const PROFILE_ID = /^(us|eu|apac|us-gov|global|ca|jp|au)\./;
+const PROFILE_ID = /^(us|eu|apac|us-gov|global|ca|jp|au|in)\./;
 
 export class BedrockModelInspector implements ModelCatalogueInspector {
   constructor(private readonly clientFor: (region: string) => SendLike = (region) => new BedrockClient({ region }) as unknown as SendLike, private readonly currentRegion = process.env.AWS_REGION ?? '') {}

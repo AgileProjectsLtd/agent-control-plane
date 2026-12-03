@@ -97,7 +97,11 @@ export function roleFromIdentityArn(arn: string | undefined): { accountId: strin
 export function catalogueModelFor(config: ActiveConfig, loggedModelId: string | undefined): ModelEntry | undefined {
   if (!loggedModelId) return undefined;
   return config.models.models.find(
-    (m) => m.modelId === loggedModelId || (m.inferenceProfileArn && (m.inferenceProfileArn === loggedModelId || m.inferenceProfileArn.endsWith(`/${loggedModelId}`))),
+    (m) =>
+      m.modelId === loggedModelId ||
+      // Bedrock may log a foundation-model ARN rather than the bare model ID.
+      (/^arn:[a-z-]+:bedrock:[a-z0-9-]*::foundation-model\//.test(loggedModelId) && loggedModelId.endsWith(`/${m.modelId}`)) ||
+      (m.inferenceProfileArn && (m.inferenceProfileArn === loggedModelId || m.inferenceProfileArn.endsWith(`/${loggedModelId}`))),
   );
 }
 
