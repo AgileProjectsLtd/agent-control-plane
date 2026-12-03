@@ -14,10 +14,11 @@ request open waiting for a human.
 |---|---|
 | `src/agent.ts` | Application logic (`reviewInvoice`, `resumePending`) against the SDK interface |
 | `src/model.ts` | The agent's own model call: Amazon Bedrock Converse (default) and a stand-in for ACP's synthetic `demo-model` |
-| `src/handler.ts` | Lambda entry points `handler` (task) and `resume` (schedule) |
+| `src/handler.ts` | Lambda entry points `handler` (task), `resume` (schedule) and `ask` (fleet mode) |
+| `src/ask.ts` | Fleet-mode logic (`runAsk`): short permitted model calls for the fleet test |
 | `src/state-dynamodb.ts` | Resume state in the agent's own DynamoDB table |
 | `scripts/build.ts` | esbuild bundle → deterministic zip → SHA-256 digest |
-| `infra/` | Separate CDK app: one stack per stage, imported ACP workload role, published version + `live` alias |
+| `infra/` | Separate CDK app: one stack per stage, imported ACP workload role, published version + `live` alias. `fleet-app.ts` / `fleet-stack.ts`: the fleet test stack |
 
 ## Model calls
 
@@ -81,6 +82,34 @@ Prerequisites: an ACP installation (`pnpm ac install …`), its `ApiUrl` output,
 11. **Rollback** is an authorisation of a previously approved digest (`…/rollback`) followed by your
     pipeline redeploying that artifact and submitting fresh evidence. ACP never rolls code back itself.
 
+## Fleet mode (ask)
+
+The same zip has a third entry point, `index.ask`, used by the fleet test to put small, realistic traffic on
+many agents at once. Each invocation is one ACP run: `startRun` (idempotency key `runKey` or the Lambda request
+ID), then 1-3 calls (`callsPerRun`, clamped, default 1). Each call asks one short, benign question (chosen
+deterministically from a fixed list in `src/ask.ts`) through `withModelPermit` and Bedrock Converse
+(`ACP_MODEL`, `MAX_INPUT_TOKENS` default 1000, `MAX_OUTPUT_TOKENS` default 200; the local stand-in when the
+permit is synthetic). Any ACP error (policy denial, budget, other API error) stops the run; the run is then
+completed as `failed`.
+
+Event: `{"notAfter": "<ISO time>", "callsPerRun": 2, "runKey": "optional"}`. **Deadline:** no run and no model
+call is started at or after `notAfter`; a missing or invalid `notAfter` counts as passed. The stack sets the
+`live` alias to drop async events older than 2 minutes and never retry them, so nothing runs late.
+
+One JSON line per event on stdout (error codes or names only, never message bodies or prompts):
+
+```json
+{"fleet":"call","agentId":"…","runId":"…","permitId":"…","providerRequestId":"…","status":"succeeded|failed|denied","reason":"budget_exceeded","inputTokens":42,"outputTokens":80,"latencyMs":900,"question":"…","answerPreview":"first 160 characters","at":"…"}
+{"fleet":"run","agentId":"…","runId":"…","status":"completed|failed","calls":2,"at":"…"}
+{"fleet":"skipped","agentId":"…","reason":"past_deadline","at":"…"}
+```
+
+`infra/fleet-stack.ts` deploys one `<agentId>-prod` function per test agent (handler `index.ask`, the agent's
+imported ACP workload role, log group `/aws/lambda/<agentId>-prod`, `live` alias), an EventBridge Scheduler
+schedule group `acp-<installation>-fleet` and a scheduler role that may invoke only those aliases. The schedules
+are created by the driver. `pnpm fleet` (repository root) builds the zip, deploys this stack and drives it.
+Live AWS use of fleet mode has **not** been verified.
+
 ## Teardown
 
 ```bash
@@ -101,4 +130,4 @@ check will report the extra policy.
 ## Testing
 
 `pnpm vitest run examples/standalone-lambda-agent` exercises the agent logic with a fake SDK client and a fake
-model function, the deterministic zip, and a CDK synthesis assertion. Live AWS deployment of this example has **not** been run.
+model function, the deterministic zip, and CDK synthesis assertions (`test/fleet.test.ts` covers fleet mode). Live AWS deployment of this example has **not** been run.

@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // Lambda entry points for the Invoice Review reference agent. Deployed by the agent team's
 // own CDK app and pipeline under an ACP-provisioned workload role, which may invoke only the Bedrock models
-// approved for this agent. Never installed with ACP.
+// approved for this agent. Never installed with ACP. `ask` is the fleet-test entry point (infra/fleet-stack.ts).
+import { randomUUID } from 'node:crypto';
 import { AgentControlPlaneClient } from '@acp/sdk-js';
 import { resumePending, reviewInvoice, type TaskEvent } from './agent';
-import { defaultModel } from './model';
+import { runAsk, type AskEvent } from './ask';
+import { bedrockConverse, defaultModel } from './model';
 import { DynamoDbStateStore } from './state-dynamodb';
 
 const env = (k: string, d?: string) => {
@@ -26,4 +28,10 @@ export async function handler(event: TaskEvent) {
 /** Scheduled resume handler: completes runs whose approval-gated actions have finished. */
 export async function resume() {
   return { resumed: await resumePending(ac(), store()) };
+}
+
+/** Fleet-mode handler: one ACP run of 1-3 short permitted model calls, invoked by EventBridge Scheduler. */
+export async function ask(event: AskEvent, context?: { awsRequestId?: string }) {
+  const askSettings = { agentId: env('ACP_AGENT_ID'), model: env('ACP_MODEL'), maxInputTokens: Number(env('MAX_INPUT_TOKENS', '1000')), maxOutputTokens: Number(env('MAX_OUTPUT_TOKENS', '200')) };
+  return runAsk(ac(), bedrockConverse, askSettings, event, { requestId: context?.awsRequestId ?? randomUUID() });
 }
