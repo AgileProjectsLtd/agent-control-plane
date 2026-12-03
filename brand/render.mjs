@@ -30,10 +30,10 @@ for (const j of jobs) {
 }
 // Social preview (GitHub repository / Open Graph), 1280x640.
 await page.setViewportSize({ width: 1280, height: 640 });
-await page.setContent(`<html><body style="margin:0;background:#f5f8fa;display:flex;align-items:center;justify-content:center;width:1280px;height:640px;font-family:Inter,'Segoe UI',Helvetica,Arial,sans-serif">
+await page.setContent(`<html><body style="margin:0;background:#f5f7fd;display:flex;align-items:center;justify-content:center;width:1280px;height:640px;font-family:Inter,'Segoe UI',Helvetica,Arial,sans-serif">
   <div style="text-align:center">${svg('logo-mark.svg').replace('<svg ', '<svg width="300" height="300" ')}
-  <div style="font-size:64px;font-weight:650;color:#072b45;margin-top:8px">Agent Control Plane</div>
-  <div style="font-size:30px;color:#1b5a85;margin-top:14px">Know every agent. Control what it can do. Measure what it delivers.</div></div></body></html>`);
+  <div style="font-size:64px;font-weight:650;color:#0b1538;margin-top:8px">Agent Control Plane</div>
+  <div style="font-size:30px;color:#2459f5;margin-top:14px">Know every agent. Control what it can do. Measure what it delivers.</div></div></body></html>`);
 await page.screenshot({ path: join(out, 'social-preview.png') });
 await browser.close();
 // favicon.ico containing PNG images (16, 32, 48).

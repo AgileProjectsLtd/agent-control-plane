@@ -1,23 +1,24 @@
 {
   "$comment": "Agent Control Plane brand palette. Logo colours are the source; UI colours are derived for WCAG AA text contrast.",
-  "logo": { "navy": "#072b45", "teal": "#0fada6", "slate": "#5a89a7" },
+  "logo": { "ink": "#0b1538", "cobalt": "#2459f5", "sky": "#3ec5ff" },
+  "accents": { "violet": "#7c5cff", "amber": "#ffb224" },
   "light": {
-    "background": "#f5f8fa", "surface": "#ffffff", "border": "#d6e0e8",
-    "text": "#072b45", "textMuted": "#4a5d6b",
-    "primary": "#1b5a85", "onPrimary": "#ffffff",
-    "accent": "#0fada6", "accentText": "#0a7c77",
-    "chart": ["#1b5a85", "#0fada6", "#5a89a7", "#072b45", "#8fb5cf", "#0a7c77"]
+    "background": "#f5f7fd", "surface": "#ffffff", "border": "#d9e0f2",
+    "text": "#0b1538", "textMuted": "#47547a",
+    "primary": "#2459f5", "onPrimary": "#ffffff",
+    "accent": "#3ec5ff", "accentText": "#0a66c2",
+    "chart": ["#2459f5", "#0e90d8", "#7c5cff", "#0b1538", "#9db4ff", "#0a66c2"]
   },
   "dark": {
-    "background": "#061826", "surface": "#0c2436", "border": "#1f3a50",
-    "text": "#e6eef4", "textMuted": "#9fb3c3",
-    "primary": "#6cb4e4", "onPrimary": "#061826",
-    "accent": "#2fd3cb", "accentText": "#2fd3cb",
-    "chart": ["#6cb4e4", "#2fd3cb", "#8fb5cf", "#dbe7f0", "#5a89a7", "#0fada6"]
+    "background": "#050a1f", "surface": "#0b1330", "border": "#202d5c",
+    "text": "#e8edff", "textMuted": "#a3afd6",
+    "primary": "#7da7ff", "onPrimary": "#050a1f",
+    "accent": "#3ec5ff", "accentText": "#3ec5ff",
+    "chart": ["#7da7ff", "#3ec5ff", "#a793ff", "#e8edff", "#4b7bff", "#0e90d8"]
   },
   "contrast": {
-    "light.text/surface": 14.58, "light.primary/surface": 7.37, "light.accentText/surface": 5.05, "light.textMuted/surface": 6.84,
-    "dark.text/background": 15.35, "dark.primary/background": 7.96, "dark.accentText/background": 9.69, "dark.textMuted/background": 8.33,
-    "graphicsOnly": "teal #0fada6 (2.78:1) and slate #5a89a7 (3.77:1) are not used for text on light backgrounds"
+    "light.text/surface": 17.82, "light.primary/surface": 5.49, "light.accentText/surface": 5.69, "light.textMuted/surface": 7.45,
+    "dark.text/background": 16.82, "dark.primary/background": 8.27, "dark.accentText/background": 9.94, "dark.textMuted/background": 9.03,
+    "graphicsOnly": "sky #3ec5ff (1.97:1) is not used for text or essential graphics on light backgrounds; charts use #0e90d8 (3.5:1) there"
   }
 }

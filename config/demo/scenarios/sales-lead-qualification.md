@@ -33,7 +33,7 @@ outcome:
   unit: "opportunity"
   valuePerSuccessMicroUsd: 2500000000
   marginPercent: 18
-  attribution: "Pipeline attributed to agent-qualified leads (fictional)"
+  attribution: "Pipeline attributed to agent-qualified leads"
 humanReviewDelayMinutes: 0
 dependencies: [crm-read]
 history:

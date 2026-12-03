@@ -31,7 +31,7 @@ outcome:
   benefitType: capacity_released
   unit: "ticket"
   hoursPerSuccess: 0.08
-  attribution: "Support agent minutes released (fictional)"
+  attribution: "Support agent minutes released"
 humanReviewDelayMinutes: 0
 dependencies: [ticket-read]
 history:

@@ -35,7 +35,7 @@ outcome:
   unit: "proposal"
   valuePerSuccessMicroUsd: 12000000000
   marginPercent: 22
-  attribution: "Proposal win margin attributed after sales review (fictional)"
+  attribution: "Proposal win margin attributed after sales review"
 humanReviewDelayMinutes: 45
 dependencies: [crm-read]
 history:

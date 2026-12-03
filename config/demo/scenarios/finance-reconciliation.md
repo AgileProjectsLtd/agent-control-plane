@@ -32,7 +32,7 @@ outcome:
   benefitType: capacity_released
   unit: "reconciliation"
   hoursPerSuccess: 0.75
-  attribution: "Accountant hours released (fictional)"
+  attribution: "Accountant hours released"
 humanReviewDelayMinutes: 0
 dependencies: [ledger-read]
 history:

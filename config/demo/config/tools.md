@@ -3,7 +3,7 @@ kind: ToolCatalogue
 schemaVersion: 1
 tools:
   - id: crm-read
-    name: "CRM read (synthetic)"
+    name: "CRM read"
     adapter: synthetic-read
     adapterVersion: 1
     capability: read_only
@@ -14,7 +14,7 @@ tools:
     enabled: true
     idempotent: true
   - id: crm-write
-    name: "CRM write (synthetic)"
+    name: "CRM write"
     adapter: synthetic-write
     adapterVersion: 1
     capability: system_of_record_write
@@ -25,7 +25,7 @@ tools:
     enabled: true
     idempotent: false
   - id: erp-read
-    name: "ERP read (synthetic)"
+    name: "ERP read"
     adapter: synthetic-read
     adapterVersion: 1
     capability: read_only
@@ -36,7 +36,7 @@ tools:
     enabled: true
     idempotent: true
   - id: erp-write
-    name: "ERP write (synthetic)"
+    name: "ERP write"
     adapter: synthetic-write
     adapterVersion: 1
     capability: system_of_record_write
@@ -47,7 +47,7 @@ tools:
     enabled: true
     idempotent: false
   - id: catalogue-read
-    name: "Product catalogue read (synthetic)"
+    name: "Product catalogue read"
     adapter: synthetic-read
     adapterVersion: 1
     capability: read_only
@@ -58,7 +58,7 @@ tools:
     enabled: true
     idempotent: true
   - id: ticket-read
-    name: "Ticket system read (synthetic)"
+    name: "Ticket system read"
     adapter: synthetic-read
     adapterVersion: 1
     capability: read_only
@@ -69,7 +69,7 @@ tools:
     enabled: true
     idempotent: true
   - id: ticket-write
-    name: "Ticket system write (synthetic)"
+    name: "Ticket system write"
     adapter: synthetic-write
     adapterVersion: 1
     capability: system_of_record_write
@@ -80,7 +80,7 @@ tools:
     enabled: true
     idempotent: false
   - id: hris-read
-    name: "HR information system read (synthetic)"
+    name: "HR information system read"
     adapter: synthetic-read
     adapterVersion: 1
     capability: read_only
@@ -91,7 +91,7 @@ tools:
     enabled: true
     idempotent: true
   - id: kb-read
-    name: "Knowledge base read (synthetic)"
+    name: "Knowledge base read"
     adapter: synthetic-read
     adapterVersion: 1
     capability: read_only
@@ -102,7 +102,7 @@ tools:
     enabled: true
     idempotent: true
   - id: sales-history-read
-    name: "Sales history read (synthetic)"
+    name: "Sales history read"
     adapter: synthetic-read
     adapterVersion: 1
     capability: read_only
@@ -113,7 +113,7 @@ tools:
     enabled: true
     idempotent: true
   - id: audit-evidence-read
-    name: "Audit evidence read (synthetic)"
+    name: "Audit evidence read"
     adapter: synthetic-read
     adapterVersion: 1
     capability: read_only
@@ -124,7 +124,7 @@ tools:
     enabled: true
     idempotent: true
   - id: contract-repo-read
-    name: "Contract repository read (synthetic)"
+    name: "Contract repository read"
     adapter: synthetic-read
     adapterVersion: 1
     capability: read_only
@@ -135,7 +135,7 @@ tools:
     enabled: true
     idempotent: true
   - id: ledger-read
-    name: "General ledger read (synthetic)"
+    name: "General ledger read"
     adapter: synthetic-read
     adapterVersion: 1
     capability: read_only
@@ -146,7 +146,7 @@ tools:
     enabled: true
     idempotent: true
   - id: code-repo-read
-    name: "Code repository read (synthetic)"
+    name: "Code repository read"
     adapter: synthetic-read
     adapterVersion: 1
     capability: read_only
@@ -190,7 +190,7 @@ tools:
     enabled: true
     idempotent: true
   - id: outbound-email
-    name: "Outbound email (simulated; approval required; never delivered)"
+    name: "Outbound email (simulated, never delivered)"
     adapter: simulated-email
     adapterVersion: 1
     capability: external_email

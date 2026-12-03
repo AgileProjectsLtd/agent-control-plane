@@ -2,7 +2,7 @@
 kind: AgentCard
 schemaVersion: 1
 id: code-review
-name: "Software Code Review Agent (fictional)"
+name: "Software Code Review Agent"
 businessUnitId: technology
 businessOwnerUserId: felix.okonkwo
 technicalOwnerUserId: ravi.kapoor
@@ -21,14 +21,14 @@ successMetric: review_defect_confirmed
 benefitMethod: quality
 tags: [demo, fictional]
 ---
-# Software Code Review Agent (fictional)
+# Software Code Review Agent
 
 ## Purpose
 Review pull requests for common defects and summarise findings for engineers.
 
 ## Limitations
-181100000
+Comments on pull requests only. It never approves, merges or changes code.
 
 ## Notes
-Fictional agent used by the Agent Control Plane interactive demo. Its runs are produced by an external synthetic
-scenario driver; Agent Control Plane does not run agent code.
+Runs in the owning team's own workload. Agent Control Plane governs its model and tool access and does not run its
+code.

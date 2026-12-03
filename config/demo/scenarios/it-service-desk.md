@@ -32,7 +32,7 @@ outcome:
   benefitType: capacity_released
   unit: "request"
   hoursPerSuccess: 0.3
-  attribution: "Service desk hours released (fictional)"
+  attribution: "Service desk hours released"
 humanReviewDelayMinutes: 0
 dependencies: [kb-read]
 history:

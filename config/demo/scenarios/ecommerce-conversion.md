@@ -30,7 +30,7 @@ outcome:
   unit: "order"
   valuePerSuccessMicroUsd: 85000000
   marginPercent: 12
-  attribution: "Incremental order margin vs control group (fictional)"
+  attribution: "Incremental order margin vs control group"
 humanReviewDelayMinutes: 0
 dependencies: [catalogue-read]
 history:

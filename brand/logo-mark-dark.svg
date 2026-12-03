@@ -1,21 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="t">
   <title id="t">Agent Control Plane</title>
   <g stroke-linejoin="round">
-    <!-- Three identical flat plates stacked: base (navy), estate (slate), control plane (teal).
-         Each plate has a navy edge on its underside and a halo that keeps a gap to the plate below. -->
-    <path d="M42 194.5 L128 165.5 L214 194.5 L128 227.0 Z" fill="#dbe7f0" stroke="#dbe7f0" stroke-width="8"/>
-    <path d="M42 186.5 L128 157.5 L214 186.5 L128 219.0 Z" fill="#dbe7f0" stroke="#dbe7f0" stroke-width="8"/>
-    <path d="M42 162.0 L128 133.0 L214 162.0 L128 194.5 Z" fill="#061826" stroke="#061826" stroke-width="15"/>
-    <path d="M42 162.0 L128 133.0 L214 162.0 L128 194.5 Z" fill="#dbe7f0" stroke="#dbe7f0" stroke-width="8"/>
-    <path d="M42 158.5 L128 129.5 L214 158.5 L128 191.0 Z" fill="#5a89a7" stroke="#5a89a7" stroke-width="6"/>
-    <path d="M42 134.0 L128 105.0 L214 134.0 L128 166.5 Z" fill="#061826" stroke="#061826" stroke-width="15"/>
-    <path d="M42 134.0 L128 105.0 L214 134.0 L128 166.5 Z" fill="#dbe7f0" stroke="#dbe7f0" stroke-width="8"/>
-    <path d="M42 130.5 L128 101.5 L214 130.5 L128 163.0 Z" fill="#0fada6" stroke="#0fada6" stroke-width="6"/>
+    <!-- Three identical flat plates stacked: base (ink), estate (cobalt), control plane (sky).
+         Each plate has an ink edge on its underside and a halo that keeps a gap to the plate below. -->
+    <path d="M42 194.5 L128 165.5 L214 194.5 L128 227.0 Z" fill="#e8edff" stroke="#e8edff" stroke-width="8"/>
+    <path d="M42 186.5 L128 157.5 L214 186.5 L128 219.0 Z" fill="#e8edff" stroke="#e8edff" stroke-width="8"/>
+    <path d="M42 162.0 L128 133.0 L214 162.0 L128 194.5 Z" fill="#050a1f" stroke="#050a1f" stroke-width="15"/>
+    <path d="M42 162.0 L128 133.0 L214 162.0 L128 194.5 Z" fill="#e8edff" stroke="#e8edff" stroke-width="8"/>
+    <path d="M42 158.5 L128 129.5 L214 158.5 L128 191.0 Z" fill="#4b7bff" stroke="#4b7bff" stroke-width="6"/>
+    <path d="M42 134.0 L128 105.0 L214 134.0 L128 166.5 Z" fill="#050a1f" stroke="#050a1f" stroke-width="15"/>
+    <path d="M42 134.0 L128 105.0 L214 134.0 L128 166.5 Z" fill="#e8edff" stroke="#e8edff" stroke-width="8"/>
+    <path d="M42 130.5 L128 101.5 L214 130.5 L128 163.0 Z" fill="#3ec5ff" stroke="#3ec5ff" stroke-width="6"/>
   </g>
   <!-- Control node connected to three agents -->
-  <path d="M128 70 V112 M80 108 V92 Q80 84 88 84 H168 Q176 84 176 92 V108" fill="none" stroke="#dbe7f0" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
-  <rect x="110" y="37" width="36" height="34" rx="8" fill="#dbe7f0"/>
-  <circle cx="80" cy="119" r="10" fill="#061826" stroke="#dbe7f0" stroke-width="6"/>
-  <circle cx="128" cy="122.5" r="10" fill="#061826" stroke="#dbe7f0" stroke-width="6"/>
-  <circle cx="176" cy="119" r="10" fill="#061826" stroke="#dbe7f0" stroke-width="6"/>
+  <path d="M128 70 V112 M80 108 V92 Q80 84 88 84 H168 Q176 84 176 92 V108" fill="none" stroke="#e8edff" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="110" y="37" width="36" height="34" rx="8" fill="#e8edff"/>
+  <circle cx="80" cy="119" r="10" fill="#050a1f" stroke="#e8edff" stroke-width="6"/>
+  <circle cx="128" cy="122.5" r="10" fill="#050a1f" stroke="#e8edff" stroke-width="6"/>
+  <circle cx="176" cy="119" r="10" fill="#050a1f" stroke="#e8edff" stroke-width="6"/>
 </svg>

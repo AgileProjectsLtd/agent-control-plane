@@ -32,7 +32,7 @@ outcome:
   benefitType: capacity_released
   unit: "new joiner"
   hoursPerSuccess: 1.5
-  attribution: "People-operations hours released (fictional)"
+  attribution: "People-operations hours released"
 humanReviewDelayMinutes: 0
 dependencies: [hris-read]
 history:

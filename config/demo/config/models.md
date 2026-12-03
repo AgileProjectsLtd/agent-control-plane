@@ -3,7 +3,7 @@ kind: ModelCatalogue
 schemaVersion: 1
 models:
   - id: aurora-large
-    displayName: "Aurora Large (fictional)"
+    displayName: "Aurora Large"
     provider: synthetic-demo
     modelId: fictional.aurora-large-v1
     inferenceRegion: us-east-1
@@ -22,7 +22,7 @@ models:
       sourceUrl: null
       effectiveDate: null
   - id: aurora-small
-    displayName: "Aurora Small (fictional)"
+    displayName: "Aurora Small"
     provider: synthetic-demo
     modelId: fictional.aurora-small-v1
     inferenceRegion: us-east-1
@@ -41,7 +41,7 @@ models:
       sourceUrl: null
       effectiveDate: null
   - id: meridian-70b
-    displayName: "Meridian 70B (fictional)"
+    displayName: "Meridian 70B"
     provider: synthetic-demo
     modelId: fictional.meridian-70b-v2
     inferenceRegion: us-east-1
@@ -60,7 +60,7 @@ models:
       sourceUrl: null
       effectiveDate: null
   - id: meridian-8b
-    displayName: "Meridian 8B (fictional)"
+    displayName: "Meridian 8B"
     provider: synthetic-demo
     modelId: fictional.meridian-8b-v2
     inferenceRegion: us-east-1
@@ -79,7 +79,7 @@ models:
       sourceUrl: null
       effectiveDate: null
   - id: quill-pro
-    displayName: "Quill Pro (fictional)"
+    displayName: "Quill Pro"
     provider: synthetic-demo
     modelId: fictional.quill-pro-v1
     inferenceRegion: us-east-1
@@ -98,7 +98,7 @@ models:
       sourceUrl: null
       effectiveDate: null
   - id: tessera-mini
-    displayName: "Tessera Mini (fictional)"
+    displayName: "Tessera Mini"
     provider: synthetic-demo
     modelId: fictional.tessera-mini-v1
     inferenceRegion: us-east-1

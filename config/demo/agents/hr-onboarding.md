@@ -2,7 +2,7 @@
 kind: AgentCard
 schemaVersion: 1
 id: hr-onboarding
-name: "HR Onboarding Agent (fictional)"
+name: "HR Onboarding Agent"
 businessUnitId: people
 businessOwnerUserId: noah.adeyemi
 technicalOwnerUserId: chloe.marchetti
@@ -21,14 +21,14 @@ successMetric: onboarding_checklist_accepted
 benefitMethod: capacity_released
 tags: [demo, fictional]
 ---
-# HR Onboarding Agent (fictional)
+# HR Onboarding Agent
 
 ## Purpose
 Prepare personalised onboarding checklists for new joiners from the HR system.
 
 ## Limitations
-1100000
+Prepares checklists from the HR system. It never changes employee records or pay.
 
 ## Notes
-Fictional agent used by the Agent Control Plane interactive demo. Its runs are produced by an external synthetic
-scenario driver; Agent Control Plane does not run agent code.
+Runs in the owning team's own workload. Agent Control Plane governs its model and tool access and does not run its
+code.

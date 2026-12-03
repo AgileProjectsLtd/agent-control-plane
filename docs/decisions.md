@@ -140,3 +140,35 @@ product API on per-visitor workspaces isolated in the storage layer (every key p
 capped), with HttpOnly session cookies, CSRF tokens, exact allowed origins, quotas and a kill switch. A seeded scenario
 driver produces synthetic activity through the real services on bounded ticks requested by the browser; it executes no
 code. See [demo](demo.md).
+
+## Console shows each fact once, and the demo carries a single marker
+The console presents an agent through one Agent Card (name, owners, purpose, risk, coverage, models, tools and
+month-to-date performance) that is both the mini card in the Agents list and the header of the agent page; the Markdown
+source is reachable through "Edit card" and "Export" rather than shown beside the rendered card. Lists default to
+sortable cards with a list view whose columns sort. Per-agent figures come from the existing metrics drill-down
+(`groupBy=agent`), so cards add no API. In the interactive demo the header keeps one persistent "Demo" marker whose
+tooltip and accessible text carry the full notice; display names in `config/demo` carry no "(fictional)" suffix, while
+model IDs keep the `fictional.` prefix and simulated or synthetic adapters stay labelled in the data they produce.
+
+## Dashboard charts are drawn at their measured size
+Charts are drawn in the pixel size of their container rather than scaled from a fixed drawing, so chart text is one
+size at every width (12px, stepping down once to 11px for category labels) and the plot fills its card. A chart changes
+form instead of clipping or shrinking: a few categories whose labels fit are columns with the value on each cap; long
+lists, long labels and narrow screens become ranked horizontal bars; one value is a figure; a time series with a single
+period is a set of figures, not isolated dots. A period still in progress is a dashed tail labelled "so far". Series
+colours are four fixed tokens per theme (cobalt, amber, teal, violet), checked for colour-vision deficiency and contrast
+against the card surface; a fifth series takes a neutral. Every chart has a hover and arrow-key readout and the same
+data as a table. The default CFO dashboard gains a daily spend trend, and the demo's synthetic history spreads policy
+blocks across four policy reasons (the totals are unchanged) so "by reason" has something to compare.
+
+## The console polls on a per-screen cadence
+The installed console re-reads each screen on a timer matched to how soon someone must act on it: 15 seconds for
+approvals, releases and runs, 30 for an agent's page, 60 for lists and dashboards, and only on return to the tab for
+configuration screens. One schedule in the shell drives the existing quiet-refresh signal, so pages add no timers of
+their own. It runs only while the tab is visible, refreshes at once on return, backs off to at most every 5 minutes
+while refreshes fail (saying the page may be out of date) and stops when the API answers 401, so polling can never
+keep a session alive. Requests are numbered so an older response cannot replace a newer one. Polling was chosen over
+a push channel: the console has few concurrent users, dashboard figures change only every 5 minutes, and a WebSocket
+API would add connection state and infrastructure for no visible gain. ACP does not notify approvers outside the
+console today; a request that cannot wait 15 seconds is a case for that, not for a faster poll. The interactive demo
+keeps its own clock-driven refresh.

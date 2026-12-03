@@ -32,7 +32,7 @@ outcome:
   benefitType: realised_cost_saving
   unit: "recommendation"
   valuePerSuccessMicroUsd: 600000000
-  attribution: "Negotiated unit-cost reduction (fictional)"
+  attribution: "Negotiated unit-cost reduction"
 humanReviewDelayMinutes: 240
 dependencies: [erp-read]
 history:

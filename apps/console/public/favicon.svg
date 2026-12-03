@@ -1,17 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="30 26 196 196">
   <title>Agent Control Plane</title>
   <g stroke-linejoin="round">
-    <!-- Three identical flat plates stacked: base (navy), estate (slate), control plane (teal).
-         Each plate has a navy edge on its underside and a halo that keeps a gap to the plate below. -->
-    <path d="M42 194.5 L128 165.5 L214 194.5 L128 227.0 Z" fill="#072b45" stroke="#072b45" stroke-width="8"/>
-    <path d="M42 186.5 L128 157.5 L214 186.5 L128 219.0 Z" fill="#072b45" stroke="#072b45" stroke-width="8"/>
+    <!-- Three identical flat plates stacked: base (ink), estate (cobalt), control plane (sky).
+         Each plate has an ink edge on its underside and a halo that keeps a gap to the plate below. -->
+    <path d="M42 194.5 L128 165.5 L214 194.5 L128 227.0 Z" fill="#0b1538" stroke="#0b1538" stroke-width="8"/>
+    <path d="M42 186.5 L128 157.5 L214 186.5 L128 219.0 Z" fill="#0b1538" stroke="#0b1538" stroke-width="8"/>
     <path d="M42 162.0 L128 133.0 L214 162.0 L128 194.5 Z" fill="#fff" stroke="#fff" stroke-width="15"/>
-    <path d="M42 162.0 L128 133.0 L214 162.0 L128 194.5 Z" fill="#072b45" stroke="#072b45" stroke-width="8"/>
-    <path d="M42 158.5 L128 129.5 L214 158.5 L128 191.0 Z" fill="#5a89a7" stroke="#5a89a7" stroke-width="6"/>
+    <path d="M42 162.0 L128 133.0 L214 162.0 L128 194.5 Z" fill="#0b1538" stroke="#0b1538" stroke-width="8"/>
+    <path d="M42 158.5 L128 129.5 L214 158.5 L128 191.0 Z" fill="#2459f5" stroke="#2459f5" stroke-width="6"/>
     <path d="M42 134.0 L128 105.0 L214 134.0 L128 166.5 Z" fill="#fff" stroke="#fff" stroke-width="15"/>
-    <path d="M42 134.0 L128 105.0 L214 134.0 L128 166.5 Z" fill="#072b45" stroke="#072b45" stroke-width="8"/>
-    <path d="M42 130.5 L128 101.5 L214 130.5 L128 163.0 Z" fill="#0fada6" stroke="#0fada6" stroke-width="6"/>
+    <path d="M42 134.0 L128 105.0 L214 134.0 L128 166.5 Z" fill="#0b1538" stroke="#0b1538" stroke-width="8"/>
+    <path d="M42 130.5 L128 101.5 L214 130.5 L128 163.0 Z" fill="#3ec5ff" stroke="#3ec5ff" stroke-width="6"/>
   </g>
-  <path d="M128 70 V120" stroke="#072b45" stroke-width="14" stroke-linecap="round"/>
-  <rect x="104" y="32" width="48" height="44" rx="10" fill="#072b45"/>
+  <path d="M128 70 V120" stroke="#0b1538" stroke-width="14" stroke-linecap="round"/>
+  <rect x="104" y="32" width="48" height="44" rx="10" fill="#0b1538"/>
 </svg>

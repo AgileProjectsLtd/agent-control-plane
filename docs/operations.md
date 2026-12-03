@@ -148,6 +148,24 @@ health, the active manifest and every active document's hash, aggregation freshn
 and pending approval dispatches, IAM controller availability, and whether Bedrock model invocation logging delivers
 metadata only to the installation's bucket. Administrators see the same at `GET /api/v1/health`.
 
+## How current the console is
+
+The console keeps each screen up to date while its tab is visible, and refreshes it at once when you return to the
+tab. Nothing is requested from a hidden tab.
+
+| Screen | Refreshes every |
+|---|---|
+| Approvals, Sandbox & Releases, a run | 15 seconds |
+| An agent's page | 30 seconds |
+| Agents list, Audit, Overview dashboards, Finance | 60 seconds |
+| Models & Tools, Policies, Settings | only on return to the tab |
+
+Dashboard figures are recomputed every 5 minutes, so a dashboard that refreshes shows new numbers only that often;
+"Updated" on the dashboard is the time of that computation. A refresh never changes text you are typing, and it never
+extends a sign-in: when the session ends the console says so and stops asking. If refreshes fail, the console keeps
+the last data, says it may be out of date and retries less often (up to every 5 minutes) until one succeeds. The
+interactive demo instead refreshes as its simulation clock advances.
+
 ## Troubleshooting
 
 | Symptom | Likely cause | What to do |
@@ -168,6 +186,7 @@ metadata only to the installation's bucket. Administrators see the same at `GET 
 | Model coverage stays `integrated` | Bedrock invocation logging not verified, or IAM not verified | Run `pnpm ac doctor`; see [Bedrock invocation logging](#bedrock-invocation-logging) |
 | 503 `config_unavailable` | Active configuration missing or failed verification | Run `doctor`; controlled actions fail closed until fixed |
 | Dashboard shows "stale" | Aggregation has not run for 15 minutes | Check the aggregates schedule and its logs |
+| Console says a page "could not be refreshed" | The API is unreachable or returning errors | Check your network, then API health; the console retries by itself |
 
 ## Backup and restore
 

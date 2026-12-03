@@ -32,7 +32,7 @@ outcome:
   benefitType: avoided_cost
   unit: "forecast"
   valuePerSuccessMicroUsd: 350000000
-  attribution: "Avoided write-offs vs naive forecast (fictional)"
+  attribution: "Avoided write-offs vs naive forecast"
 humanReviewDelayMinutes: 0
 dependencies: [sales-history-read]
 history:

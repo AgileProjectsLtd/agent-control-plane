@@ -200,9 +200,7 @@ export function PoliciesPage() {
       <div className="page-head">
         <div>
           <h1>Policies &amp; configuration</h1>
-          <p className="acp-muted">
-            Markdown documents with schema-validated front matter. Changes are drafted, validated against the full snapshot, then activated with optimistic concurrency. Policies combine deny &gt; require approval &gt; allow; unmatched actions are denied.
-          </p>
+          <p className="acp-muted acp-small">Deny beats require-approval, which beats allow. Anything unmatched is denied.</p>
         </div>
         <Button onClick={() => download('/api/v1/config-export', 'acp-config.md').catch(setExportError)}>Export all Markdown</Button>
       </div>
