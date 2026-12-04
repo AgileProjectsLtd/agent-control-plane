@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Diagrams that appear only in the repository's docs, drawn in the same style as the website ones.
 import type { IconName } from './icons';
-import { arrow, card, fits, icon, iconTile, kicker, lines, noteBar, numBadge, rect, runs, runsWidth, text, tintPanel, wrap, type Diagram, type Theme, type Tone } from './kit';
+import { arrow, card, fits, icon, iconTile, kicker, lines, noteBar, rect, runs, runsWidth, text, tintPanel, wrap, type Diagram, type Theme, type Tone } from './kit';
 
 interface Item {
   icon: IconName;
@@ -35,76 +35,68 @@ function tileCard(t: Theme, x: number, y: number, w: number, h: number, it: Item
 // ---------- What's inside: one installation ----------
 
 const ENTRIES: Item[] = [
-  { icon: 'browser', title: 'Console', sub: 'CloudFront · S3', body: 'Cognito sign-in' },
-  { icon: 'users', title: 'Human API', sub: '/api/v1 · JWT', body: 'people and the CLI' },
-  { icon: 'bot', title: 'Agent API', sub: '/agent/v1 · AWS IAM', body: 'registered agents only' },
-  { icon: 'code', title: 'Deploy API', sub: '/deploy/v1 · AWS IAM', body: 'your CI/CD pipelines' },
+  { icon: 'browser', title: 'Console', sub: 'CloudFront · S3', body: 'Sign-up and sign-in with Amazon Cognito; the register, approvals, rules, budgets and four role views' },
+  { icon: 'code', title: 'API', sub: '/api/v1 · JWT', body: 'The routes the console uses; each request is checked against the caller’s role in a workspace' },
 ];
 const SERVICES: Item[] = [
-  { icon: 'card', title: 'Registry', body: 'Agent Cards, bindings, coverage evidence' },
-  { icon: 'list', title: 'Configuration', body: 'Markdown documents, immutable revisions' },
-  { icon: 'shield', title: 'Policy engine', body: 'deny > approve > allow, enterprise ceiling' },
-  { icon: 'gauge', title: 'Budgets', body: 'worst-case reservation, usage ledger' },
-  { icon: 'approve', title: 'Approvals', body: 'exact-payload sign-off, outbox dispatch' },
-  { icon: 'flask', title: 'Releases', body: 'evaluation evidence, verified deployment' },
-  { icon: 'key', title: 'IAM controller', body: 'scoped roles, model allowlist, drift' },
-  { icon: 'chart', title: 'Reporting', body: 'rollups, dashboards, audit log' },
-];
-const PERMITS: Item[] = [
-  { icon: 'permit', tone: 'violet', title: 'Model permits', body: 'one call each; agents call Bedrock themselves, checked against Bedrock’s logs' },
-  { icon: 'tool', title: 'Tool gateway', body: 'fixed adapters: drafts, email, demo tools' },
+  { icon: 'lock', title: 'Workspaces', body: 'one per organisation, kept apart from the rest' },
+  { icon: 'users', title: 'People', body: 'members, roles and invitations' },
+  { icon: 'card', title: 'Register', body: 'use cases with named owners, purpose and risk' },
+  { icon: 'play', title: 'Lifecycle', body: 'idea to live, paused, retired: recorded decisions' },
+  { icon: 'shield', title: 'Rules', body: 'ten switches that block steps or flag entries' },
+  { icon: 'approve', title: 'Approvals', body: 'sign-off by role before going live' },
+  { icon: 'log', title: 'Usage and cost', body: 'monthly figures per use case, entered by people' },
+  { icon: 'gauge', title: 'Budgets', body: 'monthly limit compared with recorded cost' },
+  { icon: 'trend', title: 'Benefits', body: 'claimed by owners, validated by Finance' },
+  { icon: 'chart', title: 'Reporting', body: 'four role views, worked out on request' },
+  { icon: 'list', title: 'Settings', body: 'organisation, budgets, rules: every version kept' },
+  { icon: 'check', title: 'Audit', body: 'append-only record of every change' },
 ];
 const STORAGE: Item[] = [
-  { icon: 'database', title: 'DynamoDB', body: 'registry, config, runs, approvals, ledger, audit, aggregates, outbox' },
-  { icon: 'log', tone: 'sky', title: 'S3', body: 'configuration revisions, Bedrock invocation logs (metadata only)' },
+  { icon: 'database', title: 'DynamoDB', body: 'registry, config, ledger, audit: all keyed by workspace' },
+  { icon: 'log', tone: 'sky', title: 'S3', body: 'use-case cards and settings, stored by content hash' },
 ];
 
 export const whatsInside: Diagram = {
   name: 'whats-inside',
   title: 'What is inside Agent Control Plane',
   desc:
-    'One installation in your AWS account. Four entry points: the console (CloudFront and S3, Cognito sign-in), the human API (/api/v1, JWT), the agent API (/agent/v1, AWS IAM) and the deploy API (/deploy/v1, AWS IAM). ' +
-    'Control plane services, all deterministic: registry, configuration, policy engine, budgets, approvals, releases, IAM controller and reporting. ' +
-    'Model permits, one per call, with agents calling Amazon Bedrock themselves and their usage checked against Bedrock’s logs; a tool gateway with fixed adapters. ' +
-    'Storage in DynamoDB and S3, including Bedrock invocation logs (metadata only).',
+    'One installation in one AWS account, serving many organisations, each in its own workspace. Two entry points: the console (CloudFront and S3, sign-up and sign-in with Amazon Cognito) and the API (/api/v1, JWT). ' +
+    'Twelve services: workspaces, people, register, lifecycle, rules, approvals, usage and cost, budgets, benefits, reporting, settings and audit. ' +
+    'Storage in four DynamoDB tables and an S3 bucket of use-case cards and settings. Nothing here connects to, calls or runs an AI tool: every entry is declared by its owner.',
   width: 960,
-  height: 750,
+  height: 804,
   body: (t) => {
     const out: string[] = [];
-    out.push(rect(24, 24, 912, 702, 20, { fill: 'none', stroke: t.borderStrong, strokeWidth: 1.5, dash: true }));
-    out.push(kicker(t, 48, 56, 'Your AWS account · one installation', t.muted));
+    out.push(rect(24, 24, 912, 756, 20, { fill: 'none', stroke: t.borderStrong, strokeWidth: 1.5, dash: true }));
+    out.push(kicker(t, 48, 56, 'One installation', t.muted));
 
     // Entry points.
-    const ew = (864 - 36) / 4;
+    const ew = (864 - 12) / 2;
     ENTRIES.forEach((e, i) => {
       const x = 48 + i * (ew + 12);
-      out.push(tileCard(t, x, 72, ew, 104, e));
-      out.push(arrow(t, x + ew / 2, 182, x + ew / 2, 208));
+      out.push(tileCard(t, x, 72, ew, 122, e));
+      out.push(arrow(t, x + ew / 2, 200, x + ew / 2, 226));
     });
 
-    // Control plane services.
-    out.push(tintPanel(t, 48, 214, 864, 278));
-    out.push(kicker(t, 68, 244, 'Control plane services'));
-    out.push(text(268, 244, 'deterministic: no model makes an authorisation decision', { size: 13, fill: t.muted }));
+    // Services.
+    out.push(tintPanel(t, 48, 232, 864, 392));
+    out.push(kicker(t, 68, 262, 'Services'));
+    out.push(text(160, 262, 'a record of what is declared: nothing here calls, hosts or switches off an AI tool', { size: 13, fill: t.muted }));
     const sw = (840 - 36) / 4;
     SERVICES.forEach((s, i) => {
       const x = 60 + (i % 4) * (sw + 12);
-      const y = 262 + Math.floor(i / 4) * 114;
+      const y = 280 + Math.floor(i / 4) * 114;
       out.push(tileCard(t, x, y, sw, 104, s));
     });
 
-    // Permits and tools; storage.
-    const pw = (864 - 16) / 2;
-    const py = 532;
-    out.push(arrow(t, 48 + pw / 2, 498, 48 + pw / 2, 524));
-    out.push(arrow(t, 64 + pw + pw / 2, 498, 64 + pw + pw / 2, 524));
-    const group = (x: number, label: string, items: Item[]) => {
-      out.push(card(t, x, py, pw, 170, 16));
-      out.push(kicker(t, x + 20, py + 30, label));
-      items.forEach((it, i) => out.push(compactItem(t, x + 20, py + 50 + i * 58, pw - 40, it)));
-    };
-    group(48, 'Permits and tools', PERMITS);
-    group(64 + pw, 'Storage', STORAGE);
+    // Storage.
+    const py = 664;
+    out.push(arrow(t, 480, 630, 480, 656));
+    out.push(card(t, 48, py, 864, 92, 16));
+    out.push(kicker(t, 68, py + 30, 'Storage'));
+    const iw = (864 - 40 - 16) / 2;
+    STORAGE.forEach((it, i) => out.push(compactItem(t, 68 + i * (iw + 16), py + 44, iw, it)));
     return out.join('');
   },
 };
@@ -186,42 +178,3 @@ function stackCardCompact(t: Theme, x: number, y: number, w: number, h: number, 
   if (68 + (body.length - 1) * 18 + 10 > h) throw new Error(`"${it.title}" card body does not fit`);
   return card(t, x, y, w, h) + iconTile(it.icon, x + 14, y + 14, 34, it.tone) + text(x + 58, y + 36, it.title, { size: 15.5, weight: 700, fill: t.text }) + lines(x + 14, y + 68, body, 18, { size: 13, fill: t.muted });
 }
-
-// ---------- Fleet test: the five commands ----------
-
-const STEPS: Array<{ icon: IconName; title: string; cmd: string; body: string }> = [
-  { icon: 'cloud', title: 'Up', cmd: 'fleet up', body: 'Installs ACP and releases 20 test agents' },
-  { icon: 'play', title: 'Start', cmd: 'fleet start', body: 'Agents call the model for 10 minutes at most' },
-  { icon: 'list', title: 'Report', cmd: 'fleet report --wait', body: 'Agents, ACP and Bedrock’s logs must agree' },
-  { icon: 'chart', title: 'Look around', cmd: '', body: 'The console stays up until you remove it' },
-  { icon: 'x', title: 'Down', cmd: 'fleet down', body: 'Removes the installation and its roles' },
-];
-
-export const fleetTest: Diagram = {
-  name: 'fleet-test',
-  title: 'Fleet test steps',
-  desc:
-    'Five steps: pnpm fleet up installs ACP and releases 20 test agents; pnpm fleet start lets the agents call the model for 10 minutes at most; ' +
-    'pnpm fleet report --wait checks that the agents, ACP and Bedrock’s logs agree; you look around the console, which stays up until you remove it; pnpm fleet down removes the installation and its roles.',
-  width: 960,
-  height: 268,
-  body: (t) => {
-    const out: string[] = [];
-    out.push(tintPanel(t, 24, 24, 912, 220));
-    const cw = (912 - 24 - 4 * 12) / 5;
-    STEPS.forEach((s, i) => {
-      const x = 36 + i * (cw + 12);
-      const y = 36;
-      out.push(card(t, x, y, cw, 196));
-      out.push(iconTile(s.icon, x + 14, y + 16, 38));
-      out.push(numBadge(t, x + cw - 24, y + 26, i + 1));
-      out.push(text(x + 14, y + 80, s.title, { size: 17, weight: 700, spacing: -0.17, fill: t.text }));
-      fits(s.cmd, { size: 12, mono: true }, cw - 28);
-      if (s.cmd) out.push(text(x + 14, y + 101, s.cmd, { size: 12, weight: 600, fill: t.accent, mono: true }));
-      const body = wrap(s.body, { size: 13.5 }, cw - 28);
-      if (body.length > 3) throw new Error(`fleet-test: "${s.title}" text too long`);
-      out.push(lines(x + 14, y + 126, body, 19, { size: 13.5, fill: t.muted }));
-    });
-    return out.join('');
-  },
-};

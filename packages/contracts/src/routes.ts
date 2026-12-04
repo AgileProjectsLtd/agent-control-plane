@@ -3,125 +3,88 @@
 // definitions (CDK) and the core router are all checked against this list.
 import type { Permission } from './vocabulary';
 
-export type RouteAuth = 'jwt' | 'iam-workload' | 'iam-deployer';
-export type ServiceName =
-  | 'control-api'
-  | 'model-permits'
-  | 'tool-gateway'
-  | 'run-api'
-  | 'approvals'
-  | 'reporting-api';
+/**
+ * `account` routes need only a signed-in person. `workspace` routes run inside one workspace: the request names
+ * it, the person must be a member, and the handler only ever sees that workspace's data.
+ */
+export type RouteScope = 'account' | 'workspace';
 
 export interface RouteDef {
   method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   path: string;
-  auth: RouteAuth;
-  service: ServiceName;
+  scope: RouteScope;
   summary: string;
-  /** Minimum permission; object-level scope checks happen in handlers. */
+  /** Minimum permission for workspace routes; object-level checks happen in handlers. */
   permission?: Permission;
   responses: number[];
 }
 
-const h = (
-  method: RouteDef['method'],
-  path: string,
-  service: ServiceName,
-  summary: string,
-  permission: Permission | undefined,
-  responses: number[] = [200, 401, 403],
-): RouteDef => ({ method, path, auth: 'jwt', service, summary, permission, responses });
-const m = (method: RouteDef['method'], path: string, service: ServiceName, summary: string, responses: number[]): RouteDef => ({
-  method,
-  path,
-  auth: 'iam-workload',
-  service,
-  summary,
-  responses,
-});
-const d = (method: RouteDef['method'], path: string, summary: string, responses: number[]): RouteDef => ({
-  method,
-  path,
-  auth: 'iam-deployer',
-  service: 'control-api',
-  summary,
-  responses,
-});
+const DEFAULT = [200, 401, 403];
+const WRITE = [200, 401, 403, 404, 409, 422];
+const a = (method: RouteDef['method'], path: string, summary: string, responses: number[] = DEFAULT): RouteDef => ({ method, path, scope: 'account', summary, responses });
+const w = (method: RouteDef['method'], path: string, summary: string, permission: Permission | undefined, responses: number[] = DEFAULT): RouteDef => ({ method, path, scope: 'workspace', summary, permission, responses });
 
 export const ROUTES: RouteDef[] = [
-  h('GET', '/api/v1/me', 'control-api', 'Roles, scopes and installation status', undefined),
-  h('GET', '/api/v1/health', 'control-api', 'Authenticated installation health', 'health.read'),
-  h('GET', '/api/v1/setup', 'control-api', 'Setup wizard status', 'setup.admin'),
-  h('POST', '/api/v1/setup/steps/{step}', 'control-api', 'Complete a setup wizard step', 'setup.admin', [200, 401, 403, 409, 422]),
-  h('GET', '/api/v1/users', 'control-api', 'List application users', 'users.admin'),
-  h('POST', '/api/v1/users', 'control-api', 'Invite a user (administrator invitation, no self-registration)', 'users.admin', [201, 401, 403, 409, 422]),
-  h('PUT', '/api/v1/users/{userId}/groups', 'control-api', 'Set group membership (last administrator protected)', 'users.admin', [200, 401, 403, 409, 422]),
-  h('GET', '/api/v1/agents', 'control-api', 'List scoped agents', 'agents.read'),
-  h('POST', '/api/v1/agents', 'control-api', 'Register a draft agent from an Agent Card', 'agents.write', [201, 401, 403, 409, 422]),
-  h('GET', '/api/v1/agents/{id}', 'control-api', 'Agent detail', 'agents.read', [200, 401, 403, 404]),
-  h('PATCH', '/api/v1/agents/{id}', 'control-api', 'Save draft Agent Card with expected revision', 'agents.write', [200, 401, 403, 404, 409, 422]),
-  h('GET', '/api/v1/agents/{id}/card', 'control-api', 'Export Agent Card Markdown', 'agents.read', [200, 401, 403, 404]),
-  h('POST', '/api/v1/agents/{id}/bindings', 'control-api', 'Bind an existing workload or deployer IAM role to an agent stage', 'permissions.apply', [201, 401, 403, 409, 422]),
-  h('DELETE', '/api/v1/agents/{id}/bindings/{bindingId}', 'control-api', 'Revoke a binding', 'permissions.apply', [200, 401, 403, 404]),
-  h('GET', '/api/v1/agents/{id}/versions', 'control-api', 'List versions', 'agents.read'),
-  h('POST', '/api/v1/agents/{id}/versions', 'control-api', 'Create a release candidate', 'releases.submit', [201, 401, 403, 409, 422]),
-  h('GET', '/api/v1/agents/{id}/versions/{v}', 'control-api', 'Version detail', 'agents.read', [200, 401, 403, 404]),
-  h('POST', '/api/v1/agents/{id}/versions/{v}/test', 'control-api', 'Record an external test request and return its manifest (no execution)', 'releases.submit', [200, 401, 403, 409]),
-  h('POST', '/api/v1/agents/{id}/versions/{v}/submit', 'control-api', 'Submit immutable candidate for review', 'releases.submit', [200, 401, 403, 409, 422]),
-  h('POST', '/api/v1/agents/{id}/versions/{v}/approve', 'control-api', 'Independent release review decision', 'releases.approve', [200, 401, 403, 409, 422]),
-  h('POST', '/api/v1/agents/{id}/versions/{v}/activate', 'control-api', 'Activate a verified, externally deployed release', 'releases.activate', [200, 401, 403, 409, 422]),
-  h('POST', '/api/v1/agents/{id}/versions/{v}/rollback', 'control-api', 'Authorise rollback to a previously approved digest after revalidation', 'releases.approve', [200, 401, 403, 409, 422]),
-  h('POST', '/api/v1/agents/{id}/versions/{v}/withdraw', 'control-api', 'Withdraw a candidate', 'releases.submit', [200, 401, 403, 409]),
-  h('GET', '/api/v1/releases', 'control-api', 'Release workspace: versions of every visible agent and their runs in progress', 'agents.read'),
-  h('POST', '/api/v1/agents/{id}/suspend', 'control-api', 'Stop future controlled actions', 'agents.suspend', [200, 401, 403, 409]),
-  h('POST', '/api/v1/agents/{id}/resume', 'control-api', 'Explicit authorised resume with revalidation', 'agents.suspend', [200, 401, 403, 409, 422]),
-  h('POST', '/api/v1/agents/{id}/retire', 'control-api', 'Retire an agent (history retained)', 'agents.retire', [200, 401, 403, 409]),
-  h('GET', '/api/v1/agents/{id}/model-breaker', 'control-api', 'Model circuit breaker state per stage', 'agents.read'),
-  h('POST', '/api/v1/agents/{id}/model-breaker/reset', 'control-api', 'Resume model access after a tripped circuit breaker has been investigated', 'agents.suspend', [200, 401, 403, 404, 409, 422]),
-  h('POST', '/api/v1/suspensions', 'control-api', 'Bulk suspend by business unit, model or capability', 'agents.suspend', [200, 401, 403, 422]),
-  h('GET', '/api/v1/agents/{id}/permissions', 'control-api', 'Desired and observed IAM, evidence and coverage', 'permissions.read', [200, 401, 403, 404]),
-  h('POST', '/api/v1/agents/{id}/permissions/reconcile', 'control-api', 'Request scoped IAM verification', 'permissions.read', [202, 401, 403, 404]),
-  h('POST', '/api/v1/agents/{id}/permissions/apply', 'control-api', 'Authorised validated desired-state change', 'permissions.apply', [202, 401, 403, 404, 409, 422]),
-  h('GET', '/api/v1/agents/{id}/runs', 'control-api', 'List runs for an agent', 'runs.read'),
-  h('GET', '/api/v1/runs/{id}', 'control-api', 'Scoped run detail and trace', 'runs.read', [200, 401, 403, 404]),
-  h('GET', '/api/v1/config', 'control-api', 'List active document metadata and manifest', 'config.read'),
-  h('GET', '/api/v1/config/{id}', 'control-api', 'Active document content', 'config.read', [200, 401, 403, 404]),
-  h('GET', '/api/v1/config/{id}/revisions', 'control-api', 'Revision history', 'config.read', [200, 401, 403, 404]),
-  h('POST', '/api/v1/config/{id}/revisions', 'control-api', 'Upload draft revision', 'config.write', [201, 401, 403, 409, 413, 422]),
-  h('GET', '/api/v1/config/{id}/revisions/{rev}', 'control-api', 'Revision content', 'config.read', [200, 401, 403, 404]),
-  h('POST', '/api/v1/config/{id}/validate', 'control-api', 'Validate and preview impact', 'config.read', [200, 401, 403, 422]),
-  h('POST', '/api/v1/config/{id}/activate', 'control-api', 'Conditional authorised activation (config.activate, or config.activate.policy / config.activate.budget for those kinds)', undefined, [200, 401, 403, 409, 422]),
-  h('GET', '/api/v1/config-export', 'control-api', 'Export all active Markdown documents', 'config.read'),
-  h('GET', '/api/v1/models', 'control-api', 'Model catalogue with preflight status', 'config.read'),
-  h('POST', '/api/v1/models/{id}/preflight', 'control-api', 'Verify model availability metadata (no inference permission used)', 'models.manage', [200, 401, 403, 404, 422]),
-  h('GET', '/api/v1/tools', 'control-api', 'Tool catalogue', 'config.read'),
-  h('GET', '/api/v1/approvals', 'approvals', 'Scoped approval inbox', 'approvals.read'),
-  h('GET', '/api/v1/approvals/{id}', 'approvals', 'Exact requested action', 'approvals.read', [200, 401, 403, 404]),
-  h('POST', '/api/v1/approvals/{id}/decision', 'approvals', 'Exact action decision', 'approvals.decide', [200, 401, 403, 404, 409, 422]),
-  h('GET', '/api/v1/dashboards/{role}', 'reporting-api', 'Allowed aggregate metrics and completeness', undefined, [200, 401, 403, 404]),
-  h('GET', '/api/v1/metrics/{metric}', 'reporting-api', 'Metric drill-down by known dimension', undefined, [200, 401, 403, 404, 422]),
-  h('GET', '/api/v1/metrics-export', 'reporting-api', 'Scoped CSV export of dashboard metrics', undefined, [200, 401, 403, 422]),
-  h('GET', '/api/v1/agents/{id}/benefits', 'reporting-api', 'Benefit records for an agent', 'agents.read'),
-  h('POST', '/api/v1/agents/{id}/benefits', 'reporting-api', 'Enter benefit evidence', 'benefits.write', [201, 401, 403, 409, 422]),
-  h('GET', '/api/v1/benefits', 'reporting-api', 'Benefit review queue', 'benefits.validate'),
-  h('POST', '/api/v1/benefits/{id}/validate', 'reporting-api', 'Finance validation', 'benefits.validate', [200, 401, 403, 404, 409, 422]),
-  h('POST', '/api/v1/benefits/{id}/realise', 'reporting-api', 'Finance confirms a validated benefit was realised', 'benefits.validate', [200, 401, 403, 404, 409]),
-  h('GET', '/api/v1/audit', 'reporting-api', 'Scoped filter and paginated events', 'audit.read'),
-  h('GET', '/api/v1/audit-export', 'reporting-api', 'Scoped CSV export of audit events', 'audit.read'),
+  // ---- account ----
+  a('GET', '/api/v1/me', 'The signed-in person, their workspaces and waiting invitations'),
+  a('POST', '/api/v1/workspaces', 'Create a workspace; the creator becomes its administrator', [201, 401, 409, 422]),
+  a('POST', '/api/v1/invitations/{id}/accept', 'Accept an invitation sent to your verified email address', [200, 401, 403, 404, 409]),
+  a('POST', '/api/v1/invitations/{id}/decline', 'Decline an invitation', [200, 401, 404, 409]),
 
-  m('POST', '/agent/v1/runs', 'run-api', 'Register a reported run (no execution)', [201, 200, 401, 403, 409, 422, 429, 503]),
-  m('POST', '/agent/v1/runs/{id}/model-permits', 'model-permits', 'Ask permission for one model call: checks policy, the model allowlist and budget, reserves worst-case cost (ACP never calls the model)', [201, 200, 401, 403, 404, 409, 422, 429, 503]),
-  m('POST', '/agent/v1/runs/{id}/model-permits/{permitId}/usage', 'model-permits', 'Report the actual usage of a permitted model call; settles the reservation', [200, 401, 403, 404, 409, 422]),
-  m('POST', '/agent/v1/runs/{id}/tools/{toolId}', 'tool-gateway', 'Controlled tool request', [200, 202, 401, 403, 404, 409, 422, 429, 503]),
-  m('GET', '/agent/v1/runs/{id}/actions/{actionId}', 'run-api', 'Poll approval/tool outcome', [200, 401, 403, 404]),
-  m('POST', '/agent/v1/runs/{id}/heartbeat', 'run-api', 'Heartbeat and telemetry events', [202, 401, 403, 404, 422]),
-  m('POST', '/agent/v1/runs/{id}/complete', 'run-api', 'Report technical and functional outcome', [200, 401, 403, 404, 409, 422]),
-  m('POST', '/agent/v1/runs/{id}/outcomes', 'run-api', 'Report a separately identified business outcome', [201, 200, 401, 403, 404, 422]),
-  m('GET', '/agent/v1/config', 'run-api', 'Approved configuration for the bound agent and stage', [200, 401, 403]),
+  // ---- workspace, organisation and people ----
+  w('GET', '/api/v1/workspace', 'Workspace details, organisation and setup checklist', undefined),
+  w('PUT', '/api/v1/organisation', 'Change the organisation name, currency and business units', 'organisation.write', WRITE),
+  w('POST', '/api/v1/setup/steps/{step}', 'Mark a setup step as done', 'workspace.admin', [200, 401, 403, 422]),
+  w('GET', '/api/v1/workspace/export', 'Export everything the workspace holds', 'workspace.admin'),
+  w('DELETE', '/api/v1/workspace', 'Delete the workspace and all of its data', 'workspace.admin', [200, 401, 403, 422]),
+  w('GET', '/api/v1/members', 'People in the workspace and their roles', undefined),
+  w('PUT', '/api/v1/members/{userId}', 'Change a member’s roles (last administrator protected)', 'members.admin', WRITE),
+  w('DELETE', '/api/v1/members/{userId}', 'Remove a member (last administrator protected)', 'members.admin', [200, 401, 403, 404, 409]),
+  w('GET', '/api/v1/invitations', 'Invitations sent from this workspace', 'members.admin'),
+  w('POST', '/api/v1/invitations', 'Invite a colleague by email address', 'members.admin', [201, 401, 403, 409, 422]),
+  w('DELETE', '/api/v1/invitations/{id}', 'Revoke an invitation', 'members.admin', [200, 401, 403, 404]),
 
-  d('GET', '/deploy/v1/agents/{id}/releases/{v}/manifest', 'Approved artifact manifest for scoped CI/CD identity', [200, 401, 403, 404, 409]),
-  d('POST', '/deploy/v1/agents/{id}/releases/{v}/evidence', 'Deployment evidence for independent verification', [200, 401, 403, 404, 409, 422]),
-  d('POST', '/deploy/v1/agents/{id}/releases/{v}/evaluations', 'Sandbox evaluation evidence', [201, 200, 401, 403, 404, 409, 422]),
+  // ---- register ----
+  w('GET', '/api/v1/use-cases', 'List use cases', 'usecases.read'),
+  w('POST', '/api/v1/use-cases', 'Register a use case as an idea, or as already in use', 'usecases.write', [201, 401, 403, 409, 422]),
+  w('GET', '/api/v1/use-cases/{id}', 'Use-case detail', 'usecases.read', [200, 401, 403, 404]),
+  w('PUT', '/api/v1/use-cases/{id}', 'Save the card with the expected revision', 'usecases.write', WRITE),
+  w('GET', '/api/v1/use-cases/{id}/card', 'Export the card as Markdown', 'usecases.read', [200, 401, 403, 404]),
+  w('POST', '/api/v1/use-cases/{id}/assess', 'Record that an idea has been assessed', 'usecases.assess', [200, 401, 403, 404, 409]),
+  w('POST', '/api/v1/use-cases/{id}/go-live', 'Record that an approved use case is in use', 'usecases.golive', [200, 401, 403, 404, 409]),
+  w('POST', '/api/v1/use-cases/{id}/pause', 'Record that a use case is switched off', 'usecases.pause', [200, 401, 403, 404, 409, 422]),
+  w('POST', '/api/v1/use-cases/{id}/resume', 'Record that a paused use case is switched back on', 'usecases.pause', [200, 401, 403, 404, 409]),
+  w('POST', '/api/v1/use-cases/{id}/retire', 'Retire a use case (history retained)', 'usecases.retire', [200, 401, 403, 404, 409]),
+  w('POST', '/api/v1/use-cases/{id}/review', 'Confirm the entry is still accurate', 'usecases.write', [200, 401, 403, 404, 409]),
+  w('POST', '/api/v1/pauses', 'Pause every use case of a business unit or provider', 'usecases.pause', [200, 401, 403, 422]),
+
+  // ---- approvals and rules ----
+  w('GET', '/api/v1/approvals', 'Approval requests, newest first', 'usecases.read'),
+  w('GET', '/api/v1/use-cases/{id}/approvals', 'Approval requests for a use case', 'usecases.read', [200, 401, 403, 404]),
+  w('POST', '/api/v1/use-cases/{id}/approvals', 'Ask for a use case, or an exception to a rule, to be approved', 'usecases.write', [201, 401, 403, 404, 409, 422]),
+  w('POST', '/api/v1/approvals/{id}/decide', 'Sign off or reject an approval request', 'approvals.decide', WRITE),
+  w('POST', '/api/v1/approvals/{id}/withdraw', 'Withdraw your own approval request', 'usecases.read', [200, 401, 403, 404, 409]),
+  w('GET', '/api/v1/rules', 'The rules and which are switched on', 'usecases.read'),
+  w('PUT', '/api/v1/rules', 'Switch rules on or off', 'rules.write', WRITE),
+
+  // ---- cost, usage and value ----
+  w('GET', '/api/v1/activity', 'Recorded usage and cost for one month, by use case', 'usecases.read', [200, 401, 403, 422]),
+  w('GET', '/api/v1/use-cases/{id}/activity', 'Recorded usage and cost for a use case, by month', 'usecases.read', [200, 401, 403, 404]),
+  w('PUT', '/api/v1/use-cases/{id}/activity/{month}', 'Record or correct a month’s usage and cost', 'activity.write', WRITE),
+  w('GET', '/api/v1/budgets', 'Monthly limits compared with recorded cost', 'usecases.read'),
+  w('PUT', '/api/v1/budgets', 'Change monthly limits', 'budgets.write', WRITE),
+  w('GET', '/api/v1/use-cases/{id}/benefits', 'Benefit records for a use case', 'usecases.read', [200, 401, 403, 404]),
+  w('POST', '/api/v1/use-cases/{id}/benefits', 'Enter benefit evidence', 'benefits.write', [201, 401, 403, 404, 409, 422]),
+  w('GET', '/api/v1/benefits', 'Benefit review queue', 'benefits.validate'),
+  w('POST', '/api/v1/benefits/{id}/validate', 'Finance validation', 'benefits.validate', WRITE),
+  w('POST', '/api/v1/benefits/{id}/realise', 'Finance confirms a validated benefit was realised', 'benefits.validate', [200, 401, 403, 404, 409]),
+
+  // ---- reporting and audit ----
+  w('GET', '/api/v1/dashboards/{role}', 'One executive view', undefined, [200, 401, 403, 404, 422]),
+  w('GET', '/api/v1/metrics/{metric}', 'One metric broken down by a known dimension', undefined, [200, 401, 403, 404, 422]),
+  w('GET', '/api/v1/metrics-export', 'CSV export of an executive view', undefined, [200, 401, 403, 422]),
+  w('GET', '/api/v1/audit', 'Audit events, filtered and paginated', 'audit.read', [200, 401, 403, 422]),
+  w('GET', '/api/v1/audit-export', 'CSV export of audit events', 'audit.read', [200, 401, 403, 422]),
 ];
 
 export const routeKey = (r: Pick<RouteDef, 'method' | 'path'>): string => `${r.method} ${r.path}`;

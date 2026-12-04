@@ -10,7 +10,7 @@ function safeHref(href: string): string | undefined {
   return undefined;
 }
 
-export function renderInline(text: string, keyPrefix = 'i'): ReactNode[] {
+function renderInline(text: string, keyPrefix = 'i'): ReactNode[] {
   const out: ReactNode[] = [];
   const re = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*\s][^*]*\*)|(\[[^\]]+\]\([^)\s]+\))/g;
   let last = 0;
@@ -130,28 +130,4 @@ export function Markdown({ source }: { source: string }) {
     blocks.push(<p key={k++}>{renderInline(para.join(' '), `p${k}`)}</p>);
   }
   return <div className="acp-md">{blocks.map((b, bi) => <Fragment key={bi}>{b}</Fragment>)}</div>;
-}
-
-/** Splits a Markdown config document into YAML front matter and body (display only). */
-export function splitFrontMatter(md: string): { frontMatter: string; body: string } {
-  const text = md.replace(/\r\n/g, '\n');
-  if (!text.startsWith('---\n')) return { frontMatter: '', body: text };
-  const end = text.indexOf('\n---', 4);
-  if (end < 0) return { frontMatter: '', body: text };
-  return { frontMatter: text.slice(4, end + 1), body: text.slice(end + 4).replace(/^\n/, '') };
-}
-
-export function MarkdownDocument({ source }: { source: string }) {
-  const { frontMatter, body } = splitFrontMatter(source);
-  return (
-    <div className="acp-stack">
-      {frontMatter ? (
-        <details>
-          <summary className="acp-small">Structured front matter (YAML)</summary>
-          <pre>{frontMatter}</pre>
-        </details>
-      ) : null}
-      <Markdown source={body} />
-    </div>
-  );
 }

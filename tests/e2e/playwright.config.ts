@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// E2E tests run against the LOCAL DEMO server (in-memory store, simulated AWS,
-// header-based identity). They do not certify an AWS installation.
+// E2E tests run against the LOCAL server (in-memory storage, test people chosen by name).
+// They do not certify a hosted installation.
 import { defineConfig, devices } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -10,6 +10,9 @@ const root = join(here, '..', '..');
 const port = Number(process.env.ACP_E2E_PORT ?? 8788);
 const demoPort = Number(process.env.ACP_E2E_DEMO_PORT ?? 8789);
 const prefixPort = Number(process.env.ACP_E2E_PREFIX_PORT ?? 8790);
+const examplePort = Number(process.env.ACP_E2E_EXAMPLE_PORT ?? 8791);
+
+const server = (command: string, url: string) => ({ command, cwd: root, url, reuseExistingServer: false, timeout: 120_000, stdout: 'ignore' as const, stderr: 'pipe' as const });
 
 export default defineConfig({
   testDir: here,
@@ -28,41 +31,20 @@ export default defineConfig({
     deviceScaleFactor: 1,
   },
   projects: [
-    // Product console against the single-tenant local demo server (header identities).
-    { name: 'chromium', testIgnore: ['**/interactive-demo.spec.ts', '**/interactive-demo-prefix.spec.ts'], use: { browserName: 'chromium' } },
-    // Anonymous interactive demo: same console build, demo entry point, per-visitor workspaces.
+    // The service as a new customer meets it: test people, no workspace yet.
+    { name: 'chromium', testMatch: '**/getting-started.spec.ts', use: { browserName: 'chromium' } },
+    // The same service with a ready-made workspace for a made-up organisation (roles, switching, an invitation waiting).
+    { name: 'example-organisation', testMatch: '**/example-organisation.spec.ts', use: { browserName: 'chromium', baseURL: `http://127.0.0.1:${examplePort}` } },
+    // Anonymous interactive demo: same console build, demo entry point, a private workspace per visitor.
     { name: 'interactive-demo', testMatch: '**/interactive-demo.spec.ts', use: { browserName: 'chromium', baseURL: `http://127.0.0.1:${demoPort}` } },
     // Same build served under /demo/ the way the website distribution serves the public demo (prefix stripped).
     { name: 'interactive-demo-prefix', testMatch: '**/interactive-demo-prefix.spec.ts', use: { browserName: 'chromium', baseURL: `http://127.0.0.1:${prefixPort}` } },
   ],
   webServer: [
-    {
-      command: `pnpm --filter @acp/console build && npx tsx scripts/dev-server.ts --demo --port ${port}`,
-      cwd: root,
-      url: `http://127.0.0.1:${port}/local/info`,
-      reuseExistingServer: false,
-      timeout: 120_000,
-      stdout: 'ignore',
-      stderr: 'pipe',
-    },
-    {
-      // Serves the console build produced by the first server's command (static files are read per request).
-      command: `npx tsx scripts/dev-server.ts --interactive-demo --port ${demoPort}`,
-      cwd: root,
-      url: `http://127.0.0.1:${demoPort}/config.json`,
-      reuseExistingServer: false,
-      timeout: 120_000,
-      stdout: 'ignore',
-      stderr: 'pipe',
-    },
-    {
-      command: `npx tsx scripts/dev-server.ts --interactive-demo --base-path /demo --port ${prefixPort}`,
-      cwd: root,
-      url: `http://127.0.0.1:${prefixPort}/demo/config.json`,
-      reuseExistingServer: false,
-      timeout: 120_000,
-      stdout: 'ignore',
-      stderr: 'pipe',
-    },
+    server(`pnpm --filter @acp/console build && npx tsx scripts/dev-server.ts --port ${port}`, `http://127.0.0.1:${port}/local/info`),
+    // The others serve the console build produced by the first server's command (static files are read per request).
+    server(`npx tsx scripts/dev-server.ts --demo --port ${examplePort}`, `http://127.0.0.1:${examplePort}/local/info`),
+    server(`npx tsx scripts/dev-server.ts --interactive-demo --port ${demoPort}`, `http://127.0.0.1:${demoPort}/config.json`),
+    server(`npx tsx scripts/dev-server.ts --interactive-demo --base-path /demo --port ${prefixPort}`, `http://127.0.0.1:${prefixPort}/demo/config.json`),
   ],
 });

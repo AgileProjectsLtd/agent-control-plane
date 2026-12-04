@@ -1,26 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // Builds the AWS application context for a Lambda from LAMBDA_ENV variables. Each service
 // requests only the adapters it is permitted to use (IAM grants mirror these choices).
-import { LAMBDA_ENV, secretPrefix } from '@acp/contracts';
+import { LAMBDA_ENV } from '@acp/contracts';
 import { consoleLogger, systemClock, type AppContext, type InstallationInfo } from '@acp/core';
 import { DynamoDbTableStore } from './dynamodb-store';
 import { S3BlobStore } from './s3-blob-store';
-import { BedrockLoggingConfigInspector, BedrockModelInspector } from './bedrock';
-import { SesEmailSender } from './ses';
-import { SqsQueuePublisher } from './sqs';
-import { IamControllerClient } from './iam';
-import { LambdaDeploymentVerifier } from './lambda-verifier';
 import { CognitoDirectory } from './cognito';
 
 export interface AwsContextOptions {
-  /** Read the account's Bedrock model invocation logging configuration (metadata only). */
-  bedrockLogging?: boolean;
-  modelInspector?: boolean;
-  email?: boolean;
-  iam?: boolean;
-  deployments?: boolean;
+  /** Cognito lookups of a person's verified email address (needed wherever workspaces are created or joined). */
   directory?: boolean;
-  queues?: Array<'approvals' | 'telemetry'>;
 }
 
 export type Env = Record<string, string | undefined>;
@@ -45,11 +34,10 @@ export function installationFromEnv(env: Env, invokedFunctionArn?: string): Inst
     region: parsed?.region ?? env.AWS_REGION ?? 'us-east-1',
     accountId: parsed?.accountId ?? env.ACP_ACCOUNT_ID ?? '000000000000',
     partition: parsed?.partition ?? 'aws',
-    agentApiId: env[LAMBDA_ENV.agentApiId] ?? 'unknown',
     tablePrefix: required(env, LAMBDA_ENV.tablePrefix),
-    secretPrefix: secretPrefix(installationName),
     version: env[LAMBDA_ENV.version] ?? '0.0.0',
     local: false,
+    ...(/^[0-9a-f]{40}$/.test(env.ACP_SOURCE_COMMIT ?? '') ? { sourceCommit: env.ACP_SOURCE_COMMIT } : {}),
   };
 }
 
@@ -62,17 +50,6 @@ export function createAwsContext(env: Env, opts: AwsContextOptions, invokedFunct
     log: consoleLogger,
     installation,
   };
-  if (opts.bedrockLogging) ctx.bedrockLogging = new BedrockLoggingConfigInspector(required(env, LAMBDA_ENV.bedrockLogBucket));
-  if (opts.modelInspector) ctx.modelInspector = new BedrockModelInspector();
-  if (opts.email) ctx.email = new SesEmailSender(undefined, env[LAMBDA_ENV.sesConfigurationSet] || undefined);
-  if (opts.iam) ctx.iam = new IamControllerClient(required(env, LAMBDA_ENV.iamControllerFunction));
-  if (opts.deployments) ctx.deployments = new LambdaDeploymentVerifier();
   if (opts.directory) ctx.directory = new CognitoDirectory(required(env, LAMBDA_ENV.userPoolId));
-  if (opts.queues?.length) {
-    ctx.queue = new SqsQueuePublisher({
-      approvals: opts.queues.includes('approvals') ? env[LAMBDA_ENV.approvalsQueueUrl] : undefined,
-      telemetry: opts.queues.includes('telemetry') ? env[LAMBDA_ENV.telemetryQueueUrl] : undefined,
-    });
-  }
   return ctx;
 }

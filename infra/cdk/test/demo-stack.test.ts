@@ -43,12 +43,37 @@ describe('opt-in demo stack', () => {
     for (const t of Object.values(demo.findResources('AWS::DynamoDB::Table'))) expect(t.Properties.TimeToLiveSpecification).toEqual({ AttributeName: 'ttl', Enabled: true });
     demo.hasResourceProperties('AWS::S3::Bucket', { LifecycleConfiguration: { Rules: Match.arrayWith([Match.objectLike({ Prefix: 'workspaces/', ExpirationInDays: 1, Status: 'Enabled' })]) } });
   });
+  it('keeps the product\'s tables and query index, without the index used to erase hosted workspaces', () => {
+    const expected: Record<string, string[]> = { registry: ['gsi1'], config: [], ledger: ['gsi1'], audit: ['gsi1'] };
+    for (const t of Object.values(demo.findResources('AWS::DynamoDB::Table'))) {
+      const logical = (t.Properties.TableName as string).replace('acp-acp-demo-', '');
+      const indexes = ((t.Properties.GlobalSecondaryIndexes ?? []) as Array<{ IndexName: string }>).map((i) => i.IndexName);
+      expect(indexes, logical).toEqual(expected[logical]);
+      expect(t.DeletionPolicy, logical).toBe('Delete');
+      expect(t.Properties.BillingMode, logical).toBe('PAY_PER_REQUEST');
+    }
+  });
+  it('the demo API uses its own tables and workspace objects, with the store\'s actions only', () => {
+    const statements = Object.values(demo.findResources('AWS::IAM::Policy')).flatMap((p) => p.Properties.PolicyDocument.Statement as Statement[]);
+    const tables = statements.find((s) => actions(s).some((a) => a.startsWith('dynamodb:')))!;
+    expect(actions(tables).sort()).toEqual(['dynamodb:BatchWriteItem', 'dynamodb:ConditionCheckItem', 'dynamodb:DeleteItem', 'dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:Query']);
+    for (const t of TABLE_NAMES) expect(JSON.stringify(tables.Resource)).toContain(`Table${t}`);
+    const blobs = statements.filter((s) => s.Effect === 'Allow' && actions(s).some((a) => /^s3:(Get|Put)Object$/.test(a)) && JSON.stringify(s.Resource).includes('/workspaces/*'));
+    expect(blobs).toHaveLength(1);
+    expect(actions(blobs[0]!).sort()).toEqual(['s3:GetObject', 's3:PutObject']);
+  });
+  it('keeps the environment variable names the demo API reads', () => {
+    const fn = Object.values(demo.findResources('AWS::Lambda::Function')).find((f) => f.Properties.FunctionName === 'acp-acp-demo-api')!;
+    expect(Object.keys(fn.Properties.Environment.Variables as object).sort()).toEqual(
+      ['ACP_DEMO_ALLOWED_ORIGINS', 'ACP_DEMO_BUCKET', 'ACP_DEMO_COOKIE_PATH', 'ACP_DEMO_DISABLED', 'ACP_DEMO_LIMITS', 'ACP_INSTALLATION_NAME', 'ACP_SOURCE_COMMIT', 'ACP_TABLE_PREFIX', 'ACP_VERSION', 'NODE_OPTIONS'],
+    );
+  });
   it('has no Cognito, no authorizers and only the demo routes', () => {
     expect(Object.keys(demo.findResources('AWS::Cognito::UserPool'))).toEqual([]);
     expect(Object.keys(demo.findResources('AWS::ApiGatewayV2::Authorizer'))).toEqual([]);
     const routes = Object.values(demo.findResources('AWS::ApiGatewayV2::Route')).map((r) => r.Properties.RouteKey).sort();
     expect(routes).toEqual(['ANY /api/v1/{proxy+}', 'ANY /demo/v1/{proxy+}']);
-    expect(routes.some((r: string) => /agent|deploy/.test(r))).toBe(false);
+    expect(routes.some((r: string) => /useCase|deploy/.test(r))).toBe(false);
   });
   it('never allows Bedrock, SES, IAM, secrets or Lambda management anywhere, and explicitly denies them for the demo API', () => {
     const policies = Object.values(demo.findResources('AWS::IAM::Policy'));
@@ -146,13 +171,12 @@ describe('customer installation is unchanged by the demo', () => {
     for (const e of LAMBDA_ENTRIES) {
       mkdirSync(join(lambdaDir, e.name));
       writeFileSync(join(lambdaDir, e.name, 'index.mjs'), 'export const handler = async () => ({});\n');
-      if (e.embedDefaults) writeFileSync(join(lambdaDir, e.name, 'defaults.json'), '{"documents":[]}');
     }
     const app = new App({ context: { 'aws:cdk:bundling-stacks': [] } });
-    buildStacks(app, { installationName: 'acp', stageLabel: 'prod', logRetentionDays: 30, lambdaDir, consoleAssetDir: join(lambdaDir, 'none'), boundaryDocPath: join(__dirname, '../../../config/defaults/permissions-boundary.md'), version: '0.1.0' });
+    buildStacks(app, { installationName: 'acp', stageLabel: 'prod', logRetentionDays: 30, lambdaDir, consoleAssetDir: join(lambdaDir, 'none'), version: '0.1.0' });
     const all = app.synth().stacks.map((s) => JSON.stringify(s.template)).join('\n');
     expect(all).not.toMatch(/demo-api|\/demo\/v1|ACP_DEMO_/);
-    expect(LAMBDA_ENTRIES.some((e) => e.name === 'demo-api')).toBe(false);
+    expect(LAMBDA_ENTRIES.map((e) => e.name as string)).not.toContain('demo-api');
     expect(ROUTES.some((r) => r.path.startsWith('/demo/'))).toBe(false);
   });
 });

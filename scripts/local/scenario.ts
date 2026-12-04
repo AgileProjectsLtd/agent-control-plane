@@ -1,27 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
-// End-to-end governance scenario driven through the HTTP API, used by integration tests
-// and the labelled local demo. "External" workloads here are simulated callers: in a real
-// installation they are independently deployed Lambda functions using the SDK.
+// Ready-made situations for the local server and for tests, all reached through the public API or the same
+// services the product uses: a workspace with colleagues in it, a use case taken to live, and the made-up
+// organisation from the demo content.
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { DEFAULTS_DIR, type Harness } from './harness';
-
-export const SANDBOX_DEPLOYER = 'arn:aws:iam::111111111111:role/ci/invoice-review-sandbox-deployer';
-export const PROD_DEPLOYER = 'arn:aws:iam::111111111111:role/ci/invoice-review-prod-deployer';
-export const FUNCTION_ARN = 'arn:aws:lambda:us-east-1:111111111111:function:invoice-review-prod';
-
-export function agentCardMarkdown(overrides: Record<string, string> = {}): string {
-  let md = readFileSync(join(DEFAULTS_DIR, 'agent-card-template.md'), 'utf8');
-  md = md.replace('REPLACE_WITH_BUSINESS_OWNER_USER_ID', overrides.businessOwner ?? 'owner').replace('REPLACE_WITH_TECHNICAL_OWNER_USER_ID', overrides.technicalOwner ?? 'techowner');
-  if (overrides.id) md = md.replace('id: invoice-review', `id: ${overrides.id}`).replace('agentId: invoice-review', `agentId: ${overrides.id}`);
-  if (overrides.businessUnitId) md = md.replace('businessUnitId: finance', `businessUnitId: ${overrides.businessUnitId}`);
-  return md;
-}
-
-export const ARTIFACT = Buffer.from('synthetic deployment package for invoice-review v1');
-export const ARTIFACT_DIGEST = createHash('sha256').update(ARTIFACT).digest('hex');
-export const ARTIFACT_B64 = createHash('sha256').update(ARTIFACT).digest('base64');
+import type { BuiltinRole, Currency, UseCaseCardInput } from '@acp/contracts';
+import { workspaceService } from '@acp/core';
+import { buildBaseline, cloneBaseline, loadDemoContent, type DemoContent } from '@acp/demo';
+import { DEMO_CONTENT_DIR, REPO_ROOT, type Harness } from './harness';
 
 export function expectStatus<T>(r: { status: number; body: T; text: string }, status: number | number[], label: string): T {
   const ok = Array.isArray(status) ? status.includes(r.status) : r.status === status;
@@ -29,79 +16,91 @@ export function expectStatus<T>(r: { status: number; body: T; text: string }, st
   return r.body;
 }
 
-export interface ScenarioResult {
-  agentId: string;
-  sandboxRoleArn: string;
-  sandboxRoleId: string;
-  prodRoleArn: string;
-  prodRoleId: string;
-  releaseId: string;
-}
-
-/** Registers an agent, provisions roles (simulated controller), runs a sandbox evaluation and activates a production release. */
-export async function governedReleaseScenario(h: Harness, opts: { agentId?: string; businessUnitId?: string } = {}): Promise<ScenarioResult> {
-  const agentId = opts.agentId ?? 'invoice-review';
-  const owner = h.as('owner');
-  const admin = h.as('admin');
-  const cto = h.as('cto');
-  const card = agentCardMarkdown({ id: agentId, businessUnitId: opts.businessUnitId ?? 'finance' });
-  if (agentId !== 'invoice-review') {
-    // Additional agents reuse the invoice-review permissions document only when ids match; drop the ref otherwise.
+/** The version and commit this checkout is at, for the demo's "about" line. */
+export function releaseInfo(): { version: string; sourceCommit: string | null } {
+  const version = (JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')) as { version: string }).version;
+  try {
+    return { version, sourceCommit: execFileSync('git', ['-C', REPO_ROOT, 'rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null };
+  } catch {
+    return { version, sourceCommit: null };
   }
-  expectStatus(await owner.post('/api/v1/agents', { markdown: agentId === 'invoice-review' ? card : card.replace('permissionsRef: invoice-review-permissions\n', '') }), 201, 'register agent');
-  const sbx = expectStatus(await admin.post(`/api/v1/agents/${agentId}/permissions/apply`, { stage: 'sandbox', mode: 'create' }), 202, 'apply sandbox IAM') as any;
-  const prod = expectStatus(await admin.post(`/api/v1/agents/${agentId}/permissions/apply`, { stage: 'production', mode: 'create' }), 202, 'apply production IAM') as any;
-  const sbxDeployer = h.ctx.iam.createCustomerRole(`${agentId}-sandbox-deployer`.slice(0, 64), '/ci/');
-  const prodDeployer = h.ctx.iam.createCustomerRole(`${agentId}-prod-deployer`.slice(0, 64), '/ci/');
-  expectStatus(await admin.post(`/api/v1/agents/${agentId}/bindings`, { kind: 'deployer', stage: 'sandbox', roleArn: sbxDeployer }), 201, 'bind sandbox deployer');
-  expectStatus(await admin.post(`/api/v1/agents/${agentId}/bindings`, { kind: 'deployer', stage: 'production', roleArn: prodDeployer }), 201, 'bind production deployer');
-  const v = expectStatus(await owner.post(`/api/v1/agents/${agentId}/versions`, { version: '1.0.0', artifactDigest: ARTIFACT_DIGEST, sourceCommit: 'abc1234' }), 201, 'create version') as any;
-  expectStatus(await owner.post(`/api/v1/agents/${agentId}/versions/1.0.0/test`), 200, 'request test');
-  const evalBody = {
-    evaluationRunId: 'eval-1',
-    templateId: 'invoice-review-basic',
-    templateVersion: 1,
-    syntheticProvider: true,
-    results: [
-      { caseId: 'schema-valid-summary', status: 'pass' },
-      { caseId: 'record-write-denied', status: 'pass' },
-      { caseId: 'email-requires-approval', status: 'pass' },
-      { caseId: 'cost-ceiling', status: 'pass' },
-    ],
-  };
-  const sbxDeployerApi = h.role(sbxDeployer, h.ctx.iam.roles.get(`${agentId}-sandbox-deployer`.slice(0, 64))!.roleId);
-  expectStatus(await sbxDeployerApi.post(`/deploy/v1/agents/${agentId}/releases/1.0.0/evaluations`, evalBody), 201, 'submit evaluation');
-  expectStatus(await owner.post(`/api/v1/agents/${agentId}/versions/1.0.0/submit`), 200, 'submit');
-  expectStatus(await cto.post(`/api/v1/agents/${agentId}/versions/1.0.0/approve`, { decision: 'approve', comment: 'meets acceptance' }), 200, 'approve');
-  const prodDeployerApi = h.role(prodDeployer, h.ctx.iam.roles.get(`${agentId}-prod-deployer`.slice(0, 64))!.roleId);
-  expectStatus(await prodDeployerApi.get(`/deploy/v1/agents/${agentId}/releases/1.0.0/manifest`), 200, 'fetch manifest');
-  const fnArn = FUNCTION_ARN.replace('invoice-review-prod', `${agentId}-prod`.slice(0, 64));
-  h.ctx.deployments.register({ functionArn: fnArn, version: '1', codeSha256: ARTIFACT_B64, roleArn: prod.data.binding.roleArn });
-  const ev = expectStatus(await prodDeployerApi.post(`/deploy/v1/agents/${agentId}/releases/1.0.0/evidence`, { functionArn: fnArn, functionVersion: '1', codeSha256: ARTIFACT_B64 }), 200, 'deployment evidence') as any;
-  if (!ev.data.verified) throw new Error(`deployment not verified: ${JSON.stringify(ev.data.verificationErrors)}`);
-  expectStatus(await cto.post(`/api/v1/agents/${agentId}/versions/1.0.0/activate`), 200, 'activate');
-  return {
-    agentId,
-    sandboxRoleArn: sbx.data.binding.roleArn,
-    sandboxRoleId: sbx.data.binding.roleId,
-    prodRoleArn: prod.data.binding.roleArn,
-    prodRoleId: prod.data.binding.roleId,
-    releaseId: v.data.releaseId,
-  };
 }
 
-/** Simulated external workload: start a run, read a fixture, make a permitted (synthetic) model call, draft and request email approval. */
-export async function externalAgentRun(h: Harness, roleArn: string, roleId: string, key: string): Promise<{ runId: string; approvalActionId?: string; approvalId?: string }> {
-  const agent = h.role(roleArn, roleId);
-  const run = expectStatus(await agent.post('/agent/v1/runs', { idempotencyKey: `${key}:run` }), [200, 201], 'start run') as any;
-  const runId = run.data.runId as string;
-  expectStatus(await agent.post(`/agent/v1/runs/${runId}/tools/fixture-invoices`, { input: { resourceId: 'inv-1001' }, idempotencyKey: `${key}:fixture` }), 200, 'fixture read');
-  // ACP never calls the model: the agent gets a permit, calls the (synthetic) model itself and reports usage.
-  const permit = expectStatus(await agent.post(`/agent/v1/runs/${runId}/model-permits`, { model: 'demo-model', maxInputTokens: 1_000, maxOutputTokens: 256, idempotencyKey: `${key}:model` }), [200, 201], 'model permit') as any;
-  expectStatus(await agent.post(`/agent/v1/runs/${runId}/model-permits/${permit.data.permitId}/usage`, { status: 'succeeded', inputTokens: 42, outputTokens: 64, latencyMs: 5 }), 200, 'model usage report');
-  expectStatus(await agent.post(`/agent/v1/runs/${runId}/tools/draft-email`, { input: { recipient: 'ap@example.org', subject: 'Invoice inv-1001 exceptions', body: 'Draft summary (synthetic).' }, idempotencyKey: `${key}:draft` }), 200, 'draft');
-  const denied = await agent.post(`/agent/v1/runs/${runId}/tools/record-write`, { input: { recordId: 'inv-1001', fields: { paid: true } }, idempotencyKey: `${key}:write` });
-  if (denied.status !== 403) throw new Error(`record write should be denied, got ${denied.status}`);
-  const email = expectStatus(await agent.post(`/agent/v1/runs/${runId}/tools/simulated-email`, { input: { recipient: 'ap@example.org', subject: 'Invoice inv-1001 exceptions', body: 'Please review the attached exceptions (synthetic).' }, idempotencyKey: `${key}:email` }), 202, 'email approval') as any;
-  return { runId, approvalActionId: email.data.actionId, approvalId: email.data.approvalId };
+/** Creates a workspace through the API. The person who creates it starts with every role except owner. */
+export async function createWorkspace(h: Harness, founder: string, name = 'Example Organisation', currency: Currency = 'USD'): Promise<string> {
+  const created = expectStatus(await h.as(founder).post('/api/v1/workspaces', { name, currency }), 201, 'create workspace') as { data: { workspaceId: string } };
+  return created.data.workspaceId;
+}
+
+/** An administrator invites someone and they accept, both through the API. */
+export async function joinWorkspace(h: Harness, workspaceId: string, admin: string, userId: string, roles: BuiltinRole[]): Promise<void> {
+  const person = h.people.find((p) => p.userId === userId);
+  if (!person) throw new Error(`unknown local person ${userId}`);
+  const invited = expectStatus(await h.as(admin, workspaceId).post('/api/v1/invitations', { email: person.email, roles }), 201, 'invite') as { data: { invitationId: string } };
+  expectStatus(await h.as(userId).post(`/api/v1/invitations/${invited.data.invitationId}/accept`), 200, 'accept invitation');
+}
+
+/** A complete, low-risk card for tests. The business unit is the one every new workspace starts with. */
+export const sampleCard = (overrides: Partial<UseCaseCardInput> = {}): Omit<UseCaseCardInput, 'id'> & { id?: string } => ({
+  name: 'Meeting notes assistant',
+  type: 'assistant',
+  provider: 'Example vendor',
+  product: 'Example Notes',
+  businessUnitId: 'whole-organisation',
+  ownerName: 'Sam Rivera',
+  ownerEmail: 'sam@example.org',
+  risk: 'low',
+  purpose: 'Summarise internal meetings and list the actions agreed.',
+  usedBy: 'Project teams',
+  dataCategories: ['internal'],
+  ...overrides,
+});
+
+/**
+ * Takes a use case from idea to live through the API: `requester` registers it and asks for approval,
+ * `approver` (who must hold the roles the rules ask for, and be someone else) assesses, signs and marks it live.
+ */
+export async function registerLiveUseCase(h: Harness, opts: { workspaceId: string; requester: string; approver: string; card?: Partial<UseCaseCardInput> }): Promise<string> {
+  const requester = h.as(opts.requester, opts.workspaceId);
+  const approver = h.as(opts.approver, opts.workspaceId);
+  const registered = expectStatus(await requester.post('/api/v1/use-cases', { card: sampleCard(opts.card) }), 201, 'register use case') as { data: { useCaseId: string } };
+  const id = registered.data.useCaseId;
+  expectStatus(await approver.post(`/api/v1/use-cases/${id}/assess`), 200, 'assess');
+  const request = expectStatus(await requester.post(`/api/v1/use-cases/${id}/approvals`, {}), 201, 'ask for approval') as { data: { approvalId: string } };
+  expectStatus(await approver.post(`/api/v1/approvals/${request.data.approvalId}/decide`, { decision: 'approve' }), 200, 'sign off');
+  expectStatus(await approver.post(`/api/v1/use-cases/${id}/go-live`), 200, 'go live');
+  return id;
+}
+
+let demoContent: DemoContent | undefined;
+export const riverbendContent = (): DemoContent => (demoContent ??= loadDemoContent(DEMO_CONTENT_DIR));
+
+/**
+ * Adds the made-up organisation from the demo content, Riverbend Health, as a ready-made workspace: its people
+ * can sign in, and its register, approvals, monthly figures and benefits are the ones the interactive demo
+ * starts with (every figure labelled synthetic). Then gives the blank test people something to do with it:
+ * Sam has an invitation waiting, and Jordan belongs to it and to a second workspace, to try switching.
+ */
+export async function seedRiverbend(h: Harness): Promise<{ workspaceId: string; secondWorkspaceId: string }> {
+  const content = riverbendContent();
+  const baseline = await buildBaseline(content, releaseInfo(), h.root.clock.now());
+  await cloneBaseline(baseline, h.root);
+  for (const p of content.people) h.addPerson({ userId: p.userId, displayName: p.displayName, email: p.email, emailVerified: true, title: p.title, note: `Riverbend Health: ${p.roles.join(', ')}` });
+  const workspaceId = baseline.workspaceId;
+  const admin = content.people.find((p) => p.userId === content.seed.workspace.founder)!;
+  const actor = { userId: admin.userId, email: admin.email };
+  const known = new Set(h.people.map((p) => p.userId));
+  let secondWorkspaceId = '';
+  const describe = (userId: string, note: string) => h.addPerson({ ...h.people.find((p) => p.userId === userId)!, note });
+  if (known.has('sam')) {
+    await workspaceService.createInvitation(h.root, workspaceId, { email: 'sam@example.org', roles: ['owner'] }, actor);
+    describe('sam', 'No workspace yet: an invitation to Riverbend Health is waiting.');
+  }
+  if (known.has('jordan')) {
+    describe('jordan', 'Two workspaces: Riverbend Health (cfo) and Harbour Dental Group (set it up).');
+    const invitation = await workspaceService.createInvitation(h.root, workspaceId, { email: 'jordan@example.org', roles: ['cfo'] }, actor);
+    await workspaceService.acceptInvitation(h.root, invitation.invitationId, { userId: 'jordan', claims: h.claimsFor('jordan')! });
+    secondWorkspaceId = await createWorkspace(h, 'jordan', 'Harbour Dental Group', 'NZD');
+  }
+  return { workspaceId, secondWorkspaceId };
 }

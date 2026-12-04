@@ -4,7 +4,7 @@
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
-  "description": "Opt-in interactive demo mode: workspace-scoped sessions, synthetic scenario driver (external event producer, not an agent runner) and demo HTTP entry point.",
+  "description": "Opt-in interactive demo: a made-up workspace built by the real product services, one private copy per visitor, sessions and the demo HTTP entry point.",
   "exports": { ".": "./src/index.ts" },
   "dependencies": {
     "@acp/contracts": "workspace:*",

@@ -11,91 +11,87 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/AgileProjectsLtd/agent-control-plane/badge)](https://scorecard.dev/viewer/?uri=github.com/AgileProjectsLtd/agent-control-plane)
 [![Licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue.svg)](LICENSE)
 
-**The open-source control plane for AI agents.** Know every agent you run, control what it can do, and measure what it
-costs and delivers, from your own AWS account.
+**A register and control desk for the AI your organisation uses.** One place to list every AI use case (a licence, a
+feature inside an application, a public tool, an agent, something built for you), name who owns it, approve it,
+record whether it is in use, set a budget for it, and give the Chief executive, Finance lead, IT lead and Compliance
+lead a view of what it costs and what it delivers.
 
-ACP sits **above** your agents. Your agents keep running on your own compute, built and deployed your way; before a
-controlled action they ask ACP, which answers allow, deny or needs approval, and records the result. **ACP controls
-agents; it never runs them.**
+It is built for organisations of one to three thousand people without an AI team: hospitals, schools, aged care,
+growers. You sign up, name your organisation and start listing what you use.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/how-acp-fits-dark.svg">
-  <img alt="Agent Control Plane sits on top of your agents, providing registry, identity, policies, budgets, approvals and dashboards, all in your own AWS account. It controls your agents and never runs them." src="docs/images/how-acp-fits.svg" width="100%">
-</picture>
+Agent Control Plane (ACP) **records and reports. It never runs an AI tool**, and today it is not connected to any
+provider: everything in it is declared by the people who own each entry.
 
-## What you get
+## What it does today
 
-- **Registry and Agent Cards:** every agent with named owners, purpose, risk, permitted models and tools, versions and
-  evidence-based coverage.
-- **Policy:** deterministic rules (deny, needs approval, allow) layered from enterprise down to agent and stage.
-- **Model permits:** before each model call the agent asks ACP, which checks the model allowlist, policy and budget
-  and issues a permit for that one call.
-- **Budgets:** worst-case cost reserved before each model call; nothing runs on unknown prices.
-- **Approvals:** human sign-off bound to the exact action, never overriding a deny.
-- **Releases:** sandbox evaluation evidence, independent approval and verified deployment before production.
-- **Scoped IAM:** a least-privilege role per agent stage that may invoke only its approved models, with drift
-  detection.
-- **Dashboards:** CEO, CFO, CTO and Compliance views of runs, cost, value and coverage.
-- **Markdown configuration:** every business rule is a reviewed, versioned Markdown document.
-
-ACP never calls a model. Agents call Amazon Bedrock themselves, with their own IAM role, which may invoke only the
-models approved for them. Before each call the agent asks ACP for a permit, which checks policy and reserves the
-worst-case cost; afterwards it reports the usage. Bedrock's own invocation logs (metadata only) let ACP check
-independently what was really called, and a circuit breaker stops an agent's model access if they disagree. See
-[how model calls are governed](docs/overview.md#how-model-calls-are-governed).
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/control-layers-dark.svg">
-  <img alt="Four layers of control: AWS IAM limits each agent to its approved models; a permit before every model call; Bedrock's own logs as a second record; a circuit breaker on a violation." src="docs/images/control-layers.svg" width="100%">
-</picture>
-
-## What's inside
+- **Register:** one card per AI use case: what kind it is, who provides it, who owns it, who uses it, what it is for,
+  the kinds of information it handles and how risky it is. Register an idea, or something you already use.
+- **Lifecycle:** idea → assessed → approved → live ⇄ paused → retired. Each step is a recorded decision by a named
+  person.
+- **Approvals:** ask for a use case to be approved, or for an exception to a rule. The rules decide who signs.
+- **Rules:** a short list of plain rules you switch on or off: every use case has an owner; approval before going
+  live; nobody approves their own request; Compliance signs off high-risk use cases and information about people.
+- **Cost and usage:** one figure per use case per month, typed in or taken from a bill, against a monthly budget.
+- **Benefits:** owners enter evidence of value; Finance validates it before it counts.
+- **Four views:** Chief executive, Finance, IT and Compliance, each built from the same records.
+- **Your organisation's own workspace:** sign up with an email address, invite colleagues, give them roles, export
+  everything, delete everything.
+- **Audit:** an append-only record of every change, with who made it and when.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/whats-inside-dark.svg">
-  <img alt="Inside ACP: console, human, agent and deploy APIs; control plane services; model permits and the tool gateway; DynamoDB and S3." src="docs/images/whats-inside.svg" width="100%">
+  <img alt="Inside Agent Control Plane: a console and an API in front of the register, approvals, rules, cost and usage, benefits, reporting and audit, each organisation in its own workspace, stored in DynamoDB and S3. Nothing in it calls, hosts or switches off an AI tool." src="docs/images/whats-inside.svg" width="100%">
 </picture>
 
-Serverless and pay-per-use: API Gateway, Lambda, DynamoDB on demand, S3, Cognito and CloudFront. You pay AWS directly;
-there is no subscription, licence server or telemetry to the project.
+## What it does not do
 
-## Try it
+ACP labels how far it reaches into each entry, and never claims more than it can show.
 
-- **Interactive demo:** [agentcontrolplane.app/demo](https://agentcontrolplane.app/demo/): a fictional company with 16
-  simulated agents. Switch between CEO, CFO, CTO and Compliance views, suspend an agent, approve an action.
-- **Locally, no AWS:**
-  ```bash
-  corepack enable && pnpm install --frozen-lockfile
-  pnpm --filter @acp/console build
-  pnpm dev -- --demo     # http://localhost:8787, in-memory, simulated identities, synthetic data
-  ```
+| Label | Meaning | Available |
+|---|---|---|
+| **Declared** | The entry is recorded here by its owner. Nothing is checked against the tool itself. | Yes: every entry today |
+| **Connected** | Activity and cost are read from the provider. | Not yet |
+| **Enforced** | A decision made here is applied at the provider. | Not yet |
 
-## Install into your AWS account
+So, today:
+
+- **Pausing a use case does not switch anything off.** It records the decision and tells you to switch the tool off
+  with its provider or owner.
+- **A rule applies inside the register.** It can stop a step here or send an approval to the right person. It cannot
+  stop someone using a tool. Rules that describe behaviour outside the register are labelled "declared policy".
+- **A budget is a threshold on a report, not a spending cap.**
+- **Cost and usage are what people have recorded.** Nothing is read from a provider or reconciled to a bill.
+- **The register holds what people put in it.** ACP does not discover AI nobody has registered.
+- There are no connections to Microsoft 365, AWS or any other provider, no Microsoft sign-in yet, and no email
+  notifications: an invitation is shown to a colleague when they sign in, not emailed.
+
+## Try it locally
 
 ```bash
-git clone https://github.com/AgileProjectsLtd/agent-control-plane.git && cd agent-control-plane
 corepack enable && pnpm install --frozen-lockfile
-pnpm ac install --profile <aws-profile> --region <region> --name acp --admin-email <you@example.org>
+pnpm --filter @acp/console build
+pnpm dev                          # see scripts/local/README.md for the local sign-in and the demo
 ```
 
-The installer shows the account, region, resources, costs and IAM changes, asks for confirmation, deploys the stacks
-and creates the first administrator. Then point the region's Bedrock invocation logging at the installation
-(account-wide, metadata only) with
-`pnpm ac bedrock-logging --profile <aws-profile> --region <region> --name acp --enable`. See
-[getting started](docs/getting-started.md).
+The hosted demo at [agentcontrolplane.app/demo](https://agentcontrolplane.app/demo/) still runs the first design of
+this project (model permits, policy and approvals for self-built agents), not this code.
 
 ## Status
 
-Pre-release (0.1.0). The source builds and its unit, integration, security and browser tests pass, and the interactive
-demo runs on AWS with synthetic data. **A full customer installation has not yet been verified on AWS**, including IAM
-enforcement of the model allowlist, delivery of Bedrock invocation logs, IAM propagation timing and Cognito sign-in.
-Use it for evaluation, not production.
+Pre-release (0.1.0). The first version was a self-hosted control plane in the path of each agent's model calls. That
+was removed; this version is the register described above, reshaped for many organisations on one hosted service. The
+source builds and its tests pass, and the stacks synthesise, but **nothing in this version has been deployed to or
+verified on AWS**: there is no hosted service to sign up to yet, and no supported way to install it yourself. Use it
+to evaluate the idea, not to hold real records.
+
+Planned next, in order, and not yet built: the hosted service and a new public demo; a spreadsheet import and an
+intake form for staff to propose use cases; Microsoft sign-in as an option; then connections to providers, one at a
+time, which is when an entry can become connected or enforced.
 
 ## Documentation
 
-[Overview](docs/overview.md) · [Getting started](docs/getting-started.md) · [Configuration](docs/configuration.md) ·
-[Integrating agents](docs/agents.md) · [Operations](docs/operations.md) · [Security](docs/security.md) ·
-[Demo](docs/demo.md) · [Fleet test](docs/fleet-test.md) · [Design decisions](docs/decisions.md)
+[Overview](docs/overview.md) · [Reference](docs/reference.md) · [Operations](docs/operations.md) ·
+[Security](docs/security.md) · [Demo](docs/demo.md) · [Design decisions](docs/decisions.md)
 
 ## Contributing, security and licence
 
@@ -103,5 +99,5 @@ Contributions are welcome under the DCO: see [CONTRIBUTING](.github/CONTRIBUTING
 privately: see [SECURITY](.github/SECURITY.md).
 
 Apache License 2.0, © 2026 Agile Projects Limited. Free for personal and commercial use. The licence does not cover the
-project's names or logo (see [CONTRIBUTING](.github/CONTRIBUTING.md#names-and-logo)). AWS and Amazon Bedrock are
-trademarks of Amazon.com, Inc. or its affiliates; this project is not affiliated with AWS.
+project's names or logo (see [CONTRIBUTING](.github/CONTRIBUTING.md#names-and-logo)). AWS is a trademark of
+Amazon.com, Inc. or its affiliates; this project is not affiliated with AWS.

@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
 import { DEMO_LIMITS } from '@acp/contracts';
-
-type LimitOverrides = Partial<Record<keyof typeof DEMO_LIMITS, number>>;
 import { AcpError, ConditionFailedError, InMemoryTableStore, type Condition, type Item, type TableName } from '@acp/core';
 import { DemoSessions, newWorkspaceId, scopePrefix } from '../src/index';
 
+type LimitOverrides = Partial<Record<keyof typeof DEMO_LIMITS, number>>;
 const T0 = Date.parse('2026-12-02T10:00:00Z');
 
 /** In-memory store whose conditional writes can be made to fail on demand. */
@@ -190,10 +189,13 @@ describe('session resolution and expiry', () => {
 
   it('switches roles and rejects unknown roles', async () => {
     const { sessions, record, token } = await started();
-    await expect(sessions.setRole(record, 'administrator')).rejects.toMatchObject({ code: 'validation_failed' });
+    await expect(sessions.setRole(record, 'auditor')).rejects.toMatchObject({ code: 'validation_failed' });
+    await expect(sessions.setRole(record, '')).rejects.toMatchObject({ code: 'validation_failed' });
     const next = await sessions.setRole(record, 'cfo');
     expect(next).toMatchObject({ role: 'cfo', revision: 2 });
     expect((await sessions.resolve(token))!.session.role).toBe('cfo');
+    // Every role has a fictional person to act as, the administrator and a use-case owner included.
+    expect(await sessions.setRole(next, 'administrator')).toMatchObject({ role: 'administrator', revision: 3 });
   });
 
   it('refuses role switches and rebinding after the session ended', async () => {
@@ -244,28 +246,25 @@ describe('best-effort bookkeeping writes', () => {
   });
 });
 
-describe('per-workspace rate limits', () => {
-  it('keeps separate per-minute budgets for ticks and requests', async () => {
-    const { sessions, clock } = setup({ ticksPerMinutePerWorkspace: 2, requestsPerMinutePerWorkspace: 3 });
+describe('per-workspace rate limit', () => {
+  it('keeps a per-minute request budget for each workspace', async () => {
+    const { sessions, clock } = setup({ requestsPerMinutePerWorkspace: 3 });
     const ws = 'w'.repeat(24);
-    await sessions.rateLimit(ws, 'tick');
-    await sessions.rateLimit(ws, 'tick');
-    const e = await sessions.rateLimit(ws, 'tick').catch((x) => x);
+    for (let i = 0; i < 3; i++) await sessions.rateLimit(ws);
+    const e = await sessions.rateLimit(ws).catch((x) => x);
     expect(e).toBeInstanceOf(AcpError);
-    expect(e).toMatchObject({ code: 'rate_limited', status: 429, retryable: true, message: 'Simulation is advancing as fast as allowed.' });
-    for (let i = 0; i < 3; i++) await sessions.rateLimit(ws, 'request');
-    await expect(sessions.rateLimit(ws, 'request')).rejects.toMatchObject({ message: 'Too many requests; slow down.' });
-    await expect(sessions.rateLimit('v'.repeat(24), 'request')).resolves.toBeUndefined();
+    expect(e).toMatchObject({ code: 'rate_limited', status: 429, retryable: true, message: 'Too many requests; slow down.' });
+    await expect(sessions.rateLimit('v'.repeat(24))).resolves.toBeUndefined();
     clock.t += 60_000;
-    await expect(sessions.rateLimit(ws, 'tick')).resolves.toBeUndefined();
+    await expect(sessions.rateLimit(ws)).resolves.toBeUndefined();
   });
 
   it('retries counter contention and propagates storage errors', async () => {
     const { sessions, store } = setup();
     store.conflictsLeft = 2;
-    await expect(sessions.rateLimit('w'.repeat(24), 'tick')).resolves.toBeUndefined();
-    expect((await store.get('registry', `DEMORATE#${'w'.repeat(24)}#${new Date(T0).toISOString().slice(0, 16)}`, 'tick'))!.n).toBe(1);
+    await expect(sessions.rateLimit('w'.repeat(24))).resolves.toBeUndefined();
+    expect((await store.get('registry', `DEMORATE#${'w'.repeat(24)}#${new Date(T0).toISOString().slice(0, 16)}`, 'request'))!.n).toBe(1);
     store.failWith = new Error('down');
-    await expect(sessions.rateLimit('w'.repeat(24), 'tick')).rejects.toThrow('down');
+    await expect(sessions.rateLimit('w'.repeat(24))).rejects.toThrow('down');
   });
 });

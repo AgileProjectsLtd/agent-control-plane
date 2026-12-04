@@ -11,9 +11,7 @@
     "synth:demo": "cdk synth --quiet --app \"npx tsx bin/demo.ts\" --output cdk.out/demo"
   },
   "dependencies": {
-    "@acp/config": "workspace:*",
     "@acp/contracts": "workspace:*",
-    "@acp/iam-policy-compiler": "workspace:*",
     "aws-cdk-lib": "2.278.0",
     "constructs": "10.8.1"
   },

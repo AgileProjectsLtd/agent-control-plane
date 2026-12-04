@@ -1,74 +1,84 @@
 // SPDX-License-Identifier: Apache-2.0
-// Offline validation plus export/import of Markdown configuration via the ops Lambda.
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync, existsSync } from 'node:fs';
+// Offline check of a directory of content files (such as config/demo). Nothing is uploaded: a workspace's
+// organisation, limits, rules and register are edited in the console.
+import { existsSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { loadConfigDirectory, validateSnapshot } from '@acp/config';
-import type { AgentCardDocument, ValidationIssue } from '@acp/contracts';
-import { requireOption, requireRegion, type ParsedCommand } from './args';
-import { callerIdentity, invokeOps } from './aws';
-import { CliError, confirm } from './io';
+import { loadConfigDirectory, validateSnapshot, type ValidatedDocument } from '@acp/config';
+import type { UseCaseCardDocument, ValidationIssue } from '@acp/contracts';
+import { loadDemoContent } from '@acp/demo';
+import type { ParsedCommand } from './args';
+import { CliError } from './io';
 import type { Deps } from './context';
+
+/** The files that turn a content directory into demo content. */
+const DEMO_FILES = ['people.json', 'seed.json'] as const;
 
 export interface ValidateReport {
   ok: boolean;
+  /** Organisation, limits and rules. */
   documents: number;
-  templates: number;
+  useCaseCards: number;
+  scenarioProfiles: number;
+  /** True when the directory also holds the demo's people and seed plan, and they were checked. */
+  demo: boolean;
   fileErrors: Array<{ file: string; issues: ValidationIssue[] }>;
   snapshotIssues: ValidationIssue[];
+  /** Problems across files: scenario profiles without a card and, for demo content, people and seed plan. */
+  contentProblems: string[];
   warnings: number;
 }
 
 export function validateDirectory(dir: string): ValidateReport {
   if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new CliError(`${dir} is not a directory`);
   const loaded = loadConfigDirectory(dir);
-  const cards = [...loaded.templates.values()].map((d) => d.data as unknown as AgentCardDocument);
-  const snapshotIssues = validateSnapshot(loaded.documents, cards);
+  const workspace = new Map<string, ValidatedDocument>();
+  const profiles: ValidatedDocument[] = [];
+  for (const [docId, doc] of loaded.documents) {
+    if (doc.kind === 'ScenarioProfile') profiles.push(doc);
+    else workspace.set(docId, doc);
+  }
+  const cards = [...loaded.templates.values()].map((d) => d.data as unknown as UseCaseCardDocument);
+  const snapshotIssues = validateSnapshot(workspace, cards);
+  const contentProblems: string[] = [];
+  const cardIds = new Set(cards.map((c) => c.id));
+  for (const p of profiles) {
+    const useCaseId = (p.data as { useCaseId: string }).useCaseId;
+    if (!cardIds.has(useCaseId)) contentProblems.push(`${p.docId}: there is no use-case card "${useCaseId}"`);
+  }
+  const present = DEMO_FILES.filter((f) => existsSync(join(dir, f)));
+  const demo = present.length > 0;
+  if (demo && present.length < DEMO_FILES.length) {
+    contentProblems.push(`demo content needs both ${DEMO_FILES.join(' and ')}; ${DEMO_FILES.find((f) => !present.includes(f))} is missing`);
+  } else if (demo && loaded.errors.length === 0 && !snapshotIssues.some((i) => i.severity === 'error') && contentProblems.length === 0) {
+    // The same loader the demo uses: it cross-checks people, owners, timelines, sign-offs and benefits.
+    try {
+      loadDemoContent(dir);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      contentProblems.push(...message.replace(/^invalid demo content: /, '').split(' | '));
+    }
+  }
   const warnings = [...loaded.documents.values(), ...loaded.templates.values()].reduce((a, d) => a + d.issues.filter((i) => i.severity === 'warning').length, 0);
   return {
-    ok: loaded.errors.length === 0 && !snapshotIssues.some((i) => i.severity === 'error'),
-    documents: loaded.documents.size,
-    templates: loaded.templates.size,
+    ok: loaded.errors.length === 0 && !snapshotIssues.some((i) => i.severity === 'error') && contentProblems.length === 0,
+    documents: workspace.size,
+    useCaseCards: cards.length,
+    scenarioProfiles: profiles.length,
+    demo,
     fileErrors: loaded.errors,
     snapshotIssues,
+    contentProblems,
     warnings,
   };
 }
 
 export async function runValidate(deps: Deps, p: ParsedCommand): Promise<boolean> {
-  const dir = resolve(p.positionals[0] ?? join(deps.repoRoot, 'config', 'defaults'));
+  const dir = resolve(p.positionals[0] ?? join(deps.repoRoot, 'config', 'demo'));
   const r = validateDirectory(dir);
   for (const f of r.fileErrors) for (const i of f.issues) deps.io.log(`ERROR ${f.file} ${i.path}: ${i.message}`);
   for (const i of r.snapshotIssues) deps.io.log(`${i.severity === 'error' ? 'ERROR' : 'WARN '} ${i.path}: ${i.message}`);
-  deps.io.log(`${r.ok ? 'valid' : 'INVALID'}: ${r.documents} documents, ${r.templates} Agent Card templates, ${r.warnings} warnings (${dir})`);
+  for (const m of r.contentProblems) deps.io.log(`ERROR ${m}`);
+  const counts = `${r.documents} documents, ${r.useCaseCards} use-case cards, ${r.scenarioProfiles} scenario profiles${r.demo ? ', people and seed plan' : ''}, ${r.warnings} warnings`;
+  deps.io.log(`${r.ok ? 'valid' : 'INVALID'}: ${counts} (${dir})`);
   return r.ok;
-}
-
-export async function runExport(deps: Deps, p: ParsedCommand): Promise<void> {
-  const out = resolve(requireOption(p, 'out', 'destination directory'));
-  const aws = deps.aws(requireRegion(p), p.common.profile);
-  const r = await invokeOps<{ documents: Array<{ docId: string; revision: number; hash: string; markdown: string }> }>(aws, p.common.name, { action: 'export-config' });
-  mkdirSync(out, { recursive: true });
-  for (const d of r.documents ?? []) {
-    if (!/^[a-z][a-z0-9.-]{0,120}$/.test(d.docId)) throw new CliError(`unexpected document id ${d.docId}`);
-    writeFileSync(join(out, `${d.docId}.md`), d.markdown);
-  }
-  deps.io.log(`Exported ${r.documents?.length ?? 0} active documents to ${out}`);
-}
-
-export async function runImport(deps: Deps, p: ParsedCommand): Promise<void> {
-  const dir = resolve(p.positionals[0] ?? requireOption(p, 'from', 'directory of Markdown documents'));
-  const report = validateDirectory(dir);
-  if (!report.ok) {
-    for (const f of report.fileErrors) for (const i of f.issues) deps.io.log(`ERROR ${f.file} ${i.path}: ${i.message}`);
-    for (const i of report.snapshotIssues.filter((x) => x.severity === 'error')) deps.io.log(`ERROR ${i.path}: ${i.message}`);
-    throw new CliError('import aborted: documents failed offline validation');
-  }
-  const files = readdirSync(dir, { recursive: true }).map(String).filter((f) => f.endsWith('.md'));
-  const documents = files.map((f) => ({ markdown: readFileSync(join(dir, f), 'utf8') }));
-  const activate = p.values.activate === true;
-  const aws = deps.aws(requireRegion(p), p.common.profile);
-  const id = await callerIdentity(aws);
-  if (!(await confirm(deps.io, `Upload ${documents.length} documents as draft revisions${activate ? ' and ACTIVATE them' : ''} in "${p.common.name}"?`, p.common.yes))) throw new CliError('import cancelled', 2);
-  const r = await invokeOps<{ uploaded: number; activated: boolean; manifestRevision?: number }>(aws, p.common.name, { action: 'import-config', documents, activate, actor: id.arn });
-  deps.io.log(`Uploaded ${r.uploaded} revisions${r.activated ? `; activated manifest revision ${r.manifestRevision}` : ' as drafts (activate from the console after review)'}.`);
 }

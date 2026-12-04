@@ -11,7 +11,6 @@ export type ReleaseArtifactKind =
   | 'lambda-bundle'
   | 'cloudformation-template'
   | 'console-bundle'
-  | 'sdk-package'
   | 'sbom'
   | 'dependency-licences'
   | 'release-notes';

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // DynamoDB implementation of the core TableStore port. Every logical table maps to a
-// physical table `${tablePrefix}${name}` with string keys pk/sk and optional GSIs
-// gsi1 (gsi1pk/gsi1sk) and gsi2 (gsi2pk/gsi2sk). Base-table reads are strongly consistent.
+// physical table `${tablePrefix}${name}` with string keys pk/sk and the GSIs gsi1 (gsi1pk/gsi1sk)
+// and ws (wspk/wssk: everything one workspace wrote, used to delete it; deployed under the name in INDEX_NAMES,
+// because a DynamoDB index name needs three characters). Base-table reads are
+// strongly consistent; index reads are not.
 import { DynamoDBClient, type DynamoDBClientConfig } from '@aws-sdk/client-dynamodb';
 import {
   BatchWriteCommand,
@@ -14,6 +16,7 @@ import {
   type QueryCommandInput,
   type TransactWriteCommandInput,
 } from '@aws-sdk/lib-dynamodb';
+import { INDEX_NAMES } from '@acp/contracts';
 import {
   ConditionFailedError,
   StoreUnavailableError,
@@ -32,7 +35,7 @@ export interface DocumentClientLike {
   send(command: object, options?: object): Promise<Record<string, unknown>>;
 }
 
-const KEY_ATTRS = new Set(['pk', 'sk', 'gsi1pk', 'gsi1sk', 'gsi2pk', 'gsi2sk']);
+const KEY_ATTRS = new Set(['pk', 'sk', 'gsi1pk', 'gsi1sk', 'gsi2pk', 'gsi2sk', 'wspk', 'wssk']);
 const UNAVAILABLE = new Set([
   'ProvisionedThroughputExceededException',
   'ThrottlingException',
@@ -198,23 +201,33 @@ export class DynamoDbTableStore implements TableStore {
   }
 
   /**
-   * Unconditional bulk write via BatchWriteItem (25 items per call). UnprocessedItems are
-   * retried with exponential backoff up to a bounded number of attempts; if items remain
-   * unprocessed the call fails closed with StoreUnavailableError. Not atomic.
+   * BatchWriteItem in calls of 25 requests. UnprocessedItems are retried with exponential backoff up to a
+   * bounded number of attempts; if any remain the call fails closed with StoreUnavailableError. Not atomic.
    */
-  async putMany(table: TableName, items: Item[]): Promise<void> {
+  private async batchWrite(table: TableName, requests: Array<Record<string, unknown>>): Promise<void> {
     const name = this.tableName(table);
-    for (let i = 0; i < items.length; i += BATCH_WRITE_MAX) {
-      let pending: Array<Record<string, unknown>> = items.slice(i, i + BATCH_WRITE_MAX).map((Item) => ({ PutRequest: { Item } }));
+    for (let i = 0; i < requests.length; i += BATCH_WRITE_MAX) {
+      let pending = requests.slice(i, i + BATCH_WRITE_MAX);
       for (let attempt = 0; pending.length > 0; attempt++) {
         if (attempt >= this.batchRetry.attempts) throw new StoreUnavailableError(new Error(`${pending.length} items remained unprocessed after ${attempt} attempts`));
         if (attempt > 0) await new Promise((r) => setTimeout(r, Math.min(2000, this.batchRetry.baseDelayMs * 2 ** (attempt - 1)) * (0.5 + Math.random() / 2)));
-        const requests = pending;
-        const out = await this.run(() => this.client.send(new BatchWriteCommand({ RequestItems: { [name]: requests } })));
-        const unprocessed = (out.UnprocessedItems as Record<string, Array<Record<string, unknown>>> | undefined)?.[name] ?? [];
-        pending = unprocessed;
+        const batch = pending;
+        const out = await this.run(() => this.client.send(new BatchWriteCommand({ RequestItems: { [name]: batch } })));
+        pending = (out.UnprocessedItems as Record<string, Array<Record<string, unknown>>> | undefined)?.[name] ?? [];
       }
     }
+  }
+
+  /** Unconditional bulk write. Not atomic. */
+  async putMany(table: TableName, items: Item[]): Promise<void> {
+    await this.batchWrite(table, items.map((Item) => ({ PutRequest: { Item } })));
+  }
+
+  /** Unconditional bulk delete (workspace deletion). Not atomic; a key that is already gone is not an error. */
+  async deleteMany(table: TableName, keys: Array<{ pk: string; sk: string }>): Promise<void> {
+    // A batch may not name the same key twice.
+    const unique = new Map(keys.map((k) => [`${k.pk}\u0000${k.sk}`, { DeleteRequest: { Key: { pk: k.pk, sk: k.sk } } }]));
+    await this.batchWrite(table, [...unique.values()]);
   }
 
   async delete(table: TableName, pk: string, sk: string, condition?: Condition): Promise<void> {
@@ -277,7 +290,7 @@ export class DynamoDbTableStore implements TableStore {
       ScanIndexForward: !q.descending,
       Limit: Math.max(1, Math.min(q.limit ?? 1000, 1000)),
     };
-    if (q.index) input.IndexName = q.index;
+    if (q.index) input.IndexName = INDEX_NAMES[q.index];
     else input.ConsistentRead = true;
     if (q.cursor) input.ExclusiveStartKey = decodeCursor(q.cursor);
     return input;

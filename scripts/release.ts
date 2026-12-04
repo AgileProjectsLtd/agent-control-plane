@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // `pnpm ac release --version X.Y.Z` builds an immutable release CANDIDATE from a clean,
 // committed tree: source archive, Lambda bundles, console bundle, synthesised templates,
-// SDK source package, CycloneDX SBOM, licence inventory, notes, release-manifest.json and
-// SHA256SUMS. It never publishes. Publication happens only after independent validation
-// and maintainer approval (see .github/SECURITY.md and docs/operations.md).
+// CycloneDX SBOM, licence inventory, notes, release-manifest.json and
+// SHA256SUMS. It never publishes, and no release is published from this repository today
+// (see docs/operations.md).
 //
 // `pnpm ac verify-release --dir <path>` is the reference verifier for the manifest contract
 // in packages/contracts/src/release-manifest.ts.
@@ -145,11 +145,6 @@ export async function release(deps: Deps, version: string, opts: { skipBuild?: b
   await tarGz(deps, templatesDir, join(out, 'cloudformation-templates.tar.gz'));
   artifacts.push(describeArtifact(out, 'cloudformation-templates.tar.gz', 'cloudformation-template'));
 
-  const packed = (await run(deps, 'pnpm', ['--filter', '@acp/sdk-js', 'pack', '--pack-destination', out])).trim();
-  const sdkFile = readdirSync(out).find((f) => f.endsWith('.tgz'));
-  if (!sdkFile) throw new CliError(`SDK pack produced no tarball (${packed.slice(0, 200)})`);
-  artifacts.push(describeArtifact(out, sdkFile, 'sdk-package'));
-
   const licences = await run(deps, 'pnpm', ['licenses', 'list', '--prod', '--json']);
   writeFileSync(join(out, 'dependency-licences.json'), licences.trim() + '\n');
   artifacts.push(describeArtifact(out, 'dependency-licences.json', 'dependency-licences'));
@@ -166,7 +161,6 @@ export async function release(deps: Deps, version: string, opts: { skipBuild?: b
     'This is a release candidate. It is not an official release until independently validated and promoted by the maintainers.',
     'Verify with `pnpm ac verify-release --dir <directory>` and `sha256sum -c SHA256SUMS`.',
     'CloudFormation templates are CDK synthesis output that reference CDK bootstrap assets; they are not portable quick-create templates.',
-    'The SDK package contains TypeScript sources and is not published to npm.',
     '',
   ].join('\n');
   writeFileSync(join(out, 'RELEASE_NOTES.md'), notes);

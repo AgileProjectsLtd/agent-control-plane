@@ -3,7 +3,7 @@
 // retention and IAM boundaries). All authoritative reads are strongly consistent.
 import { ConditionFailedError, invalid } from './errors';
 
-export const TABLES = ['registry', 'config', 'runs', 'approvals', 'ledger', 'audit', 'aggregates', 'outbox'] as const;
+export const TABLES = ['registry', 'config', 'ledger', 'audit'] as const;
 export type TableName = (typeof TABLES)[number];
 
 export interface Item {
@@ -24,7 +24,8 @@ export const attrIs = (attr: string, value: string | number | boolean): Conditio
 export const and = (...conditions: Condition[]): Condition => ({ op: 'and', conditions });
 
 export interface QueryInput {
-  index?: 'gsi1' | 'gsi2';
+  /** `ws` lists everything one workspace has written to a table (used only to delete a workspace). */
+  index?: 'gsi1' | 'ws';
   pk: string;
   skPrefix?: string;
   skFrom?: string; // inclusive
@@ -53,6 +54,17 @@ export interface TableStore {
   transact(ops: TransactOp[]): Promise<void>;
   /** Optional unconditional bulk write (e.g. DynamoDB BatchWriteItem). Not atomic. */
   putMany?(table: TableName, items: Item[]): Promise<void>;
+  /** Optional unconditional bulk delete (workspace deletion). Not atomic; deleting a missing item is not an error. */
+  deleteMany?(table: TableName, keys: Array<{ pk: string; sk: string }>): Promise<void>;
+}
+
+/** Deletes many items, using the store's bulk path when available. Not atomic. */
+export async function deleteAll(store: TableStore, table: TableName, keys: Array<{ pk: string; sk: string }>, concurrency = 25): Promise<void> {
+  if (store.deleteMany) {
+    for (let i = 0; i < keys.length; i += 500) await store.deleteMany(table, keys.slice(i, i + 500));
+    return;
+  }
+  for (let i = 0; i < keys.length; i += concurrency) await Promise.all(keys.slice(i, i + concurrency).map((k) => store.delete(table, k.pk, k.sk)));
 }
 
 /** Writes many items, using the store's bulk path when available. Not atomic. */

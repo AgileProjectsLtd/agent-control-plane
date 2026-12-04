@@ -1,345 +1,284 @@
 // SPDX-License-Identifier: Apache-2.0
-// Agent registry: Agent Cards (versioned Markdown), lifecycle state, bindings, coverage.
-import type { AgentCardDocument, AgentDetail, AgentState, AgentSummary, BindingRecord, Coverage, CoverageDimension, Stage } from '@acp/contracts';
-import { validateMarkdown } from '@acp/config';
+// The register: one card per AI use case (kept as versioned Markdown), its lifecycle state and what the
+// workspace's rules have to say about it.
+import { LIMITS, type ApprovalRecord, type ApprovalStatus, type CoverageLevel, type RuleId, type UseCaseCardDocument, type UseCaseState, type UseCaseSummary } from '@acp/contracts';
+import { toMarkdown } from '@acp/config';
 import type { AppContext } from '../ports';
-import { conflict, contention, invalid, notFound } from '../errors';
+import { conflict, contention, invalid, namedId, notFound } from '../errors';
 import { mutateRevisioned, notExists, orConflict, queryAll, revisionIs, type Item } from '../store';
-import { audit, stripKeys } from './audit';
+import { audit, byHuman, stripKeys } from './audit';
 import { loadActiveConfig, loadRevision, uploadRevision } from './config';
-import { parseRoleArn } from '../rbac';
-import { validateSnapshot } from '@acp/config';
-import { prefixedId } from '../ids';
+import { enabledRules, flagsFor, outgrows, reviewDue, type EnabledRules } from './rules';
 
-export interface AgentItem extends Item {
-  agentId: string;
+export interface UseCaseItem extends Item {
+  useCaseId: string;
   name: string;
+  type: UseCaseSummary['type'];
+  provider: string;
+  product?: string;
   businessUnitId: string;
-  businessOwnerUserId?: string;
-  technicalOwnerUserId?: string;
-  risk: AgentSummary['risk'];
-  state: AgentState;
-  previousState?: AgentState;
-  accessProfile: AgentSummary['accessProfile'];
-  activeReleaseId?: string;
-  activeVersion?: string;
-  modelRefs: string[];
-  toolRefs: string[];
+  ownerName?: string;
+  ownerEmail?: string;
+  risk: UseCaseSummary['risk'];
+  dataCategories: UseCaseSummary['dataCategories'];
+  state: UseCaseState;
   revision: number;
   cardRevision: number;
   cardHash: string;
   createdAt: string;
   updatedAt: string;
   createdBy: string;
-  suspendedReason?: string;
-  suspendedAt?: string;
+  /** When someone last registered, changed or confirmed the entry. */
+  lastReviewedAt: string;
+  pausedReason?: string;
+  pausedAt?: string;
 }
 
-export interface BindingItem extends Item, BindingRecord {}
+export const useCaseKey = (useCaseId: string) => ({ pk: `USECASE#${useCaseId}`, sk: 'META' });
 
-export interface IamStateItem extends Item {
-  agentId: string;
-  stage: Stage;
-  roleArn: string;
-  roleName: string;
-  roleId?: string;
-  desiredHash?: string;
-  compiledHashes?: { trust: string; inline: string; boundary: string };
-  boundaryArn?: string;
-  permissionsRevision?: number;
-  configRevision?: number;
-  observed?: unknown;
-  drift: { status: 'in_sync' | 'drifted' | 'unverified' | 'pending_verification'; critical: boolean; findings: Array<{ code: string; severity: string; detail: string }> };
-  adopted: boolean;
-  simulated: boolean;
-  lastObservedAt?: string;
-  revision: number;
+export async function getUseCaseItem(ctx: AppContext, useCaseId: string): Promise<UseCaseItem | undefined> {
+  return (await ctx.store.get('registry', `USECASE#${useCaseId}`, 'META')) as UseCaseItem | undefined;
 }
-
-export const agentKey = (agentId: string) => ({ pk: `AGENT#${agentId}`, sk: 'META' });
-export const bindingKey = (accountId: string, roleName: string) => ({ pk: `BINDING#${accountId}#${roleName}`, sk: 'META' });
-
-export async function getAgentItem(ctx: AppContext, agentId: string): Promise<AgentItem | undefined> {
-  return (await ctx.store.get('registry', `AGENT#${agentId}`, 'META')) as AgentItem | undefined;
-}
-export async function requireAgent(ctx: AppContext, agentId: string): Promise<AgentItem> {
-  const a = await getAgentItem(ctx, agentId);
-  if (!a) throw notFound('agent');
+export async function requireUseCase(ctx: AppContext, useCaseId: string): Promise<UseCaseItem> {
+  const a = await getUseCaseItem(ctx, useCaseId);
+  if (!a) throw notFound('use case');
   return a;
 }
-
-export async function loadCard(ctx: AppContext, agentId: string, revision: number, hash?: string): Promise<{ card: AgentCardDocument; markdown: string }> {
-  const { doc, markdown } = await loadRevision(ctx, `agent-card.${agentId}`, revision, hash);
-  return { card: doc.data as unknown as AgentCardDocument, markdown };
+export async function listUseCaseItems(ctx: AppContext): Promise<UseCaseItem[]> {
+  return (await queryAll(ctx.store, 'registry', { index: 'gsi1', pk: 'USECASES' }, 5000)) as UseCaseItem[];
 }
 
-async function validateCardAgainstConfig(ctx: AppContext, card: AgentCardDocument): Promise<void> {
-  const active = await loadActiveConfig(ctx);
-  const issues = validateSnapshot(active.documents, [card]).filter((i) => i.path.startsWith(`agent-card.${card.id}`));
-  if (issues.some((i) => i.severity === 'error')) throw invalid('Agent Card references are invalid', { issues });
+/** The card as stored: its structured fields, the free-text notes under them and the whole Markdown file. */
+export async function loadCard(ctx: AppContext, useCaseId: string, revision: number, hash?: string): Promise<{ card: UseCaseCardDocument; notes: string; markdown: string }> {
+  const { doc, markdown } = await loadRevision(ctx, `use-case-card.${useCaseId}`, revision, hash);
+  return { card: doc.data as unknown as UseCaseCardDocument, notes: doc.body.trim(), markdown };
 }
 
-async function validateOwners(ctx: AppContext, card: AgentCardDocument): Promise<void> {
-  if (!ctx.directory) return;
-  for (const [field, userId] of [['businessOwnerUserId', card.businessOwnerUserId], ['technicalOwnerUserId', card.technicalOwnerUserId]] as const) {
-    if (!userId) continue;
-    const u = await ctx.directory.getUser(userId);
-    if (!u || !u.enabled) throw invalid(`${field} does not resolve to an active user`, { issues: [{ path: `/${field}`, message: 'unknown or disabled user', severity: 'error' }] });
+// ---- writing cards ----
+
+const CARD_FIELDS = ['id', 'name', 'type', 'provider', 'product', 'businessUnitId', 'ownerName', 'ownerEmail', 'technicalContact', 'risk', 'purpose', 'usedBy', 'dataCategories', 'limitations', 'benefitMethod', 'recordUrl', 'tags'] as const;
+
+/** A register id from a name: "Copilot for ward notes" becomes `copilot-for-ward-notes`. */
+export function slugFor(name: string): string {
+  // Accents are dropped ("Résumé" → "resume"), not turned into separators.
+  const slug = name.toLowerCase().normalize('NFKD').replace(/\p{M}+/gu, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48).replace(/-+$/, '');
+  return /^[a-z]/.test(slug) ? slug : `use-case${slug ? `-${slug}` : ''}`;
+}
+
+/** Builds the card document from what a form sent: empty fields dropped, owner email lower-cased, fields in a fixed order. */
+function cardFrontMatter(input: Record<string, unknown>, id: string): Record<string, unknown> {
+  const fm: Record<string, unknown> = { kind: 'UseCaseCard', schemaVersion: 1 };
+  const value = (k: string): unknown => {
+    const v = k === 'id' ? id : input[k];
+    if (typeof v !== 'string') return v;
+    const t = v.trim();
+    return k === 'ownerEmail' ? t.toLowerCase() : t;
+  };
+  for (const k of CARD_FIELDS) {
+    const v = value(k);
+    if (v === undefined || v === null || v === '' || (k === 'tags' && Array.isArray(v) && v.length === 0)) continue;
+    fm[k] = v;
+  }
+  fm.dataCategories ??= [];
+  // Anything unrecognised is kept so validation can name it, rather than silently dropping what someone sent.
+  for (const [k, v] of Object.entries(input)) if (!(k in fm) && !(CARD_FIELDS as readonly string[]).includes(k) && k !== 'kind' && k !== 'schemaVersion') fm[k] = v;
+  return fm;
+}
+
+function cardInput(body: Record<string, unknown>): { card: Record<string, unknown>; notes: string } {
+  const card = body.card;
+  if (typeof card !== 'object' || card === null || Array.isArray(card)) throw invalid('card is required');
+  if (body.notes !== undefined && typeof body.notes !== 'string') throw invalid('notes must be text');
+  return { card: card as Record<string, unknown>, notes: (body.notes as string | undefined) ?? '' };
+}
+
+async function requireBusinessUnit(ctx: AppContext, businessUnitId: unknown): Promise<void> {
+  const { organisation } = await loadActiveConfig(ctx);
+  if (!organisation.businessUnits.some((b) => b.id === businessUnitId)) {
+    throw invalid('choose a business unit', { issues: [{ path: '/businessUnitId', message: `unknown business unit${namedId(businessUnitId)}`, severity: 'error' }] });
   }
 }
 
-function cardFields(card: AgentCardDocument) {
-  return {
-    name: card.name,
-    businessUnitId: card.businessUnitId,
-    businessOwnerUserId: card.businessOwnerUserId,
-    technicalOwnerUserId: card.technicalOwnerUserId,
-    risk: card.risk,
-    accessProfile: card.accessProfile,
-    modelRefs: card.modelRefs,
-    toolRefs: card.toolRefs,
-  };
-}
+const cardFields = (card: UseCaseCardDocument) => ({
+  name: card.name,
+  type: card.type,
+  provider: card.provider,
+  product: card.product,
+  businessUnitId: card.businessUnitId,
+  ownerName: card.ownerName,
+  ownerEmail: card.ownerEmail,
+  risk: card.risk,
+  dataCategories: card.dataCategories,
+});
 
-function parseCard(markdown: string): AgentCardDocument {
-  const r = validateMarkdown(markdown);
-  if (!r.valid || !r.document) throw invalid('Agent Card failed validation', { issues: r.issues });
-  if (r.document.kind !== 'AgentCard') throw invalid('document is not an AgentCard');
-  return r.document.data as unknown as AgentCardDocument;
-}
-
-export async function registerAgent(ctx: AppContext, markdown: string, actor: string, requestId?: string): Promise<AgentItem> {
-  const card = parseCard(markdown);
-  if (await getAgentItem(ctx, card.id)) throw conflict(`agent ${card.id} already exists`);
-  await validateCardAgainstConfig(ctx, card);
-  await validateOwners(ctx, card);
-  const { meta } = await uploadRevision(ctx, markdown, actor, { expectedDocId: `agent-card.${card.id}`, allowAgentCard: true });
+/**
+ * Registers a use case from the fields of a form. It starts as an idea, or as live when `alreadyInUse` says the
+ * organisation is using it today (it then shows as not yet approved). The id comes from the name unless one is given.
+ */
+export async function registerUseCase(ctx: AppContext, body: Record<string, unknown>, actor: string, requestId?: string): Promise<UseCaseItem> {
+  const { card: input, notes } = cardInput(body);
+  if (body.alreadyInUse !== undefined && typeof body.alreadyInUse !== 'boolean') throw invalid('alreadyInUse must be true or false');
+  const existing = await listUseCaseItems(ctx);
+  if (existing.length >= LIMITS.useCasesPerWorkspace) throw conflict(`a workspace holds at most ${LIMITS.useCasesPerWorkspace} use cases`);
+  let id = typeof input.id === 'string' && input.id.trim() ? input.id.trim() : undefined;
+  if (id) {
+    if (existing.some((u) => u.useCaseId === id)) throw conflict(`a use case with the id ${id} already exists`);
+  } else {
+    const base = slugFor(typeof input.name === 'string' ? input.name : '');
+    const taken = new Set(existing.map((u) => u.useCaseId));
+    id = base;
+    for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+  }
+  await requireBusinessUnit(ctx, input.businessUnitId);
+  const { meta, doc } = await uploadRevision(ctx, toMarkdown(cardFrontMatter(input, id), notes), actor, { expectedDocId: `use-case-card.${id}` });
+  const card = doc.data as unknown as UseCaseCardDocument;
   const now = ctx.clock.now().toISOString();
-  const item: AgentItem = {
-    ...agentKey(card.id),
-    gsi1pk: 'AGENTS',
-    gsi1sk: `${card.businessUnitId}#${card.id}`,
-    agentId: card.id,
+  const item: UseCaseItem = {
+    ...useCaseKey(id),
+    gsi1pk: 'USECASES',
+    gsi1sk: id,
+    useCaseId: id,
     ...cardFields(card),
-    state: 'draft',
+    state: body.alreadyInUse ? 'live' : 'idea',
     revision: 1,
     cardRevision: meta.revision,
     cardHash: meta.hash,
     createdAt: now,
     updatedAt: now,
     createdBy: actor,
+    lastReviewedAt: now,
   };
-  await orConflict(ctx.store.put('registry', item, notExists), () => conflict(`agent ${card.id} already exists`));
-  await audit(ctx, { actor: { type: 'human', id: actor }, action: 'agent.register', target: { type: 'agent', id: card.id }, outcome: 'success', agentId: card.id, afterHash: meta.hash, requestId });
+  await orConflict(ctx.store.put('registry', item, notExists), () => conflict(`a use case with the id ${id} already exists`));
+  await audit(ctx, { actor: byHuman(actor), action: 'useCase.register', target: { type: 'use_case', id }, outcome: 'success', useCaseId: id, afterHash: meta.hash, requestId, details: { state: item.state } });
   return item;
 }
 
-/** Saves a new draft card revision. Never alters an active production release (releases pin card revisions). */
-export async function updateAgentCard(ctx: AppContext, agentId: string, markdown: string, expectedRevision: number, actor: string, requestId?: string): Promise<AgentItem> {
-  const agent = await requireAgent(ctx, agentId);
-  if (agent.state === 'retired') throw conflict('retired agents cannot be edited');
-  if (agent.revision !== expectedRevision) throw conflict(`agent revision is ${agent.revision}, expected ${expectedRevision}`, { currentRevision: agent.revision });
-  const card = parseCard(markdown);
-  if (card.id !== agentId) throw invalid('Agent Card id cannot change');
-  await validateCardAgainstConfig(ctx, card);
-  await validateOwners(ctx, card);
-  const { meta } = await uploadRevision(ctx, markdown, actor, { expectedDocId: `agent-card.${agentId}`, allowAgentCard: true });
-  const next: AgentItem = {
-    ...agent,
-    ...cardFields(card),
-    gsi1sk: `${card.businessUnitId}#${agentId}`,
-    cardRevision: meta.revision,
-    cardHash: meta.hash,
-    revision: agent.revision + 1,
-    updatedAt: ctx.clock.now().toISOString(),
-  };
-  await orConflict(ctx.store.put('registry', next, revisionIs(agent.revision)), () => conflict('agent was modified concurrently'));
-  await audit(ctx, { actor: { type: 'human', id: actor }, action: 'agent.card.update', target: { type: 'agent', id: agentId }, outcome: 'success', agentId, beforeHash: agent.cardHash, afterHash: meta.hash, requestId });
+/** Saves a changed card. Refused while an approval request is open, so approvers all sign the same card. */
+export async function updateUseCaseCard(ctx: AppContext, useCaseId: string, body: Record<string, unknown>, actor: string, requestId?: string): Promise<UseCaseItem> {
+  const { card: input, notes } = cardInput(body);
+  const expectedRevision = body.expectedRevision;
+  if (!Number.isInteger(expectedRevision)) throw invalid('expectedRevision is required');
+  const useCase = await requireUseCase(ctx, useCaseId);
+  if (useCase.state === 'retired') throw conflict('a retired use case cannot be changed');
+  if (useCase.revision !== expectedRevision) throw conflict('this use case was changed by someone else; reload and try again', { currentRevision: useCase.revision });
+  if (input.id !== undefined && input.id !== useCaseId) throw invalid('the id of a use case cannot change');
+  if (await ctx.store.get('registry', `USECASE#${useCaseId}`, 'PENDING#use_case')) throw conflict('this use case is waiting for approval; withdraw the request to change the card');
+  await requireBusinessUnit(ctx, input.businessUnitId);
+  const { meta, doc } = await uploadRevision(ctx, toMarkdown(cardFrontMatter(input, useCaseId), notes), actor, { expectedDocId: `use-case-card.${useCaseId}` });
+  const now = ctx.clock.now().toISOString();
+  const next: UseCaseItem = { ...useCase, ...cardFields(doc.data as unknown as UseCaseCardDocument), cardRevision: meta.revision, cardHash: meta.hash, revision: useCase.revision + 1, updatedAt: now, lastReviewedAt: now };
+  // An approval covers what was approved. A card changed to something riskier needs approving again: one that
+  // was approved and not yet live goes back to assessed; one already in use stays in use and is flagged.
+  const approvals = await listApprovalRecords(ctx);
+  const approvalLapsed = approvalOf(useCase, approvals).approval === 'approved' && approvalOf(next, approvals).approval === 'lapsed';
+  if (approvalLapsed && next.state === 'approved') next.state = 'assessed';
+  await orConflict(ctx.store.put('registry', next, revisionIs(useCase.revision)), () => conflict('this use case was changed by someone else; reload and try again'));
+  await audit(ctx, {
+    actor: byHuman(actor),
+    action: 'useCase.card.update',
+    target: { type: 'use_case', id: useCaseId },
+    outcome: 'success',
+    useCaseId,
+    beforeHash: useCase.cardHash,
+    afterHash: meta.hash,
+    requestId,
+    details: approvalLapsed ? { approvalLapsed: true, state: next.state } : undefined,
+  });
   return next;
 }
 
-/** Conditionally transitions agent state with optimistic concurrency and bounded retries. */
-export async function mutateAgent(ctx: AppContext, agentId: string, fn: (a: AgentItem) => AgentItem | null): Promise<AgentItem> {
+/** Conditionally changes a use case with optimistic concurrency and bounded retries. */
+export async function mutateUseCase(ctx: AppContext, useCaseId: string, fn: (a: UseCaseItem) => UseCaseItem | null): Promise<UseCaseItem> {
   return mutateRevisioned(ctx.store, 'registry', {
-    load: () => requireAgent(ctx, agentId),
+    load: () => requireUseCase(ctx, useCaseId),
     apply: fn,
     attempts: 5,
-    exhausted: () => contention('agent update contention; retry'),
+    exhausted: () => contention('this use case is being changed by someone else; try again'),
     stamp: (next) => (next.updatedAt = ctx.clock.now().toISOString()),
   });
 }
 
-export async function listAgentItems(ctx: AppContext): Promise<AgentItem[]> {
-  return (await queryAll(ctx.store, 'registry', { index: 'gsi1', pk: 'AGENTS' }, 5000)) as AgentItem[];
+// ---- reading: summaries ----
+
+/**
+ * How far the control plane reaches into this entry. Nothing here reads from or acts on a provider yet, so every
+ * entry is `declared`: recorded by its owner and not checked. Higher levels arrive with provider connections.
+ */
+export function coverageOf(_useCase: UseCaseItem): CoverageLevel {
+  return 'declared';
 }
 
-// ---- bindings ----
+/** Storage item to API record. */
+const toApprovalRecord = (item: Item): ApprovalRecord => {
+  const { revision: _r, ...rest } = stripKeys(item) as Record<string, unknown>;
+  return rest as unknown as ApprovalRecord;
+};
 
-export async function getBinding(ctx: AppContext, accountId: string, roleName: string): Promise<BindingItem | undefined> {
-  return (await ctx.store.get('registry', `BINDING#${accountId}#${roleName}`, 'META')) as BindingItem | undefined;
+/** Every approval request in the workspace, newest first. */
+export async function listApprovalRecords(ctx: AppContext): Promise<ApprovalRecord[]> {
+  return (await queryAll(ctx.store, 'registry', { index: 'gsi1', pk: 'APPROVALS', descending: true }, 5000)).map(toApprovalRecord);
 }
 
-export async function listBindings(ctx: AppContext, agentId: string): Promise<BindingItem[]> {
-  return (await queryAll(ctx.store, 'registry', { index: 'gsi1', pk: `AGENT#${agentId}#BINDINGS` }, 200)) as BindingItem[];
+/** What the register needs to know to describe its entries: the rules in force, the approvals and the time. */
+export interface RegisterView {
+  rules: EnabledRules;
+  approvals: ApprovalRecord[];
+  now: Date;
+}
+export async function registerView(ctx: AppContext): Promise<RegisterView> {
+  const [config, approvals] = await Promise.all([loadActiveConfig(ctx), listApprovalRecords(ctx)]);
+  return { rules: enabledRules(config.rules), approvals, now: ctx.clock.now() };
 }
 
 /**
- * The live binding an agent-stage workload lock points at. The lock names a role, and a revoked
- * role can later be bound to another agent (overwriting the binding item), so the binding must
- * still be the one this lock recorded, for this agent and stage, and not revoked.
+ * Where a use case stands on approval: its most recent request that was not withdrawn. `approvalCurrent` is false
+ * when the card has changed since it was approved; if it changed to something riskier than was approved, the
+ * approval has lapsed. `exceptions` are the rules it has an approved exception to.
  */
-async function lockedWorkloadBinding(ctx: AppContext, lock: Item | undefined, agentId: string, stage: Stage): Promise<BindingItem | undefined> {
-  if (!lock) return undefined;
-  const b = await getBinding(ctx, lock.accountId as string, lock.roleName as string);
-  if (!b || b.status === 'revoked' || b.agentId !== agentId || b.stage !== stage || b.kind !== 'workload') return undefined;
-  return lock.bindingId === undefined || b.bindingId === lock.bindingId ? b : undefined;
+export function approvalOf(useCase: Pick<UseCaseItem, 'useCaseId' | 'cardHash' | 'risk' | 'dataCategories'>, approvals: ApprovalRecord[]): { approval: ApprovalStatus; approvalCurrent?: boolean; exceptions: Set<RuleId> } {
+  const mine = approvals.filter((a) => a.useCaseId === useCase.useCaseId && a.state !== 'withdrawn');
+  const latest = mine.filter((a) => a.kind === 'use_case').sort((a, b) => b.requestedAt.localeCompare(a.requestedAt))[0];
+  const exceptions = new Set(mine.filter((a) => a.kind === 'exception' && a.state === 'approved' && a.ruleId).map((a) => a.ruleId!));
+  if (!latest) return { approval: 'none', exceptions };
+  if (latest.state === 'approved' && latest.scope && outgrows(useCase, latest.scope)) return { approval: 'lapsed', approvalCurrent: false, exceptions };
+  const approval = latest.state as ApprovalStatus;
+  return { approval, approvalCurrent: approval === 'approved' ? latest.cardHash === useCase.cardHash : undefined, exceptions };
 }
 
-export async function activeWorkloadBinding(ctx: AppContext, agentId: string, stage: Stage): Promise<BindingItem | undefined> {
-  return lockedWorkloadBinding(ctx, await ctx.store.get('registry', `AGENT#${agentId}`, `BINDING#workload#${stage}`), agentId, stage);
+export function summariseWith(items: UseCaseItem[], view: RegisterView): UseCaseSummary[] {
+  return items.map((a) => {
+    const { approval, approvalCurrent, exceptions } = approvalOf(a, view.approvals);
+    const s: UseCaseSummary = {
+      useCaseId: a.useCaseId,
+      name: a.name,
+      type: a.type,
+      provider: a.provider,
+      product: a.product,
+      businessUnitId: a.businessUnitId,
+      ownerName: a.ownerName,
+      ownerEmail: a.ownerEmail,
+      risk: a.risk,
+      dataCategories: a.dataCategories,
+      state: a.state,
+      coverage: coverageOf(a),
+      approval,
+      approvalCurrent,
+      flags: flagsFor(a, approval, view.rules, exceptions),
+      reviewDue: reviewDue(a, view.rules, view.now),
+      lastReviewedAt: a.lastReviewedAt,
+      revision: a.revision,
+      cardRevision: a.cardRevision,
+      cardHash: a.cardHash,
+      createdAt: a.createdAt,
+      updatedAt: a.updatedAt,
+      pausedReason: a.pausedReason,
+    };
+    return s;
+  });
 }
 
-/**
- * Creates a binding from an exact IAM role to an agent stage. A role can be bound to
- * exactly one agent/stage (role reuse rejected); one active workload role per agent stage.
- */
-export async function createBinding(
-  ctx: AppContext,
-  input: { agentId: string; stage: Stage; kind: 'workload' | 'deployer'; roleArn: string; roleId?: string; status?: BindingRecord['status'] },
-  actor: string,
-): Promise<BindingItem> {
-  const agent = await requireAgent(ctx, input.agentId);
-  if (agent.state === 'retired') throw conflict('retired agents cannot be bound');
-  const { accountId, roleName, partition } = parseRoleArn(input.roleArn);
-  if (partition !== ctx.installation.partition) throw invalid(`role partition ${partition} does not match installation partition`);
-  if (input.kind === 'workload' && accountId !== ctx.installation.accountId && !ctx.installation.local) {
-    // Cross-account workloads are permitted only via explicit bindings; the API Gateway
-    // resource policy must also allow them. Recorded for review.
-    ctx.log.warn('cross-account workload binding', { agentId: input.agentId, accountId });
-  }
-  const existing = await getBinding(ctx, accountId, roleName);
-  if (existing && existing.status !== 'revoked') {
-    throw conflict(existing.agentId === input.agentId && existing.stage === input.stage ? 'role already bound to this agent stage' : 'role is already bound to another agent or stage; role reuse is not permitted');
-  }
-  const now = ctx.clock.now().toISOString();
-  const binding: BindingItem = {
-    ...bindingKey(accountId, roleName),
-    gsi1pk: `AGENT#${input.agentId}#BINDINGS`,
-    gsi1sk: `${input.stage}#${input.kind}#${roleName}`,
-    bindingId: prefixedId('bnd'),
-    kind: input.kind,
-    agentId: input.agentId,
-    stage: input.stage,
-    roleArn: input.roleArn,
-    roleId: input.roleId,
-    accountId,
-    roleName,
-    status: input.status ?? 'pending_verification',
-    createdAt: now,
-    releaseId: undefined,
-    revision: (existing?.revision as number | undefined ?? 0) + 1,
-  };
-  const ops: Parameters<typeof ctx.store.transact>[0] = [
-    { type: 'put', table: 'registry', item: binding, condition: existing ? revisionIs(existing.revision as number) : notExists },
-  ];
-  if (input.kind === 'workload') {
-    const lockSk = `BINDING#workload#${input.stage}`;
-    const lock = await ctx.store.get('registry', `AGENT#${input.agentId}`, lockSk);
-    if (await lockedWorkloadBinding(ctx, lock, input.agentId, input.stage)) throw conflict(`agent already has an active ${input.stage} workload binding; revoke it first`);
-    ops.push({
-      type: 'put',
-      table: 'registry',
-      item: { pk: `AGENT#${input.agentId}`, sk: lockSk, accountId, roleName, bindingId: binding.bindingId, revision: ((lock?.revision as number | undefined) ?? 0) + 1 },
-      condition: lock ? revisionIs(lock.revision as number) : notExists,
-    });
-  }
-  await orConflict(ctx.store.transact(ops), () => conflict('binding changed concurrently'));
-  await audit(ctx, { actor: { type: 'human', id: actor }, action: 'binding.create', target: { type: 'binding', id: binding.bindingId }, outcome: 'success', agentId: input.agentId, stage: input.stage, details: { roleArn: input.roleArn, kind: input.kind } });
-  return binding;
+/** Register entries as the API shows them, with approval status, rule flags and review status worked out. */
+export async function summarise(ctx: AppContext, items: UseCaseItem[]): Promise<UseCaseSummary[]> {
+  return summariseWith(items, await registerView(ctx));
 }
-
-export async function updateBinding(ctx: AppContext, b: BindingItem, patch: Partial<BindingItem>): Promise<BindingItem> {
-  const next = { ...b, ...patch, revision: (b.revision as number) + 1 } as BindingItem;
-  await orConflict(ctx.store.put('registry', next, revisionIs(b.revision as number)), () => conflict('binding changed concurrently'));
-  return next;
-}
-
-export async function revokeBinding(ctx: AppContext, agentId: string, bindingId: string, actor: string): Promise<BindingItem> {
-  const b = (await listBindings(ctx, agentId)).find((x) => x.bindingId === bindingId);
-  if (!b) throw notFound('binding');
-  const fresh = await getBinding(ctx, b.accountId, b.roleName);
-  if (!fresh || fresh.status === 'revoked') return fresh ?? b;
-  const next = await updateBinding(ctx, fresh, { status: 'revoked' });
-  await audit(ctx, { actor: { type: 'human', id: actor }, action: 'binding.revoke', target: { type: 'binding', id: bindingId }, outcome: 'success', agentId, stage: b.stage });
-  return next;
-}
-
-// ---- evidence & coverage ----
-
-export type EvidenceKind = 'model' | 'tool' | 'approvals' | 'telemetry';
-
-export async function recordEvidence(ctx: AppContext, agentId: string, stage: Stage, kind: EvidenceKind, detail: string): Promise<void> {
-  await ctx.store.put('registry', { pk: `AGENT#${agentId}`, sk: `EVIDENCE#${kind}#${stage}`, kind, stage, at: ctx.clock.now().toISOString(), detail });
-}
-
-export async function getIamState(ctx: AppContext, agentId: string, stage: Stage): Promise<IamStateItem | undefined> {
-  return (await ctx.store.get('registry', `AGENT#${agentId}`, `IAM#${stage}`)) as IamStateItem | undefined;
-}
-
-export async function computeCoverage(ctx: AppContext, agent: AgentItem): Promise<Coverage> {
-  const items = await queryAll(ctx.store, 'registry', { pk: `AGENT#${agent.agentId}`, skPrefix: 'EVIDENCE#' }, 50);
-  const iam = await queryAll(ctx.store, 'registry', { pk: `AGENT#${agent.agentId}`, skPrefix: 'IAM#' }, 10);
-  const latest = (kind: EvidenceKind) =>
-    items
-      .filter((i) => i.kind === kind)
-      .map((i) => ({ at: i.at as string, detail: i.detail as string }))
-      .sort((a, b) => b.at.localeCompare(a.at))[0];
-  const iamVerified = iam.length > 0 && iam.every((i) => (i.drift as IamStateItem['drift']).status === 'in_sync' && !(i.simulated as boolean));
-  const iamSimulatedInSync = iam.length > 0 && iam.every((i) => (i.drift as IamStateItem['drift']).status === 'in_sync');
-  const managedCapable = agent.accessProfile !== 'registered' && iamVerified;
-  // Model calls are made by the agent itself, so "managed" also needs Bedrock invocation logs to be verified:
-  // they are how ACP detects calls made without a permit.
-  const logging = (await ctx.store.get('registry', 'INSTALLATION', 'BEDROCK_LOGGING')) as { verified?: boolean; simulated?: boolean } | undefined;
-  const loggingVerified = Boolean(logging?.verified && !logging.simulated);
-  const dim = (kind: EvidenceKind): CoverageDimension => {
-    const e = latest(kind);
-    if (!e) return { level: 'unverified' };
-    if (kind === 'telemetry') return { level: 'integrated', lastVerifiedAt: e.at, evidence: e.detail };
-    const capable = managedCapable && (kind !== 'model' || loggingVerified);
-    const extra = kind === 'model' && capable ? '; IAM and Bedrock invocation logging verified' : capable ? '; IAM verified' : '';
-    return { level: capable ? 'managed' : 'integrated', lastVerifiedAt: e.at, evidence: `${e.detail}${extra}` };
-  };
-  const model = dim('model');
-  const tool = dim('tool');
-  const approvals = dim('approvals');
-  const telemetry = dim('telemetry');
-  const gateway = model.level !== 'unverified' || tool.level !== 'unverified';
-  const overall = gateway && managedCapable && (model.level !== 'integrated' || loggingVerified) ? 'managed' : gateway ? 'integrated' : telemetry.level !== 'unverified' ? 'observed' : 'unverified';
-  const limitations: string[] = [];
-  if (agent.accessProfile === 'registered') limitations.push('Registered profile: metadata and telemetry only; no hard control is claimed.');
-  if (agent.accessProfile === 'iam-managed') limitations.push('IAM-managed profile: network egress to non-AWS endpoints is not prevented.');
-  if (agent.accessProfile === 'restricted-network') limitations.push('Restricted-network claims require tested egress evidence, which V1 does not collect automatically.');
-  if (!iamVerified && iamSimulatedInSync) limitations.push('IAM verification ran against a simulated controller (local/demo); not evidence of AWS enforcement.');
-  if (!iamVerified && agent.accessProfile !== 'registered') limitations.push('IAM enforcement not verified: the model allowlist and direct-access denial cannot be claimed.');
-  if (!loggingVerified) limitations.push('Bedrock invocation logging not verified: model calls made without a permit cannot be detected.');
-  limitations.push('Version enforcement relies on an exclusive active production binding; self-reported versions are not attestation.');
-  const iamStatus = agent.accessProfile === 'registered' ? 'not_managed' : iamVerified ? 'verified' : iamSimulatedInSync ? 'simulated' : 'unverified';
-  return { overall, iam: iamStatus, model, tool, approvals, telemetry, networkNonBypass: 'not_claimed', limitations };
-}
-
-export async function toSummary(ctx: AppContext, a: AgentItem): Promise<AgentSummary> {
-  const s = stripKeys(a) as unknown as AgentSummary & Record<string, unknown>;
-  delete s.createdBy;
-  delete s.previousState;
-  delete s.suspendedAt;
-  return { ...s, coverage: await computeCoverage(ctx, a) } as AgentSummary;
-}
-
-export async function toDetail(ctx: AppContext, a: AgentItem): Promise<AgentDetail> {
-  const { card, markdown } = await loadCard(ctx, a.agentId, a.cardRevision, a.cardHash);
-  const bindings = (await listBindings(ctx, a.agentId)).map((b) => stripKeys(b) as unknown as BindingRecord);
-  const runs = await ctx.store.query('runs', { index: 'gsi1', pk: `AGENT#${a.agentId}#production`, descending: true, limit: 1 });
-  const sruns = await ctx.store.query('runs', { index: 'gsi1', pk: `AGENT#${a.agentId}#sandbox`, descending: true, limit: 1 });
-  const last = [runs.items[0]?.startedAt, sruns.items[0]?.startedAt].filter(Boolean).sort().pop() as string | undefined;
-  return { ...(await toSummary(ctx, a)), purpose: card.purpose, card, cardMarkdown: markdown, bindings, lastRunAt: last };
-}
+export const summariseOne = async (ctx: AppContext, item: UseCaseItem): Promise<UseCaseSummary> => (await summarise(ctx, [item]))[0]!;

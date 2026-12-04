@@ -3,9 +3,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   InMemoryTableStore,
+  TABLES,
   and,
   attrIs,
   conditionHeld,
+  decodeJsonCursor,
+  deleteAll,
   evaluateCondition,
   mutateRevisioned,
   notExists,
@@ -48,14 +51,14 @@ describe('orConflict', () => {
 describe('conditionHeld', () => {
   it('is true when the write applied and false when its condition failed', async () => {
     const s = new InMemoryTableStore();
-    expect(await conditionHeld(s.put('runs', { pk: 'p', sk: 's', v: 1 }, notExists))).toBe(true);
-    expect(await conditionHeld(s.put('runs', { pk: 'p', sk: 's', v: 2 }, notExists))).toBe(false);
-    expect((await s.get('runs', 'p', 's'))!.v).toBe(1);
+    expect(await conditionHeld(s.put('ledger', { pk: 'p', sk: 's', v: 1 }, notExists))).toBe(true);
+    expect(await conditionHeld(s.put('ledger', { pk: 'p', sk: 's', v: 2 }, notExists))).toBe(false);
+    expect((await s.get('ledger', 'p', 's'))!.v).toBe(1);
   });
   it('propagates non-condition errors', async () => {
     const s = new InMemoryTableStore();
     s.unavailable = true;
-    await expect(conditionHeld(s.put('runs', { pk: 'p', sk: 's' }))).rejects.toBeInstanceOf(StoreUnavailableError);
+    await expect(conditionHeld(s.put('ledger', { pk: 'p', sk: 's' }))).rejects.toBeInstanceOf(StoreUnavailableError);
   });
 });
 
@@ -234,42 +237,42 @@ describe('conditions, putAll and queryAll', () => {
         chunks.push(xs.length);
       },
     });
-    await putAll(bulk, 'runs', items);
+    await putAll(bulk, 'ledger', items);
     expect(chunks).toEqual([500, 500, 1]);
     const s = new InMemoryTableStore();
-    await putAll(s, 'runs', items.slice(0, 30), 7);
-    expect((await queryAll(s, 'runs', { pk: 'P' })).length).toBe(30);
+    await putAll(s, 'ledger', items.slice(0, 30), 7);
+    expect((await queryAll(s, 'ledger', { pk: 'P' })).length).toBe(30);
   });
   it('queryAll follows cursors and respects maxItems', async () => {
     const s = new InMemoryTableStore();
-    for (let i = 0; i < 12; i++) await s.put('runs', { pk: 'Q', sk: pad(i) });
-    expect((await queryAll(s, 'runs', { pk: 'Q', limit: 5 })).map((i) => i.sk)).toEqual(Array.from({ length: 12 }, (_, i) => pad(i)));
-    expect((await queryAll(s, 'runs', { pk: 'Q', limit: 5 }, 7)).length).toBe(7);
+    for (let i = 0; i < 12; i++) await s.put('ledger', { pk: 'Q', sk: pad(i) });
+    expect((await queryAll(s, 'ledger', { pk: 'Q', limit: 5 })).map((i) => i.sk)).toEqual(Array.from({ length: 12 }, (_, i) => pad(i)));
+    expect((await queryAll(s, 'ledger', { pk: 'Q', limit: 5 }, 7)).length).toBe(7);
   });
   it('rejects malformed cursors and oversized or self-overlapping transactions', async () => {
     const s = new InMemoryTableStore();
-    await s.put('runs', { pk: 'Q', sk: '1' });
-    await expect(s.query('runs', { pk: 'Q', cursor: Buffer.from('{"pk":1}').toString('base64url') })).rejects.toThrow(/invalid cursor/);
-    const ops = Array.from({ length: 101 }, (_, i) => ({ type: 'put' as const, table: 'runs' as const, item: { pk: 'T', sk: String(i) } }));
+    await s.put('ledger', { pk: 'Q', sk: '1' });
+    await expect(s.query('ledger', { pk: 'Q', cursor: Buffer.from('{"pk":1}').toString('base64url') })).rejects.toThrow(/invalid cursor/);
+    const ops = Array.from({ length: 101 }, (_, i) => ({ type: 'put' as const, table: 'ledger' as const, item: { pk: 'T', sk: String(i) } }));
     await expect(s.transact(ops)).rejects.toThrow(/exceeds 100/);
     await expect(
       s.transact([
-        { type: 'put', table: 'runs', item: { pk: 'T', sk: '1' } },
-        { type: 'check', table: 'runs', pk: 'T', sk: '1', condition: notExists },
+        { type: 'put', table: 'ledger', item: { pk: 'T', sk: '1' } },
+        { type: 'check', table: 'ledger', pk: 'T', sk: '1', condition: notExists },
       ]),
     ).rejects.toThrow(/same item twice/);
   });
   it('transact supports delete and check operations', async () => {
     const s = new InMemoryTableStore();
-    await s.put('runs', { pk: 'A', sk: '1' });
-    await s.put('runs', { pk: 'B', sk: '1', status: 'ok' });
+    await s.put('ledger', { pk: 'A', sk: '1' });
+    await s.put('ledger', { pk: 'B', sk: '1', status: 'ok' });
     await s.transact([
-      { type: 'delete', table: 'runs', pk: 'A', sk: '1', condition: { op: 'exists' } },
-      { type: 'check', table: 'runs', pk: 'B', sk: '1', condition: attrIs('status', 'ok') },
+      { type: 'delete', table: 'ledger', pk: 'A', sk: '1', condition: { op: 'exists' } },
+      { type: 'check', table: 'ledger', pk: 'B', sk: '1', condition: attrIs('status', 'ok') },
     ]);
-    expect(await s.get('runs', 'A', '1')).toBeUndefined();
-    await expect(s.transact([{ type: 'check', table: 'runs', pk: 'B', sk: '1', condition: attrIs('status', 'no') }])).rejects.toMatchObject({ failedIndex: 0 });
-    await expect(s.delete('runs', 'B', '1', attrIs('status', 'no'))).rejects.toBeInstanceOf(ConditionFailedError);
+    expect(await s.get('ledger', 'A', '1')).toBeUndefined();
+    await expect(s.transact([{ type: 'check', table: 'ledger', pk: 'B', sk: '1', condition: attrIs('status', 'no') }])).rejects.toMatchObject({ failedIndex: 0 });
+    await expect(s.delete('ledger', 'B', '1', attrIs('status', 'no'))).rejects.toBeInstanceOf(ConditionFailedError);
   });
   it('dump and load round-trip items; an unavailable store fails every operation', async () => {
     const s = new InMemoryTableStore();
@@ -280,6 +283,81 @@ describe('conditions, putAll and queryAll', () => {
     copy.unavailable = true;
     await expect(copy.get('audit', 'x', 'y')).rejects.toBeInstanceOf(StoreUnavailableError);
     await expect(copy.query('audit', { pk: 'x' })).rejects.toBeInstanceOf(StoreUnavailableError);
+  });
+});
+
+describe('InMemoryTableStore', () => {
+  it('has the four tables the service uses', () => {
+    expect([...TABLES]).toEqual(['registry', 'config', 'ledger', 'audit']);
+  });
+  it('enforces conditions and all-or-nothing transactions', async () => {
+    const s = new InMemoryTableStore();
+    await s.put('registry', { pk: 'a', sk: '1', revision: 1 }, notExists);
+    await expect(s.put('registry', { pk: 'a', sk: '1', revision: 1 }, notExists)).rejects.toBeInstanceOf(ConditionFailedError);
+    await expect(
+      s.transact([
+        { type: 'put', table: 'registry', item: { pk: 'b', sk: '1' }, condition: notExists },
+        { type: 'put', table: 'registry', item: { pk: 'a', sk: '1', revision: 2 }, condition: revisionIs(5) },
+      ]),
+    ).rejects.toMatchObject({ failedIndex: 1 });
+    expect(await s.get('registry', 'b', '1')).toBeUndefined();
+    expect((await s.get('registry', 'a', '1'))!.revision).toBe(1);
+    // A transaction may span tables, and still applies as one.
+    await s.transact([
+      { type: 'put', table: 'registry', item: { pk: 'b', sk: '1' }, condition: notExists },
+      { type: 'put', table: 'audit', item: { pk: 'e', sk: '1' }, condition: notExists },
+    ]);
+    expect(await s.get('audit', 'e', '1')).toEqual({ pk: 'e', sk: '1' });
+  });
+  it('queries with prefixes, ranges, indexes and opaque cursors', async () => {
+    const s = new InMemoryTableStore();
+    for (let i = 0; i < 5; i++) await s.put('ledger', { pk: 'P', sk: `ITEM#${i}`, gsi1pk: 'G', gsi1sk: `${4 - i}` });
+    await s.put('ledger', { pk: 'P', sk: 'OTHER#0' });
+    await s.put('ledger', { pk: 'P2', sk: 'ITEM#9' });
+    const p1 = await s.query('ledger', { pk: 'P', skPrefix: 'ITEM#', limit: 2 });
+    expect(p1.items.map((i) => i.sk)).toEqual(['ITEM#0', 'ITEM#1']);
+    expect(p1.cursor).toMatch(/^[A-Za-z0-9_-]+$/);
+    const p2 = await s.query('ledger', { pk: 'P', skPrefix: 'ITEM#', limit: 2, cursor: p1.cursor });
+    expect(p2.items.map((i) => i.sk)).toEqual(['ITEM#2', 'ITEM#3']);
+    const p3 = await s.query('ledger', { pk: 'P', skPrefix: 'ITEM#', limit: 2, cursor: p2.cursor });
+    expect(p3.items.map((i) => i.sk)).toEqual(['ITEM#4']);
+    expect(p3.cursor).toBeUndefined();
+    const g = await s.query('ledger', { index: 'gsi1', pk: 'G', skFrom: '1', skTo: '3', descending: true });
+    expect(g.items.map((i) => i.gsi1sk)).toEqual(['3', '2', '1']);
+    // Items without the index keys are not in the index; other tables are separate.
+    expect((await s.query('ledger', { index: 'gsi1', pk: 'G' })).items).toHaveLength(5);
+    expect((await s.query('registry', { pk: 'P' })).items).toEqual([]);
+  });
+  it('returns copies so callers cannot change what is stored', async () => {
+    const s = new InMemoryTableStore();
+    const mine = { pk: 'a', sk: '1', list: [1] };
+    await s.put('registry', mine);
+    mine.list.push(9);
+    const got = await s.get('registry', 'a', '1');
+    (got!.list as number[]).push(2);
+    const queried = (await s.query('registry', { pk: 'a' })).items[0]!;
+    (queried.list as number[]).push(3);
+    expect((await s.get('registry', 'a', '1'))!.list).toEqual([1]);
+  });
+  it('a cursor that is not one of its own is a validation error, not a crash', async () => {
+    const s = new InMemoryTableStore();
+    await s.put('ledger', { pk: 'Q', sk: '1' });
+    for (const cursor of ['not-json', Buffer.from('[]').toString('base64url'), Buffer.from('{"pk":1}').toString('base64url')]) {
+      await expect(s.query('ledger', { pk: 'Q', cursor }), cursor).rejects.toMatchObject({ code: 'validation_failed', status: 422 });
+    }
+    const isPair = (v: unknown): v is { a: string } => typeof (v as { a?: unknown })?.a === 'string';
+    expect(decodeJsonCursor(Buffer.from('{"a":"x"}').toString('base64url'), isPair)).toEqual({ a: 'x' });
+    expect(() => decodeJsonCursor(Buffer.from('{"a":1}').toString('base64url'), isPair)).toThrow(expect.objectContaining({ code: 'validation_failed' }));
+    expect(() => decodeJsonCursor('%%%', isPair)).toThrow(expect.objectContaining({ code: 'validation_failed' }));
+  });
+  it('deleteAll removes exactly the items it is given', async () => {
+    const s = new InMemoryTableStore();
+    for (let i = 0; i < 7; i++) await s.put('ledger', { pk: 'D', sk: pad(i) });
+    await s.put('ledger', { pk: 'KEEP', sk: '1' });
+    const doomed = await queryAll(s, 'ledger', { pk: 'D' });
+    await deleteAll(s, 'ledger', doomed.slice(0, 5));
+    expect((await queryAll(s, 'ledger', { pk: 'D' })).map((i) => i.sk)).toEqual([pad(5), pad(6)]);
+    expect(await s.get('ledger', 'KEEP', '1')).toBeDefined();
   });
 });
 
@@ -294,10 +372,10 @@ describe('errors', () => {
     expect(invalid('bad')).toMatchObject({ code: 'validation_failed', status: 422 });
   });
   it('AcpError defaults status from the code table and retryability from the retryable set', () => {
-    expect(new AcpError('budget_contention', 'x')).toMatchObject({ status: 429, retryable: true, name: 'AcpError' });
+    expect(new AcpError('rate_limited', 'x')).toMatchObject({ status: 429, retryable: true, name: 'AcpError' });
     expect(new AcpError('dependency_unavailable', 'x')).toMatchObject({ status: 503, retryable: true });
-    expect(new AcpError('outcome_unknown', 'x')).toMatchObject({ status: 502, retryable: false });
-    expect(new AcpError('policy_denied', 'x')).toMatchObject({ status: 403, retryable: false });
+    expect(new AcpError('payload_too_large', 'x')).toMatchObject({ status: 413, retryable: false });
+    expect(new AcpError('forbidden', 'x')).toMatchObject({ status: 403, retryable: false });
     expect(new AcpError('rate_limited', 'x', { status: 400, retryable: false })).toMatchObject({ status: 400, retryable: false });
   });
   it('store errors carry index and cause', () => {
@@ -308,10 +386,17 @@ describe('errors', () => {
 });
 
 describe('ids', () => {
+  it('ULIDs sort by time and are unique within a millisecond', () => {
+    const a = ulid(1000);
+    const b = ulid(2000);
+    expect(a < b).toBe(true);
+    expect(a).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
+    expect(new Set(Array.from({ length: 200 }, () => ulid(1000))).size).toBe(200);
+  });
   it('ULIDs encode the timestamp prefix and prefixed ids are lowercase', () => {
     expect(ulid(0).slice(0, 10)).toBe('0000000000');
     expect(ulid(31).slice(0, 10)).toBe('000000000Z');
-    expect(prefixedId('run', 1000)).toMatch(/^run_[0-9a-z]{26}$/);
+    expect(prefixedId('ben', 1000)).toMatch(/^ben_[0-9a-z]{26}$/);
   });
   it('date helpers', () => {
     const d = new Date('2026-03-04T05:06:07.890Z');
@@ -331,8 +416,8 @@ describe('ports', () => {
   it('redactFields drops sensitive keys recursively and keeps arrays and scalars', () => {
     expect(redactFields(undefined)).toEqual({});
     expect(
-      redactFields({ agentId: 'a', prompt: 'secret text', nested: { Authorization: 'Bearer x', count: 2, deeper: { outputTokens: 5, ok: true } }, list: [1, 2] }),
-    ).toEqual({ agentId: 'a', prompt: '[redacted]', nested: { Authorization: '[redacted]', count: 2, deeper: { outputTokens: '[redacted]', ok: true } }, list: [1, 2] });
+      redactFields({ useCaseId: 'a', prompt: 'secret text', nested: { Authorization: 'Bearer x', count: 2, deeper: { outputTokens: 5, ok: true } }, list: [1, 2] }),
+    ).toEqual({ useCaseId: 'a', prompt: '[redacted]', nested: { Authorization: '[redacted]', count: 2, deeper: { outputTokens: '[redacted]', ok: true } }, list: [1, 2] });
   });
   it('consoleLogger writes redacted structured JSON', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);

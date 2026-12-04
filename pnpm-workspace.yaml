@@ -3,6 +3,5 @@ packages:
   - services/*
   - packages/*
   - infra/cdk
-  - examples/*
   - scripts
   - tests

@@ -18,10 +18,19 @@ describe('expression building', () => {
     const s = new DynamoDbTableStore({ tablePrefix: 'acp-x-', client: new FakeDocumentClient() });
     const q = s.buildQuery('audit', { pk: 'P', skPrefix: 'A#', skFrom: 'A#2', limit: 5, descending: true });
     expect(q).toMatchObject({ TableName: 'acp-x-audit', ConsistentRead: true, ScanIndexForward: false, Limit: 5, KeyConditionExpression: '#pk = :pk AND #sk BETWEEN :from AND :to' });
-    const g = s.buildQuery('runs', { index: 'gsi2', pk: 'DAY#x', skPrefix: 'RUN#' });
-    expect(g.IndexName).toBe('gsi2');
+    const g = s.buildQuery('ledger', { index: 'gsi1', pk: 'ACTIVITY', skPrefix: '2026-11#' });
+    expect(g.IndexName).toBe('gsi1');
     expect(g.ConsistentRead).toBeUndefined();
-    expect(g.ExpressionAttributeNames).toEqual({ '#pk': 'gsi2pk', '#sk': 'gsi2sk' });
+    expect(g.ExpressionAttributeNames).toEqual({ '#pk': 'gsi1pk', '#sk': 'gsi1sk' });
+  });
+  it('lists a whole workspace through index ws (wspk/wssk), with a cursor that carries those keys', () => {
+    const s = new DynamoDbTableStore({ tablePrefix: 'acp-x-', client: new FakeDocumentClient() });
+    const prefix = `WS#${'a'.repeat(24)}#1#`;
+    const cursor = Buffer.from(JSON.stringify({ pk: `${prefix}P`, sk: '1', wspk: prefix, wssk: 'P\u00001' })).toString('base64url');
+    const q = s.buildQuery('audit', { index: 'ws', pk: prefix, limit: 200, cursor });
+    expect(q).toMatchObject({ TableName: 'acp-x-audit', IndexName: 'workspace', KeyConditionExpression: '#pk = :pk', ExpressionAttributeNames: { '#pk': 'wspk' }, ExpressionAttributeValues: { ':pk': prefix }, Limit: 200 });
+    expect(q.ConsistentRead).toBeUndefined();
+    expect(q.ExclusiveStartKey).toEqual({ pk: `${prefix}P`, sk: '1', wspk: prefix, wssk: 'P\u00001' });
   });
   it('rejects tampered cursors', () => {
     expect(() => decodeCursor(Buffer.from('{"pk":"a","sk":"b","$where":"x"}').toString('base64url'))).toThrow('invalid cursor');
@@ -64,7 +73,7 @@ describe('DynamoDbTableStore against dynalite (DynamoDB-compatible engine)', () 
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
     const clientConfig = { endpoint: `http://127.0.0.1:${server.address().port}`, region: 'us-east-1', credentials: { accessKeyId: 'local', secretAccessKey: 'local' } };
     const raw = new DynamoDBClient(clientConfig);
-    for (const t of ['registry', 'audit', 'runs']) {
+    for (const t of ['registry', 'audit', 'ledger']) {
       await raw.send(
         new CreateTableCommand({
           TableName: `acp-t-${t}`,
@@ -82,18 +91,18 @@ describe('DynamoDbTableStore against dynalite (DynamoDB-compatible engine)', () 
   });
 
   it('enforces notExists and revision conditions', async () => {
-    await store.put('registry', { pk: 'AGENT#a', sk: 'META', revision: 1, name: 'A', optional: undefined }, notExists);
-    await expect(store.put('registry', { pk: 'AGENT#a', sk: 'META', revision: 1 }, notExists)).rejects.toBeInstanceOf(ConditionFailedError);
-    await store.put('registry', { pk: 'AGENT#a', sk: 'META', revision: 2, name: 'B' }, revisionIs(1));
-    await expect(store.put('registry', { pk: 'AGENT#a', sk: 'META', revision: 3 }, revisionIs(1))).rejects.toBeInstanceOf(ConditionFailedError);
-    expect(await store.get('registry', 'AGENT#a', 'META')).toMatchObject({ revision: 2, name: 'B' });
-    await expect(store.delete('registry', 'AGENT#a', 'META', and(attrIs('revision', 99)))).rejects.toBeInstanceOf(ConditionFailedError);
-    await store.delete('registry', 'AGENT#a', 'META', attrIs('revision', 2));
-    expect(await store.get('registry', 'AGENT#a', 'META')).toBeUndefined();
+    await store.put('registry', { pk: 'USECASE#a', sk: 'META', revision: 1, name: 'A', optional: undefined }, notExists);
+    await expect(store.put('registry', { pk: 'USECASE#a', sk: 'META', revision: 1 }, notExists)).rejects.toBeInstanceOf(ConditionFailedError);
+    await store.put('registry', { pk: 'USECASE#a', sk: 'META', revision: 2, name: 'B' }, revisionIs(1));
+    await expect(store.put('registry', { pk: 'USECASE#a', sk: 'META', revision: 3 }, revisionIs(1))).rejects.toBeInstanceOf(ConditionFailedError);
+    expect(await store.get('registry', 'USECASE#a', 'META')).toMatchObject({ revision: 2, name: 'B' });
+    await expect(store.delete('registry', 'USECASE#a', 'META', and(attrIs('revision', 99)))).rejects.toBeInstanceOf(ConditionFailedError);
+    await store.delete('registry', 'USECASE#a', 'META', attrIs('revision', 2));
+    expect(await store.get('registry', 'USECASE#a', 'META')).toBeUndefined();
   });
 
   it('queries with prefix, range, ordering, GSI and opaque pagination', async () => {
-    for (let i = 0; i < 7; i++) await store.put('audit', { pk: 'AUDIT#2026-12-02', sk: `2026-12-02T00:00:0${i}Z#e${i}`, gsi1pk: 'AGENT#x', gsi1sk: `2026-12-02T00:00:0${i}Z`, n: i });
+    for (let i = 0; i < 7; i++) await store.put('audit', { pk: 'AUDIT#2026-12-02', sk: `2026-12-02T00:00:0${i}Z#e${i}`, gsi1pk: 'USECASE#x', gsi1sk: `2026-12-02T00:00:0${i}Z`, n: i });
     await store.put('audit', { pk: 'AUDIT#2026-12-02', sk: 'Z-other', n: 99 });
     const desc = await store.query('audit', { pk: 'AUDIT#2026-12-02', skPrefix: '2026', descending: true, limit: 3 });
     expect(desc.items.map((i) => i.n)).toEqual([6, 5, 4]);
@@ -101,16 +110,16 @@ describe('DynamoDbTableStore against dynalite (DynamoDB-compatible engine)', () 
     expect(next.items.map((i) => i.n)).toEqual([3, 2, 1]);
     const range = await store.query('audit', { pk: 'AUDIT#2026-12-02', skFrom: '2026-12-02T00:00:02Z', skTo: '2026-12-02T00:00:04Z￿' });
     expect(range.items.map((i) => i.n)).toEqual([2, 3, 4]);
-    const gsi = await store.query('audit', { index: 'gsi1', pk: 'AGENT#x', skTo: '2026-12-02T00:00:01Z' });
+    const gsi = await store.query('audit', { index: 'gsi1', pk: 'USECASE#x', skTo: '2026-12-02T00:00:01Z' });
     expect(gsi.items.map((i) => i.n)).toEqual([0, 1]);
-    const gsiPage = await store.query('audit', { index: 'gsi1', pk: 'AGENT#x', limit: 4 });
-    const gsiNext = await store.query('audit', { index: 'gsi1', pk: 'AGENT#x', limit: 4, cursor: gsiPage.cursor });
+    const gsiPage = await store.query('audit', { index: 'gsi1', pk: 'USECASE#x', limit: 4 });
+    const gsiNext = await store.query('audit', { index: 'gsi1', pk: 'USECASE#x', limit: 4, cursor: gsiPage.cursor });
     expect([...gsiPage.items, ...gsiNext.items].map((i) => i.n)).toEqual([0, 1, 2, 3, 4, 5, 6]);
   });
 
   it('round-trips nested documents and numbers', async () => {
     const item = { pk: 'RUN#r', sk: 'META', limits: { maxModelCalls: 20 }, arr: [1, 'x', { y: true }], cost: 123456789, nothing: null };
-    await store.put('runs', item);
-    expect(await store.get('runs', 'RUN#r', 'META')).toEqual(item);
+    await store.put('ledger', item);
+    expect(await store.get('ledger', 'RUN#r', 'META')).toEqual(item);
   });
 });

@@ -1,24 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
-// Transport-neutral HTTP layer: routing from the canonical route table, authentication
-// kind enforcement, permission checks and the stable error shape.
-import { LIMITS, ROUTES, routeKey, type RouteDef, type ServiceName } from '@acp/contracts';
+// Transport-neutral HTTP layer: routing from the canonical route table, sign-in checks, workspace resolution,
+// permission checks and the stable error shape.
+import { LIMITS, ROUTES, WORKSPACE_HEADER, WORKSPACE_ID_REGEX, routeKey, type BuiltinRole, type RouteDef } from '@acp/contracts';
 import type { AppContext } from './ports';
 import { AcpError, StoreUnavailableError, invalid, notFound, forbidden, unauthenticated } from './errors';
-import { checkClaims, resolveHumanPrincipal, type HumanPrincipal, type VerifiedClaims, type WorkloadPrincipal } from './rbac';
-import { loadActiveConfig } from './services/config';
+import { checkClaims, principalFor, userIdOf, type HumanPrincipal, type VerifiedClaims } from './rbac';
 import { ulid } from './ids';
 
 export interface HttpRequest {
   method: string;
   path: string;
   query: Record<string, string | undefined>;
+  /** Lower-case header names. */
   headers: Record<string, string | undefined>;
   rawBody?: string;
   requestId?: string;
-  /** Set by the transport adapter from verified JWT claims (human routes). */
+  /** Set by the transport adapter from verified JWT claims. Headers are never trusted for identity. */
   claims?: VerifiedClaims;
-  /** Set by the transport adapter from the API Gateway IAM context (machine routes). */
-  workload?: WorkloadPrincipal;
 }
 
 export interface HttpResponse {
@@ -27,15 +25,38 @@ export interface HttpResponse {
   body: string;
 }
 
+/** One workspace as seen by one person: its context (storage narrowed to it) and the roles they hold there. */
+export interface WorkspaceBinding {
+  ctx: AppContext & { workspace: { workspaceId: string; name: string } };
+  roles: BuiltinRole[];
+  /** The member's verified email address, as recorded when they joined. */
+  email?: string;
+}
+
+/** Decides which workspace a request runs in. The only place tenant scope is chosen. */
+export interface Tenancy {
+  /**
+   * The workspace `requested` names, if the caller is an active member of it. With nothing requested, the
+   * caller's only workspace when they have exactly one. Undefined otherwise: never another tenant's workspace.
+   */
+  resolve(root: AppContext, claims: VerifiedClaims, requested: string | undefined): Promise<WorkspaceBinding | undefined>;
+}
+
 export interface RouteContext {
+  /** Shared, unscoped context. Account routes use it; workspace routes should not need it. */
+  root: AppContext;
+  /** The context to work in: the workspace's for workspace routes, the root for account routes. */
   ctx: AppContext;
   req: HttpRequest;
   route: RouteDef;
   params: Record<string, string>;
   body: Record<string, unknown>;
   requestId: string;
+  account: { userId: string; claims: VerifiedClaims };
+  tenancy: Tenancy;
+  /** Set on workspace routes. */
   human?: HumanPrincipal;
-  workload?: WorkloadPrincipal;
+  binding?: WorkspaceBinding;
 }
 
 export type RouteResult = { status?: number; data?: unknown; meta?: Record<string, unknown>; raw?: { body: string; contentType: string; filename?: string } };
@@ -85,22 +106,33 @@ export function errorResponse(err: AcpError, requestId: string): HttpResponse {
 }
 
 export interface RouterOptions {
-  service?: ServiceName;
   handlers: Partial<Record<string, RouteHandler>>;
+  tenancy: Tenancy;
   claimsExpectation?: { issuer?: string; clientId?: string | string[] };
 }
 
-/** Builds a request dispatcher for a service (or all services in local mode). */
-export function createRouter(ctx: AppContext, opts: RouterOptions) {
+/** The workspace id a request names, or undefined. A malformed id is a 422, never a lookup. */
+export function requestedWorkspace(req: HttpRequest): string | undefined {
+  const id = req.headers[WORKSPACE_HEADER];
+  if (id === undefined || id === '') return undefined;
+  if (!WORKSPACE_ID_REGEX.test(id)) throw invalid('invalid workspace id');
+  return id;
+}
+
+/** Builds the request dispatcher. `root` is the shared context; handlers for workspace routes never receive it as `ctx`. */
+export function createRouter(root: AppContext, opts: RouterOptions) {
   return async function handle(req: HttpRequest): Promise<HttpResponse> {
     const requestId = req.requestId ?? ulid();
     try {
       const match = matchRoute(req.method.toUpperCase(), req.path);
       if (match === 'method_not_allowed') throw new AcpError('not_found', 'method not allowed', { status: 405 });
-      if (!match || (opts.service && match.route.service !== opts.service)) throw notFound('route');
+      if (!match) throw notFound('route');
       const { route, params } = match;
       const handler = opts.handlers[routeKey(route)];
       if (!handler) throw new AcpError('not_found', 'route not implemented');
+      // Who is asking is settled before anything they sent is read.
+      if (!req.claims) throw unauthenticated();
+      checkClaims(req.claims, { ...opts.claimsExpectation, now: root.clock.now() });
       if (req.rawBody && Buffer.byteLength(req.rawBody) > LIMITS.requestBodyBytes) throw new AcpError('payload_too_large', 'request body too large');
       let body: Record<string, unknown> = {};
       if (req.rawBody && req.rawBody.length > 0) {
@@ -112,17 +144,17 @@ export function createRouter(ctx: AppContext, opts: RouterOptions) {
           throw invalid('request body must be a JSON object');
         }
       }
-      const rc: RouteContext = { ctx, req, route, params, body, requestId };
-      if (route.auth === 'jwt') {
-        if (!req.claims) throw unauthenticated();
-        checkClaims(req.claims, { ...opts.claimsExpectation, now: ctx.clock.now() });
-        const config = await loadActiveConfig(ctx);
-        rc.human = resolveHumanPrincipal(req.claims, config.roles);
+      const account = { userId: userIdOf(req.claims), claims: req.claims };
+      const rc: RouteContext = { root, ctx: root, req, route, params, body, requestId, account, tenancy: opts.tenancy };
+      if (route.scope === 'workspace') {
+        const requested = requestedWorkspace(req);
+        const binding = await opts.tenancy.resolve(root, req.claims, requested);
+        // Not a member, suspended or deleted all look the same: the workspace is not there for this person.
+        if (!binding) throw requested ? notFound('workspace') : new AcpError('workspace_required', 'choose a workspace: send its id in the x-acp-workspace header', { status: 400 });
+        rc.binding = binding;
+        rc.ctx = binding.ctx;
+        rc.human = principalFor({ userId: account.userId, email: binding.email }, binding.roles);
         if (route.permission && !rc.human.permissions.has(route.permission)) throw forbidden(`missing permission ${route.permission}`);
-      } else {
-        // Machine routes: human JWTs never grant model/tool invocation.
-        if (!req.workload) throw unauthenticated('AWS SigV4 workload authentication required');
-        rc.workload = req.workload;
       }
       const result = await handler(rc);
       if (result.raw) {
@@ -138,9 +170,22 @@ export function createRouter(ctx: AppContext, opts: RouterOptions) {
       if (known) return errorResponse(known, requestId);
       // Log the error class and code location only (messages may contain request data).
       const where = e instanceof Error ? (e.stack ?? '').split('\n').slice(1, 3).map((l) => l.trim().replace(/\(.*[\\/]/, '(')).join(' | ') : '';
-      ctx.log.error('unhandled error', { requestId, error: e instanceof Error ? e.name : 'unknown', where });
+      root.log.error('unhandled error', { requestId, error: e instanceof Error ? e.name : 'unknown', where });
       return errorResponse(new AcpError('internal_error', 'internal error'), requestId);
     }
+  };
+}
+
+/**
+ * Tenancy for a context that already is one workspace (tests, the local server and the demo, where the
+ * workspace is chosen before the router runs). `rolesOf` returns the caller's roles, or undefined for a stranger.
+ */
+export function singleWorkspace(ctx: AppContext, rolesOf: (claims: VerifiedClaims) => { roles: BuiltinRole[]; email?: string } | undefined, workspace = { workspaceId: 'local', name: 'Local workspace' }): Tenancy {
+  return {
+    async resolve(_root, claims) {
+      const who = rolesOf(claims);
+      return who ? { ctx: { ...ctx, workspace: ctx.workspace ?? workspace }, roles: who.roles, email: who.email } : undefined;
+    },
   };
 }
 

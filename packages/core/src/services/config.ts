@@ -1,25 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// Markdown configuration store: immutable revisions in blob storage, a single
-// conditionally-updated active manifest pointer, validation, activation and export.
-import {
-  type AgentCardDocument,
-  type BudgetsDocument,
-  type ConfigDocumentMeta,
-  type ConfigManifest,
-  type DashboardDocument,
-  type DeploymentSettingsDocument,
-  type EvaluationTemplateDocument,
-  type ModelCatalogueDocument,
-  type OrganisationDocument,
-  type PermissionsBoundaryDocument,
-  type PolicySetDocument,
-  type RolesDocument,
-  type ToolCatalogueDocument,
-  type AgentPermissionsDocument,
-  type ValidationIssue,
-  type ConfigKind,
-} from '@acp/contracts';
-import { validateMarkdown, validateSnapshot, type ValidatedDocument, kindForDocId } from '@acp/config';
+// Versioned Markdown documents: immutable revisions in blob storage and a single conditionally-updated
+// manifest that names the current revision of each settings document. This is storage, not a user-facing
+// feature: people change settings through forms, and every change is kept as a revision they can export.
+import { type BudgetsDocument, type ConfigDocumentMeta, type ConfigManifest, type OrganisationDocument, type RulesDocument, type UseCaseCardDocument, type ValidationIssue } from '@acp/contracts';
+import { validateMarkdown, validateSnapshot, type ValidatedDocument } from '@acp/config';
 import type { AppContext } from '../ports';
 import { AcpError, StoreUnavailableError, conflict, contention, invalid, notFound } from '../errors';
 import { pad } from '../ids';
@@ -35,16 +19,8 @@ export interface ActiveConfig {
   manifest: ConfigManifest;
   documents: Map<string, ValidatedDocument>;
   organisation: OrganisationDocument;
-  models: ModelCatalogueDocument;
-  tools: ToolCatalogueDocument;
   budgets: BudgetsDocument;
-  roles: RolesDocument;
-  deployment: DeploymentSettingsDocument;
-  boundary: PermissionsBoundaryDocument;
-  policies: PolicySetDocument[];
-  permissions(id: string): AgentPermissionsDocument | undefined;
-  evaluation(id: string): EvaluationTemplateDocument | undefined;
-  dashboard(id: string): DashboardDocument | undefined;
+  rules: RulesDocument;
 }
 
 const blobKey = (docId: string, revision: number, hash: string) => `config/${docId}/${pad(revision)}-${hash}.md`;
@@ -72,13 +48,13 @@ export async function getManifest(ctx: AppContext): Promise<ConfigManifest | und
 /** Loads a document revision by docId/revision, verifying its content hash. */
 export async function loadRevision(ctx: AppContext, docId: string, revision: number, expectedHash?: string): Promise<{ doc: ValidatedDocument; markdown: string; meta: ConfigDocumentMeta }> {
   const meta = await ctx.store.get('config', `DOC#${docId}`, `REV#${pad(revision)}`);
-  if (!meta) throw notFound(`config revision ${docId}@${revision}`);
+  if (!meta) throw notFound(`revision ${docId}@${revision}`);
   const hash = meta.hash as string;
   if (expectedHash && expectedHash !== hash) throw new AcpError('config_invalid', `hash mismatch for ${docId}@${revision}`, { status: 503 });
-  const cached = docCache.get(hash);
   const markdown = await ctx.blobs.get(meta.blobKey as string);
   if (markdown === undefined) throw new AcpError('config_unavailable', `content missing for ${docId}@${revision}`);
-  if (cached) return { doc: cached, markdown, meta: toMeta(meta) };
+  // What was read is always verified against the recorded hash, even when the parsed document is already cached:
+  // the text is handed back to the caller.
   const result = validateMarkdown(markdown);
   if (!result.valid || !result.document || result.document.hash !== hash) {
     throw new AcpError('config_invalid', `stored document ${docId}@${revision} failed verification`, { status: 503 });
@@ -88,7 +64,8 @@ export async function loadRevision(ctx: AppContext, docId: string, revision: num
   return { doc: result.document, markdown, meta: toMeta(meta) };
 }
 
-async function loadDocByHash(ctx: AppContext, docId: string, revision: number, hash: string): Promise<ValidatedDocument> {
+/** A document's parsed content by its immutable hash (no storage read when it is cached). */
+export async function loadDocByHash(ctx: AppContext, docId: string, revision: number, hash: string): Promise<ValidatedDocument> {
   const cached = docCache.get(hash);
   if (cached) return cached;
   return (await loadRevision(ctx, docId, revision, hash)).doc;
@@ -97,41 +74,25 @@ async function loadDocByHash(ctx: AppContext, docId: string, revision: number, h
 function buildActive(manifest: ConfigManifest, documents: Map<string, ValidatedDocument>): ActiveConfig {
   const req = <T>(id: string): T => {
     const d = documents.get(id);
-    if (!d) throw new AcpError('config_unavailable', `active configuration lacks ${id}`);
+    if (!d) throw new AcpError('config_unavailable', `workspace settings lack ${id}`);
     return d.data as T;
   };
-  const policies = [...documents.values()].filter((d) => d.kind === 'PolicySet').map((d) => d.data as unknown as PolicySetDocument);
-  return {
-    revision: manifest.revision,
-    manifest,
-    documents,
-    organisation: req('organisation'),
-    models: req('models'),
-    tools: req('tools'),
-    budgets: req('budgets'),
-    roles: req('roles'),
-    deployment: req('deployment'),
-    boundary: req('permissions-boundary'),
-    policies,
-    permissions: (id) => documents.get(`permissions.${id}`)?.data as AgentPermissionsDocument | undefined,
-    evaluation: (id) => documents.get(`evaluation.${id}`)?.data as EvaluationTemplateDocument | undefined,
-    dashboard: (id) => documents.get(`dashboard.${id}`)?.data as DashboardDocument | undefined,
-  };
+  return { revision: manifest.revision, manifest, documents, organisation: req('organisation'), budgets: req('budgets'), rules: req('rules') };
 }
 
 /**
- * Reads the active manifest from authoritative storage (strongly consistent) on every
- * call and resolves documents by immutable hash. Fails closed on any inconsistency.
+ * Reads the manifest from authoritative storage (strongly consistent) on every call and resolves
+ * documents by immutable hash. Fails closed on any inconsistency.
  */
 export async function loadActiveConfig(ctx: AppContext): Promise<ActiveConfig> {
   let manifest: ConfigManifest | undefined;
   try {
     manifest = await getManifest(ctx);
   } catch (e) {
-    if (e instanceof StoreUnavailableError) throw new AcpError('config_unavailable', 'configuration store unavailable');
+    if (e instanceof StoreUnavailableError) throw new AcpError('config_unavailable', 'settings store unavailable');
     throw e;
   }
-  if (!manifest) throw new AcpError('config_unavailable', 'no active configuration; run installation seeding');
+  if (!manifest) throw new AcpError('config_unavailable', 'this workspace has no settings yet');
   const documents = new Map<string, ValidatedDocument>();
   try {
     await Promise.all(
@@ -141,24 +102,18 @@ export async function loadActiveConfig(ctx: AppContext): Promise<ActiveConfig> {
     );
   } catch (e) {
     if (e instanceof AcpError) throw e;
-    throw new AcpError('config_unavailable', 'configuration could not be verified');
+    throw new AcpError('config_unavailable', 'settings could not be verified');
   }
   return buildActive(manifest, documents);
 }
 
-/** Stores a new immutable draft revision of a document. */
-export async function uploadRevision(
-  ctx: AppContext,
-  markdown: string,
-  author: string,
-  opts: { expectedDocId?: string; allowAgentCard?: boolean } = {},
-): Promise<{ meta: ConfigDocumentMeta; doc: ValidatedDocument; issues: ValidationIssue[] }> {
+/** Stores a new immutable revision of a document. It takes effect only when the manifest names it. */
+export async function uploadRevision(ctx: AppContext, markdown: string, author: string, opts: { expectedDocId?: string } = {}): Promise<{ meta: ConfigDocumentMeta; doc: ValidatedDocument; issues: ValidationIssue[] }> {
   const result = validateMarkdown(markdown);
-  if (!result.valid || !result.document) throw invalid('document failed validation', { issues: result.issues });
+  if (!result.valid || !result.document) throw invalid('some details are not valid', { issues: result.issues });
   const doc = result.document;
   if (opts.expectedDocId && doc.docId !== opts.expectedDocId) throw invalid(`document id ${doc.docId} does not match ${opts.expectedDocId}`);
-  if (doc.kind === 'AgentCard' && !opts.allowAgentCard) throw invalid('Agent Cards are managed through the agent registry API');
-  if (doc.kind === 'Release') throw invalid('Release documents are created through the release API');
+  if (doc.kind === 'ScenarioProfile') throw invalid('scenario profiles belong to demo content files, not to a workspace');
   return retryOnConflict(
     async () => {
       const head = await ctx.store.get('config', `DOC#${doc.docId}`, 'HEAD');
@@ -177,22 +132,7 @@ export async function uploadRevision(
         {
           type: 'put',
           table: 'config',
-          item: {
-            pk: `DOC#${doc.docId}`,
-            sk: `REV#${pad(revision)}`,
-            docId: doc.docId,
-            kind: doc.kind,
-            schemaVersion: doc.schemaVersion,
-            revision,
-            hash: doc.hash,
-            author,
-            createdAt: now,
-            status: 'draft',
-            sizeBytes: doc.sizeBytes,
-            blobKey: key,
-            gsi1pk: 'DOCS',
-            gsi1sk: doc.docId,
-          },
+          item: { pk: `DOC#${doc.docId}`, sk: `REV#${pad(revision)}`, docId: doc.docId, kind: doc.kind, schemaVersion: doc.schemaVersion, revision, hash: doc.hash, author, createdAt: now, status: 'draft', sizeBytes: doc.sizeBytes, blobKey: key },
           condition: notExists,
         },
       ]);
@@ -200,15 +140,8 @@ export async function uploadRevision(
       const meta = toMeta({ docId: doc.docId, kind: doc.kind, schemaVersion: 1, revision, hash: doc.hash, author, createdAt: now, status: 'draft', sizeBytes: doc.sizeBytes });
       return { meta, doc, issues: result.issues };
     },
-    { attempts: 5, exhausted: () => contention('concurrent revision upload; retry') },
+    { attempts: 5, exhausted: () => contention('saved at the same time as another change; try again') },
   );
-}
-
-export async function listRevisions(ctx: AppContext, docId: string): Promise<ConfigDocumentMeta[]> {
-  const items = await queryAll(ctx.store, 'config', { pk: `DOC#${docId}`, skPrefix: 'REV#', descending: true }, 1000);
-  const manifest = await getManifest(ctx);
-  const active = manifest?.documents[docId]?.revision;
-  return items.map((i) => ({ ...toMeta(i), status: i.revision === active ? 'active' : (i.revision as number) < (active ?? 0) ? 'superseded' : 'draft' }));
 }
 
 export interface ActivationCandidate {
@@ -216,112 +149,48 @@ export interface ActivationCandidate {
   revision: number;
 }
 
-export interface ValidationReport {
-  valid: boolean;
-  issues: ValidationIssue[];
-  impact: { affectedAgents: string[]; summary: string[] };
-  diff: Array<{ docId: string; lines: DiffLine[] }>;
-}
-export interface DiffLine {
-  op: ' ' | '+' | '-';
-  text: string;
-}
-
-/** Minimal LCS line diff (bounded). */
-export function lineDiff(a: string, b: string, max = 3000): DiffLine[] {
-  const x = a.split('\n').slice(0, max);
-  const y = b.split('\n').slice(0, max);
-  const n = x.length;
-  const m = y.length;
-  const dp: Uint32Array[] = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
-  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) dp[i]![j] = x[i] === y[j] ? dp[i + 1]![j + 1]! + 1 : Math.max(dp[i + 1]![j]!, dp[i]![j + 1]!);
-  const out: DiffLine[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < n && j < m) {
-    if (x[i] === y[j]) {
-      out.push({ op: ' ', text: x[i]! });
-      i++;
-      j++;
-    } else if (dp[i + 1]![j]! >= dp[i]![j + 1]!) out.push({ op: '-', text: x[i++]! });
-    else out.push({ op: '+', text: y[j++]! });
-  }
-  while (i < n) out.push({ op: '-', text: x[i++]! });
-  while (j < m) out.push({ op: '+', text: y[j++]! });
-  return out;
-}
-
-/** Loads current Agent Cards of all non-retired registered agents. */
-async function registeredCards(ctx: AppContext): Promise<AgentCardDocument[]> {
-  const agents = await queryAll(ctx.store, 'registry', { index: 'gsi1', pk: 'AGENTS' }, 5000);
-  const cards: AgentCardDocument[] = [];
-  for (const a of agents) {
+/** Current cards of all registered use cases that are not retired. */
+async function registeredCards(ctx: AppContext): Promise<UseCaseCardDocument[]> {
+  const useCases = await queryAll(ctx.store, 'registry', { index: 'gsi1', pk: 'USECASES' }, 5000);
+  const cards: UseCaseCardDocument[] = [];
+  for (const a of useCases) {
     if (a.state === 'retired') continue;
-    const { doc } = await loadRevision(ctx, `agent-card.${a.agentId as string}`, a.cardRevision as number, a.cardHash as string);
-    cards.push(doc.data as unknown as AgentCardDocument);
+    cards.push((await loadDocByHash(ctx, `use-case-card.${a.useCaseId as string}`, a.cardRevision as number, a.cardHash as string)).data as unknown as UseCaseCardDocument);
   }
   return cards;
 }
 
-/** Validates a candidate snapshot (active documents with candidates substituted). */
-export async function validateCandidates(ctx: AppContext, candidates: ActivationCandidate[]): Promise<ValidationReport> {
+/** Checks the settings as they would be with the candidates in place (for example: no card left in a removed business unit). */
+export async function validateCandidates(ctx: AppContext, candidates: ActivationCandidate[]): Promise<{ valid: boolean; issues: ValidationIssue[] }> {
   const manifest = await getManifest(ctx);
   const documents = new Map<string, ValidatedDocument>();
   if (manifest) {
     for (const [docId, ref] of Object.entries(manifest.documents)) documents.set(docId, await loadDocByHash(ctx, docId, ref.revision, ref.hash));
   }
-  const diff: ValidationReport['diff'] = [];
   const issues: ValidationIssue[] = [];
-  const changedKinds = new Set<ConfigKind>();
   for (const c of candidates) {
-    const { doc, markdown } = await loadRevision(ctx, c.docId, c.revision);
-    if (doc.kind === 'AgentCard' || doc.kind === 'Release') {
-      issues.push({ path: c.docId, message: `${doc.kind} documents are not activated through the configuration manifest`, severity: 'error' });
+    const { doc } = await loadRevision(ctx, c.docId, c.revision);
+    if (doc.kind === 'UseCaseCard') {
+      issues.push({ path: c.docId, message: 'use-case cards are saved through the register', severity: 'error' });
       continue;
     }
-    const activeRef = manifest?.documents[c.docId];
-    const before = activeRef ? (await loadRevision(ctx, c.docId, activeRef.revision)).markdown : '';
-    diff.push({ docId: c.docId, lines: lineDiff(before, markdown) });
     documents.set(c.docId, doc);
-    changedKinds.add(doc.kind);
     issues.push(...doc.issues.map((i) => ({ ...i, path: `${c.docId}${i.path === '/' ? '' : i.path}` })));
   }
-  const cards = await registeredCards(ctx);
-  issues.push(...validateSnapshot(documents, cards));
-  const affected = new Set<string>();
-  const summary: string[] = [];
-  for (const kind of changedKinds) {
-    if (kind === 'PolicySet' || kind === 'Budgets' || kind === 'Organisation' || kind === 'DeploymentSettings' || kind === 'PermissionsBoundary') {
-      cards.forEach((c) => affected.add(c.id));
-      summary.push(`${kind} change applies to all registered agents in scope; future coverage is not guaranteed by preview`);
-    } else if (kind === 'ModelCatalogue' || kind === 'ToolCatalogue') {
-      const field = kind === 'ModelCatalogue' ? 'modelRefs' : 'toolRefs';
-      cards.forEach((c) => (c[field] as string[]).length && affected.add(c.id));
-      summary.push(`${kind} change affects agents referencing catalogue entries`);
-    } else if (kind === 'AgentPermissions') {
-      cards.filter((c) => candidates.some((x) => x.docId === `permissions.${c.permissionsRef}`)).forEach((c) => affected.add(c.id));
-      summary.push('Permissions change requires an explicit IAM apply per stage; reconciliation will report drift until applied');
-    } else summary.push(`${kind} change`);
-  }
-  return { valid: !issues.some((i) => i.severity === 'error'), issues, impact: { affectedAgents: [...affected].sort(), summary }, diff };
+  issues.push(...validateSnapshot(documents, await registeredCards(ctx)));
+  return { valid: !issues.some((i) => i.severity === 'error'), issues };
 }
 
 /**
- * Activates candidate revisions by conditionally replacing the single manifest pointer.
+ * Puts candidate revisions into effect by conditionally replacing the single manifest pointer.
  * `expectedManifestRevision` provides optimistic concurrency (409 on conflict).
  */
-export async function activate(
-  ctx: AppContext,
-  candidates: ActivationCandidate[],
-  expectedManifestRevision: number,
-  actor: string,
-  opts: { requestId?: string; reason?: string } = {},
-): Promise<ConfigManifest> {
+export async function activate(ctx: AppContext, candidates: ActivationCandidate[], expectedManifestRevision: number, actor: string, opts: { requestId?: string; reason?: string } = {}): Promise<ConfigManifest> {
   const report = await validateCandidates(ctx, candidates);
-  if (!report.valid) throw invalid('candidate configuration is invalid', { issues: report.issues });
+  if (!report.valid) throw invalid(report.issues.find((i) => i.severity === 'error')?.message ?? 'settings are not valid', { issues: report.issues });
   const current = await getManifest(ctx);
   const currentRevision = current?.revision ?? 0;
-  if (currentRevision !== expectedManifestRevision) throw conflict(`manifest revision is ${currentRevision}, expected ${expectedManifestRevision}`, { currentRevision });
+  if (currentRevision !== expectedManifestRevision) throw conflict('settings were changed by someone else; reload and try again', { currentRevision });
   const documents = { ...(current?.documents ?? {}) };
   const changes: Array<{ docId: string; beforeHash?: string; afterHash: string }> = [];
   for (const c of candidates) {
@@ -338,22 +207,44 @@ export async function activate(
       { type: 'put', table: 'config', item: { pk: 'MANIFEST', sk: 'ACTIVE', ...manifest }, condition: revisionIs(currentRevision) },
       { type: 'put', table: 'config', item: { pk: 'MANIFEST', sk: `REV#${pad(revision)}`, ...manifest, changes }, condition: notExists },
     ]),
-    () => conflict('configuration was activated concurrently; reload and retry'),
+    () => conflict('settings were changed by someone else; reload and try again'),
   );
   for (const ch of changes) {
     await audit(ctx, {
       actor: { type: actor === 'system' ? 'system' : 'human', id: actor },
-      action: 'config.activate',
-      target: { type: 'config', id: ch.docId },
+      action: `settings.${ch.docId}.change`,
+      target: { type: 'settings', id: ch.docId },
       outcome: 'success',
       beforeHash: ch.beforeHash,
       afterHash: ch.afterHash,
-      policyRevision: revision,
       requestId: opts.requestId,
       reason: opts.reason,
+      details: { revision: documents[ch.docId]!.revision },
     });
   }
   return manifest;
+}
+
+/**
+ * Saves one settings document and puts it into effect in a single step. `expectedRevision` is the revision of
+ * that document the editor started from (409 when someone else changed it first). Returns the new revision.
+ */
+export async function putDocument(ctx: AppContext, docId: string, markdown: string, expectedRevision: number | undefined, actor: string, opts: { requestId?: string } = {}): Promise<number> {
+  const before = await getManifest(ctx);
+  const current = before?.documents[docId]?.revision ?? 0;
+  if (expectedRevision !== undefined && expectedRevision !== current) throw conflict('this was changed by someone else; reload and try again', { currentRevision: current });
+  const { meta } = await uploadRevision(ctx, markdown, actor, { expectedDocId: docId });
+  // Another settings document may change in between; that is not a conflict for this one, so retry on the new manifest.
+  for (let attempt = 0; ; attempt++) {
+    const manifest = await getManifest(ctx);
+    if ((manifest?.documents[docId]?.revision ?? 0) !== current) throw conflict('this was changed by someone else; reload and try again');
+    try {
+      await activate(ctx, [{ docId, revision: meta.revision }], manifest?.revision ?? 0, actor, opts);
+      return meta.revision;
+    } catch (e) {
+      if (!(e instanceof AcpError) || e.code !== 'conflict' || attempt >= 3) throw e;
+    }
+  }
 }
 
 /** Idempotent seeding: uploads and activates only documents missing from the manifest. */
@@ -364,19 +255,19 @@ export async function seedDefaults(ctx: AppContext, sources: Array<{ docId: stri
   if (missing.length === 0) return { seeded: [], skipped };
   const candidates: ActivationCandidate[] = [];
   for (const s of missing) {
-    // Reuse an existing identical draft revision if a previous seed attempt was interrupted.
-    const revs = await listRevisions(ctx, s.docId);
+    // Reuse an existing identical revision if a previous attempt was interrupted.
+    const revs = await queryAll(ctx.store, 'config', { pk: `DOC#${s.docId}`, skPrefix: 'REV#' }, 1000);
     const parsed = validateMarkdown(s.markdown);
     if (!parsed.valid || !parsed.document) throw invalid(`default ${s.docId} is invalid`, { issues: parsed.issues });
     const existing = revs.find((r) => r.hash === parsed.document!.hash);
-    const meta = existing ?? (await uploadRevision(ctx, s.markdown, actor, { expectedDocId: s.docId })).meta;
-    candidates.push({ docId: s.docId, revision: meta.revision });
+    const revision = existing ? (existing.revision as number) : (await uploadRevision(ctx, s.markdown, actor, { expectedDocId: s.docId })).meta.revision;
+    candidates.push({ docId: s.docId, revision });
   }
-  await activate(ctx, candidates, manifest?.revision ?? 0, actor, { reason: 'seed missing defaults' });
+  await activate(ctx, candidates, manifest?.revision ?? 0, actor, { reason: 'first set-up' });
   return { seeded: missing.map((m) => m.docId), skipped };
 }
 
-/** Exports all active documents as Markdown. */
+/** Exports the current settings documents as Markdown. */
 export async function exportActive(ctx: AppContext): Promise<Array<{ docId: string; revision: number; hash: string; markdown: string }>> {
   const manifest = await getManifest(ctx);
   if (!manifest) return [];
@@ -386,12 +277,4 @@ export async function exportActive(ctx: AppContext): Promise<Array<{ docId: stri
     out.push({ docId, revision: ref.revision, hash: ref.hash, markdown });
   }
   return out;
-}
-
-export function activationPermissionFor(docId: string): 'config.activate.policy' | 'config.activate.budget' | 'config.activate.models' | null {
-  const kind = kindForDocId(docId);
-  if (kind === 'PolicySet') return 'config.activate.policy';
-  if (kind === 'Budgets') return 'config.activate.budget';
-  if (kind === 'ModelCatalogue') return 'config.activate.models';
-  return null;
 }

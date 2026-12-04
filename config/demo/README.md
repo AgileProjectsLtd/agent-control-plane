@@ -1,13 +1,28 @@
-# Interactive demo content (fictional)
+# Demo content (made up)
 
-Synthetic configuration for the optional interactive demo. **Everything here is fictional**: the company, people, agents,
-models, prices, records and benefits. It is accepted only by installations with `deployment.demoMode: true` and is never
-part of a customer installation.
+Everything in this directory is made up for the interactive demo and for local development: the organisation, the
+people, the use cases, the figures and the benefits. None of it describes a real organisation or a real system, and
+every figure built from it is stored with the source `synthetic-demo`.
 
-| Path | Contents |
+The demo organisation is **Riverbend Health**, a regional hospital and aged-care provider with about 2,000 staff that
+keeps its accounts in Australian dollars.
+
+| Path | What it holds |
 |---|---|
-| `config/` | Organisation, deployment (demo mode), fictional model catalogue with simulated prices, synthetic tools, demo enterprise baseline policy, budgets, roles (identical to the product defaults), permissions boundary, dashboards, evaluation templates |
-| `agents/` | 16 Agent Cards |
-| `scenarios/` | 16 typed `ScenarioProfile` documents used by the external synthetic scenario driver |
-| `people.json` | Fictional people: the four demo actors (CEO, CFO, CTO, Compliance) and agent owners |
-| `seed.json` | Baseline seeding plan: fixed virtual epoch, candidate release, benefit evidence, pending approvals |
+| `organisation.md` | The organisation's name, currency and business units |
+| `rules.md` | Which rules are switched on |
+| `budgets.md` | Monthly limits for the organisation and for some use cases |
+| `use-cases/` | One card for each AI use case in the register |
+| `scenarios/` | One profile for each use case that has monthly usage and cost: the ranges the made-up figures fall in |
+| `people.json` | The people in the demo workspace. Six of them (`demo-ceo`, `demo-cfo`, `demo-cto`, `demo-compliance`, `demo-owner`, `demo-administrator`) are the people a visitor can act as; the others own use cases |
+| `seed.json` | What has happened to each use case (registered, assessed, approved, paused and so on, and how many days ago), and the benefits that have been claimed |
+
+`packages/demo` reads these files and builds the demo workspace by calling the same services the product uses, so the
+register, approvals, figures and audit trail are in the state a real workspace would be in. Monthly figures end in the
+month the workspace is built.
+
+Check the directory with:
+
+```bash
+pnpm validate-config
+```

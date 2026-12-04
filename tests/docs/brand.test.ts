@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Brand assets: SVG sources are canonical; console copies must match them byte for byte.
 import { describe, expect, it } from 'vitest';
 import { readFileSync, existsSync } from 'node:fs';

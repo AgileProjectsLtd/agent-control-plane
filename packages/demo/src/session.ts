@@ -188,14 +188,15 @@ export class DemoSessions {
     await this.revokeWorkspace(session.workspaceId);
   }
 
-  /** Per-workspace rate limit by real minute; separate budgets for ticks and other requests. */
-  async rateLimit(workspaceId: string, kind: 'tick' | 'request'): Promise<void> {
+  /** Per-workspace request rate limit by real minute. */
+  async rateLimit(workspaceId: string): Promise<void> {
     const minute = this.now().toISOString().slice(0, 16);
-    const limit = kind === 'tick' ? this.limits.ticksPerMinutePerWorkspace : this.limits.requestsPerMinutePerWorkspace;
+    const kind = 'request';
+    const limit = this.limits.requestsPerMinutePerWorkspace;
     for (let attempt = 0; attempt < 6; attempt++) {
       const c = await this.store.get('registry', `DEMORATE#${workspaceId}#${minute}`, kind);
       const n = (c?.n as number | undefined) ?? 0;
-      if (n >= limit) throw new AcpError('rate_limited', kind === 'tick' ? 'Simulation is advancing as fast as allowed.' : 'Too many requests; slow down.');
+      if (n >= limit) throw new AcpError('rate_limited', 'Too many requests; slow down.');
       try {
         await this.store.put('registry', { pk: `DEMORATE#${workspaceId}#${minute}`, sk: kind, n: n + 1, revision: ((c?.revision as number) ?? 0) + 1, ttl: epoch(this.now()) + 300 }, revisionIs((c?.revision as number) ?? 0));
         return;

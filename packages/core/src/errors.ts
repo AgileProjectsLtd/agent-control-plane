@@ -4,29 +4,19 @@ import type { ReasonCode } from '@acp/contracts';
 const STATUS: Partial<Record<ReasonCode, number>> = {
   unauthenticated: 401,
   not_found: 404,
-  run_not_found: 404,
-  unsupported_tool: 404,
   conflict: 409,
-  idempotency_conflict: 409,
-  approval_not_pending: 409,
   validation_failed: 422,
-  invalid_tool_input: 422,
   config_invalid: 422,
-  unsupported_input: 422,
   payload_too_large: 413,
   rate_limited: 429,
-  budget_exceeded: 429,
-  budget_contention: 429,
-  run_limit_exceeded: 429,
-  concurrency_limit_exceeded: 429,
+  rule_blocked: 409,
+  workspace_required: 400,
   dependency_unavailable: 503,
   config_unavailable: 503,
-  provider_error: 502,
-  outcome_unknown: 502,
   internal_error: 500,
 };
 
-const RETRYABLE = new Set<ReasonCode>(['rate_limited', 'budget_contention', 'dependency_unavailable', 'config_unavailable', 'concurrency_limit_exceeded']);
+const RETRYABLE = new Set<ReasonCode>(['rate_limited', 'dependency_unavailable', 'config_unavailable']);
 
 export class AcpError extends Error {
   readonly status: number;
@@ -50,8 +40,16 @@ export const forbidden = (message = 'forbidden') => new AcpError('forbidden', me
 export const conflict = (message: string, details?: unknown) => new AcpError('conflict', message, { status: 409, details });
 export const invalid = (message: string, details?: unknown) => new AcpError('validation_failed', message, { status: 422, details });
 export const unauthenticated = (message = 'authentication required') => new AcpError('unauthenticated', message, { status: 401 });
+/** A switched-on rule stops this step. `ruleId` names it so the console can explain and link to the rule. */
+export const ruleBlocked = (ruleId: string, message: string) => new AcpError('rule_blocked', message, { status: 409, details: { ruleId } });
 /** Optimistic-concurrency retries exhausted: a retryable 409. */
 export const contention = (message: string) => new AcpError('conflict', message, { status: 409, retryable: true });
+
+/**
+ * For an error about an identifier that was not recognised: names it when it is shaped like an identifier.
+ * Anything else a caller sent in its place (free text, an object, nothing at all) is not repeated back.
+ */
+export const namedId = (v: unknown): string => (typeof v === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(v) ? ` "${v}"` : '');
 
 /** Thrown by stores when a condition fails. Never exposed directly to clients. */
 export class ConditionFailedError extends Error {

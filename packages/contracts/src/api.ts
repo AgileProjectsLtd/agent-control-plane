@@ -1,24 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
-// Wire types for the human (/api/v1), machine (/agent/v1) and deployment (/deploy/v1) APIs.
+// Wire types for the API (/api/v1).
 import type {
-  AccessProfile,
-  ActionState,
-  AgentState,
+  ActivitySource,
+  ApprovalKind,
   ApprovalState,
   BenefitState,
   BenefitType,
-  Capability,
+  BuiltinRole,
   CoverageLevel,
+  Currency,
+  DataCategory,
   Permission,
-  PolicyEffect,
   ReasonCode,
   RiskLevel,
-  RunState,
-  Stage,
-  VersionState,
-  BuiltinRole,
+  RuleId,
+  SetupStep,
+  UseCaseState,
+  UseCaseType,
 } from './vocabulary';
-import type { AgentCardDocument } from './generated/config-types';
+import type { OrganisationDocument, UseCaseCardDocument } from './generated/config-types';
 
 export interface ApiError {
   error: { code: ReasonCode; message: string; requestId: string; retryable: boolean; details?: unknown };
@@ -32,267 +32,204 @@ export interface ItemResponse<T> {
   meta?: Record<string, unknown>;
 }
 
+// ---------------- account and workspace ----------------
+
+export interface ServiceInfo {
+  name: string;
+  version: string;
+  /** Exact source commit of the running build, when known. */
+  sourceCommit?: string;
+  /** True only for the synthetic demo. */
+  demo: boolean;
+}
+
+export interface WorkspaceSummary {
+  workspaceId: string;
+  name: string;
+  roles: BuiltinRole[];
+}
+
+export interface InvitationView {
+  invitationId: string;
+  workspaceId: string;
+  workspaceName: string;
+  email: string;
+  roles: BuiltinRole[];
+  invitedBy: string;
+  invitedAt: string;
+  expiresAt: string;
+}
+
+/** The signed-in person, the workspaces they belong to and, when one is selected, what they can do in it. */
 export interface MeResponse {
   userId: string;
   email?: string;
-  groups: string[];
-  roles: BuiltinRole[];
-  permissions: Permission[];
-  businessUnits: string[] | '*';
-  installation: InstallationStatus;
+  workspaces: WorkspaceSummary[];
+  /** Invitations waiting for this person's email address. */
+  invitations: InvitationView[];
+  /** Present when the request named a workspace the person belongs to (or they belong to exactly one). */
+  workspace?: WorkspaceSummary & { permissions: Permission[]; currency: Currency; setupComplete: boolean };
+  service: ServiceInfo;
 }
 
-export interface InstallationStatus {
-  installationName: string;
-  /** Exact source commit of the running build, when known. */
-  sourceCommit?: string;
-  /** True only for an explicitly enabled synthetic demo installation. */
-  demo?: boolean;
-  region: string;
-  stageLabel: string;
-  inferenceMode: 'demo' | 'live';
-  demoMode: boolean;
-  configRevision: number;
-  setupComplete: boolean;
-  degraded: Array<{ feature: string; reason: string }>;
-  version: string;
-}
-
-export interface CoverageDimension {
-  level: CoverageLevel;
-  lastVerifiedAt?: string;
-  evidence?: string;
-}
-/**
- * Whether ACP has checked the agent's IAM role on AWS. `not_managed`: the agent is registered only, so ACP
- * compiles no role for it. `simulated`: checked against a simulated controller (local or demo), which is not
- * evidence of AWS enforcement.
- */
-export type IamVerification = 'verified' | 'simulated' | 'unverified' | 'not_managed';
-export interface Coverage {
-  overall: CoverageLevel;
-  iam: IamVerification;
-  model: CoverageDimension;
-  tool: CoverageDimension;
-  approvals: CoverageDimension;
-  telemetry: CoverageDimension;
-  networkNonBypass: 'not_claimed' | 'evidenced';
-  limitations: string[];
-}
-
-export interface AgentSummary {
-  agentId: string;
+export interface WorkspaceView {
+  workspaceId: string;
   name: string;
-  businessUnitId: string;
-  businessOwnerUserId?: string;
-  technicalOwnerUserId?: string;
-  risk: RiskLevel;
-  state: AgentState;
-  accessProfile: AccessProfile;
-  activeReleaseId?: string;
-  activeVersion?: string;
-  modelRefs: string[];
-  toolRefs: string[];
-  coverage: Coverage;
-  revision: number;
-  cardRevision: number;
-  cardHash: string;
   createdAt: string;
-  updatedAt: string;
-  suspendedReason?: string;
+  organisation: OrganisationDocument;
+  organisationRevision: number;
+  setup: { steps: Array<{ id: SetupStep; completed: boolean }>; complete: boolean };
+  counts: { useCases: number; members: number; pendingInvitations: number };
 }
 
-export interface AgentDetail extends AgentSummary {
-  purpose: string;
-  /** The Agent Card's structured front matter, as parsed by the server (what forms edit). */
-  card: AgentCardDocument;
-  cardMarkdown: string;
-  bindings: BindingRecord[];
-  lastRunAt?: string;
+export interface Member {
+  userId: string;
+  email: string;
+  displayName?: string;
+  roles: BuiltinRole[];
+  addedAt: string;
+  addedBy: string;
+}
+
+export interface Invitation {
+  invitationId: string;
+  email: string;
+  roles: BuiltinRole[];
+  invitedBy: string;
+  invitedAt: string;
+  expiresAt: string;
+  status: 'pending' | 'accepted' | 'declined' | 'revoked';
+}
+
+// ---------------- use cases ----------------
+
+export interface RuleFlag {
+  ruleId: RuleId;
+  message: string;
+  /** An approved exception covers this flag: it is shown, and no longer counted as a breach. */
+  exception: boolean;
 }
 
 /**
- * The release workspace in one response, so that a screen showing every agent's releases does not ask once
- * per agent: the versions of every agent the caller can see (retired agents left out) and the runs those
- * agents report as in progress.
+ * `lapsed`: approved earlier, then changed to a higher risk or to handle information about people. The earlier
+ * approval no longer counts and the use case needs approving again.
  */
-export interface ReleaseOverview {
-  versions: Array<{ agentId: string; agentName: string; activeVersion?: string; version: ReleaseVersion }>;
-  /** Runs reported as running. Absent when the caller may not read runs. */
-  runningRuns?: RunRecord[];
-}
+export type ApprovalStatus = 'none' | 'pending' | 'approved' | 'rejected' | 'lapsed';
 
-export interface BindingRecord {
-  bindingId: string;
-  kind: 'workload' | 'deployer';
-  agentId: string;
-  stage: Stage;
-  roleArn: string;
-  roleId?: string;
-  accountId: string;
-  roleName: string;
-  status: 'pending_verification' | 'active' | 'revoked';
-  releaseId?: string;
-  createdAt: string;
-  verifiedAt?: string;
-}
-
-export interface ArtifactRef {
-  digest: string; // sha256 hex of the deployment package
-  sourceCommit: string;
-  uri?: string;
-}
-
-export interface EvaluationSummary {
-  evaluationRunId: string;
-  templateId: string;
-  templateVersion: number;
-  evaluatorVersion?: string;
-  passed: number;
-  failed: number;
-  unknown: number;
-  sampleSize: number;
-  passRatePercent: number;
-  accepted: boolean;
-  syntheticProvider: boolean;
-  submittedAt: string;
-}
-
-export interface DeploymentEvidence {
-  functionArn: string;
-  functionVersion: string;
-  reportedCodeSha256: string;
-  observedCodeSha256?: string;
-  observedRoleArn?: string;
-  verified: boolean;
-  /** How the deployment was observed. `simulated` is only possible in demo installations and is never AWS evidence. */
-  verificationMethod?: 'aws-lambda-getfunction' | 'simulated';
-  verificationErrors: string[];
-  submittedAt: string;
-  verifiedAt?: string;
-}
-
-export interface ReleaseVersion {
-  agentId: string;
-  releaseId: string;
-  version: string;
-  state: VersionState;
-  cardRevision: number;
-  cardHash: string;
-  artifact: ArtifactRef;
-  promptHash?: string;
-  modelRefs: string[];
-  toolRefs: string[];
-  configRevisionAtSubmit?: number;
-  evaluations: EvaluationSummary[];
-  testRequests: Array<{ requestedBy: string; requestedAt: string; manifestHash: string }>;
-  submittedBy?: string;
-  submittedAt?: string;
-  decision?: { by: string; at: string; decision: 'approve' | 'reject'; comment?: string; manifestHash: string };
-  deployment?: DeploymentEvidence;
-  activeFrom?: string;
-  rollbackOf?: string;
-  createdBy: string;
-  createdAt: string;
+export interface UseCaseSummary {
+  useCaseId: string;
+  name: string;
+  type: UseCaseType;
+  provider: string;
+  product?: string;
+  businessUnitId: string;
+  ownerName?: string;
+  ownerEmail?: string;
+  risk: RiskLevel;
+  dataCategories: DataCategory[];
+  state: UseCaseState;
+  /** How far the control plane reaches into this use case. Always `declared` until a provider connection exists. */
+  coverage: CoverageLevel;
+  /** Latest approval decision for this use case. */
+  approval: ApprovalStatus;
+  /** False when the card has changed since it was approved. */
+  approvalCurrent?: boolean;
+  flags: RuleFlag[];
+  reviewDue: boolean;
+  lastReviewedAt: string;
   revision: number;
-}
-
-export interface ReleaseManifest {
-  agentId: string;
-  releaseId: string;
-  version: string;
-  artifactDigest: string;
-  sourceCommit: string;
   cardRevision: number;
   cardHash: string;
-  configRevision: number;
-  modelRefs: string[];
-  toolRefs: string[];
-  targetStage: Stage;
-  targetRoleArn?: string;
-  approvedBy?: string;
-  approvedAt?: string;
-  manifestHash: string;
-}
-
-export interface RunRecord {
-  runId: string;
-  agentId: string;
-  stage: Stage;
-  releaseId: string;
-  status: RunState;
-  selfReportedStatus?: RunState;
-  functionalStatus?: 'passed' | 'failed' | 'unknown';
-  startedAt: string;
-  lastHeartbeatAt: string;
-  completedAt?: string;
-  modelCalls: number;
-  toolCalls: number;
-  totalTokens: number;
-  costMicroUsd: number;
-  costIncomplete: boolean;
-  interventions: number;
-  blockedActions: number;
-}
-
-export interface ActionRecord {
-  runId: string;
-  actionId: string;
-  type: 'model' | 'tool';
-  target: string;
-  status: ActionState;
-  decision: PolicyEffect | 'invariant_deny';
-  reason?: ReasonCode;
-  matchedRuleIds: string[];
-  policyRevision: number;
-  payloadHash: string;
-  approvalId?: string;
   createdAt: string;
   updatedAt: string;
-  result?: unknown;
-  usage?: UsageSummary;
+  pausedReason?: string;
 }
 
-export interface UsageSummary {
-  inputTokens: number;
-  outputTokens: number;
-  cacheReadTokens: number;
-  cacheWriteTokens: number;
-  costMicroUsd: number;
-  costIncomplete: boolean;
-  /** Where token counts came from: the agent's report, Bedrock's invocation log, synthetic, or charged in full when unreported. */
-  tokensSource: 'provider_reported' | 'agent_reported' | 'invocation_log' | 'unreported_worst_case' | 'estimated' | 'synthetic';
-  latencyMs: number;
+export interface UseCaseDetail extends UseCaseSummary {
+  purpose: string;
+  /** The card's structured fields, as parsed by the server (what forms edit). */
+  card: UseCaseCardDocument;
+  /** Free-text notes kept with the card. */
+  notes: string;
+  /** Most recent month with a recorded activity figure (YYYY-MM). */
+  lastActivityMonth?: string;
+  budget: { month: string; limitMicros: number; spentMicros: number };
+}
+
+/** The editable fields of a card: everything but the document header. */
+export type UseCaseCardInput = Omit<UseCaseCardDocument, 'kind' | 'schemaVersion'>;
+
+export interface ActivityRecord {
+  useCaseId: string;
+  /** UTC calendar month, YYYY-MM. */
+  month: string;
+  uses: number;
+  /** People who used it that month, when known. */
+  activeUsers: number | null;
+  costMicros: number;
+  source: ActivitySource;
+  /** Where the figure came from, in the recorder's words, e.g. "Microsoft invoice 1042". */
+  note?: string;
+  recordedBy: string;
+  recordedAt: string;
+  /** Rises each time the month's figure is corrected. */
+  version: number;
+}
+
+export interface ApprovalSignoff {
+  role: BuiltinRole;
+  decision?: 'approve' | 'reject';
+  by?: string;
+  at?: string;
+  comment?: string;
 }
 
 export interface ApprovalRecord {
   approvalId: string;
+  useCaseId: string;
+  useCaseName: string;
+  kind: ApprovalKind;
+  /** For an exception: the rule it asks to be excused from. */
+  ruleId?: RuleId;
   state: ApprovalState;
-  agentId: string;
-  agentName?: string;
-  stage: Stage;
-  runId: string;
-  actionId: string;
-  releaseId: string;
-  toolId: string;
-  adapter: string;
-  adapterVersion: number;
-  capability: Capability;
-  payload?: Record<string, unknown>;
-  payloadHash: string;
-  policyRevision: number;
-  matchedRuleIds: string[];
-  requiredApproverRole: BuiltinRole;
-  businessUnitId: string;
-  createdAt: string;
-  expiresAt: string;
-  decision?: { by: string; at: string; decision: 'approve' | 'reject'; comment?: string };
-  dispatch?: { at?: string; status?: string; reason?: ReasonCode };
+  requestedBy: string;
+  requestedAt: string;
+  comment?: string;
+  /** Every listed role must sign. One rejection rejects the request. */
+  signoffs: ApprovalSignoff[];
+  /** The card revision the request was made against. */
+  cardHash: string;
+  /** What the approvers were asked to approve: an approval does not cover a later change to something riskier. */
+  scope?: { risk: RiskLevel; sensitiveData: boolean };
+  decidedAt?: string;
+}
+
+export interface RuleSetting {
+  id: RuleId;
+  label: string;
+  description: string;
+  appliedBy: 'register' | 'declared';
+  enabled: boolean;
+}
+export interface RulesView {
+  rules: RuleSetting[];
+  revision: number;
+}
+
+export interface BudgetsView {
+  /** Current UTC month, YYYY-MM. */
+  month: string;
+  organisationMonthlyLimitMicros: number;
+  organisationSpentMicros: number;
+  defaultUseCaseMonthlyLimitMicros: number;
+  alertThresholdPercent: number;
+  useCases: Array<{ useCaseId: string; name: string; limitMicros: number; spentMicros: number; /** False when the default limit applies. */ explicit: boolean }>;
+  revision: number;
 }
 
 export interface BenefitRecord {
   benefitId: string;
-  agentId: string;
+  useCaseId: string;
   businessUnitId: string;
   version: number;
   type: BenefitType;
@@ -300,8 +237,8 @@ export interface BenefitRecord {
   periodEnd: string;
   quantity: number;
   unit: string;
-  unitValueMicroUsd: number | null;
-  amountMicroUsd: number | null;
+  unitValueMicros: number | null;
+  amountMicros: number | null;
   monetary: boolean;
   evidence: string;
   assumptions: string;
@@ -309,27 +246,25 @@ export interface BenefitRecord {
   state: BenefitState;
   createdBy: string;
   createdAt: string;
-  validation?: { by: string; at: string; decision: 'approve' | 'reject' | 'request_correction'; comment?: string; convertedAmountMicroUsd?: number | null };
+  validation?: { by: string; at: string; decision: 'approve' | 'reject' | 'request_correction'; comment?: string; convertedAmountMicros?: number | null };
   supersedes?: string;
   /** Revenue uplift is recorded margin-adjusted: amount = gross × marginPercent / 100. */
   marginPercent?: number;
-  grossAmountMicroUsd?: number | null;
+  grossAmountMicros?: number | null;
   realisation?: { by: string; at: string; comment?: string };
 }
 
 export interface AuditEvent {
   eventId: string;
   at: string;
-  actor: { type: 'human' | 'workload' | 'deployer' | 'system'; id: string };
+  actor: { type: 'human' | 'system'; id: string };
   action: string;
   target: { type: string; id: string };
   outcome: 'success' | 'denied' | 'failed';
   reason?: string;
-  agentId?: string;
-  stage?: Stage;
+  useCaseId?: string;
   beforeHash?: string;
   afterHash?: string;
-  policyRevision?: number;
   requestId?: string;
   details?: Record<string, string | number | boolean | null>;
 }
@@ -359,12 +294,13 @@ export interface ValidationIssue {
   severity: 'error' | 'warning';
 }
 
+// ---------------- reporting ----------------
+
 export interface MetricValue {
   metric: string;
   value: number | null; // null => N/A
-  unit: 'count' | 'percent' | 'micro_usd' | 'tokens' | 'ms' | 'ratio' | 'hours';
+  unit: 'count' | 'percent' | 'money' | 'hours';
   complete: boolean;
-  provisional?: boolean;
   note?: string;
 }
 
@@ -381,117 +317,24 @@ export interface DashboardWidgetData {
 export interface DashboardResponse {
   dashboardId: string;
   title: string;
-  stage: 'production' | 'sandbox' | 'combined';
+  question: string;
+  /** Whole UTC months, inclusive, YYYY-MM. */
   period: { from: string; to: string; preset: string };
+  currency: Currency;
   widgets: DashboardWidgetData[];
-  freshness: { computedAt?: string; stale: boolean; watermark?: string };
-  completeness: { costComplete: boolean; benefitDataAvailable: boolean; notes: string[] };
+  completeness: { benefitDataAvailable: boolean; notes: string[] };
   demo: boolean;
 }
 
-// ---- Machine API ----
-
-export interface StartRunRequest {
-  idempotencyKey: string;
-  externalRef?: string;
-}
-export interface StartRunResponse {
-  runId: string;
-  agentId: string;
-  stage: Stage;
-  releaseId: string;
-  limits: { maxModelCalls: number; maxToolCalls: number; maxTotalTokens: number; timeoutSeconds: number };
-}
-
-/**
- * Permission for ONE model call. ACP never calls the model: the agent calls Amazon Bedrock itself with its own
- * workload role (which IAM limits to the approved models), passing `requestMetadata` so the call can be matched
- * to this permit in Bedrock's invocation logs, then reports the actual usage.
- */
-export interface ModelPermitRequest {
-  /** Catalogue alias granted in the agent's Agent Card. */
-  model: string;
-  /** Upper bound on input tokens for this call (used for the worst-case budget reservation). */
-  maxInputTokens: number;
-  maxOutputTokens: number;
-  idempotencyKey: string;
-}
-export interface ModelPermitResponse {
-  permitId: string;
-  actionId: string;
-  decision: 'allow';
-  model: { ref: string; provider: string; modelId: string; inferenceProfileArn: string | null; region: string; synthetic: boolean };
-  /** The model identifier to pass to Bedrock (inference profile ARN when configured, else the model ID). */
-  invokeModelId: string;
-  maxInputTokens: number;
-  maxOutputTokens: number;
-  reservedMicroUsd: number;
-  expiresAt: string;
-  /** Pass unchanged as Bedrock `requestMetadata` so ACP can match the logged call to this permit. */
-  requestMetadata: { acpPermitId: string; acpRunId: string };
-}
-export interface ModelUsageReport {
-  /** `not_called`: the model was not invoked (reservation released). */
-  status: 'succeeded' | 'failed' | 'not_called';
-  inputTokens?: number;
-  outputTokens?: number;
-  cacheReadTokens?: number;
-  cacheWriteTokens?: number;
-  latencyMs?: number;
-  providerRequestId?: string;
-}
-export interface ModelUsageResponse {
-  permitId: string;
-  status: 'settled' | 'released' | 'already_settled';
-  usage?: UsageSummary;
-}
-
-export interface InvokeToolRequest {
-  input: Record<string, unknown>;
-  idempotencyKey: string;
-}
-export interface InvokeToolResponse {
-  actionId: string;
-  status: ActionState;
-  reason?: ReasonCode;
-  approvalId?: string;
-  result?: unknown;
-  statusUrl?: string;
-}
-
-export interface CompleteRunRequest {
-  technicalStatus: 'succeeded' | 'failed' | 'cancelled';
-  functionalStatus?: 'passed' | 'failed' | 'unknown';
-  summary?: string;
-}
-
-export interface OutcomeRequest {
-  outcomeId: string;
-  type: string;
-  success: boolean;
-  value?: number;
-  unit?: string;
-}
-
-export interface TelemetryEvent {
-  eventId: string;
-  type: 'heartbeat' | 'step' | 'note';
-  at: string;
-  attributes?: Record<string, string | number | boolean>;
-}
-
-// ---- Deployment API ----
-
-export interface EvaluationEvidenceRequest {
-  evaluationRunId: string;
-  templateId: string;
-  templateVersion: number;
-  evaluatorVersion?: string;
-  syntheticProvider: boolean;
-  results: Array<{ caseId: string; status: 'pass' | 'fail' | 'unknown'; latencyMs?: number; costMicroUsd?: number; note?: string }>;
-}
-export interface DeploymentEvidenceRequest {
-  functionArn: string;
-  functionVersion: string;
-  codeSha256: string; // base64 SHA-256 as reported by Lambda
+/** Everything a workspace holds, for the customer to keep or take elsewhere. Audit events are exported separately. */
+export interface WorkspaceExport {
+  exportedAt: string;
+  workspace: { workspaceId: string; name: string; createdAt: string };
+  documents: Array<{ docId: string; revision: number; markdown: string }>;
+  useCases: Array<{ summary: UseCaseSummary; markdown: string }>;
+  activity: ActivityRecord[];
+  benefits: BenefitRecord[];
+  approvals: ApprovalRecord[];
+  members: Member[];
+  invitations: Invitation[];
 }

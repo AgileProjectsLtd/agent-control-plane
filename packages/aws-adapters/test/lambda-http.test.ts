@@ -2,7 +2,7 @@
 // HTTP Lambda adapter: request mapping edge cases and handler failure behaviour (local context only).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createLocalContext, type AppContext } from '@acp/core';
-import { claimsFromAuthorizer, createHttpHandler, parseGroups, toHttpRequest, toLambdaResult } from '../src/index';
+import { claimsFromAuthorizer, createHttpHandler, toHttpRequest, toLambdaResult } from '../src/index';
 
 const base = { rawPath: '/api/v1/me', requestContext: { requestId: 'r1', stage: '$default', http: { method: 'get', path: '/api/v1/me' } } };
 
@@ -22,14 +22,14 @@ describe('toHttpRequest', () => {
     expect(toHttpRequest({ ...base, rawPath: '/$default/api', requestContext: { ...ctx, stage: '$default' } }).path).toBe('/$default/api');
   });
 
-  it('leaves the request unauthenticated when the IAM caller cannot be parsed', () => {
-    const r = toHttpRequest({ ...base, requestContext: { ...base.requestContext, authorizer: { iam: { userArn: 'not-an-arn' } } } });
-    expect(r.workload).toBeUndefined();
-    expect(r.claims).toBeUndefined();
+  it('leaves the request unauthenticated when the authorizer carries no JWT claims', () => {
+    expect(toHttpRequest({ ...base, requestContext: { ...base.requestContext, authorizer: {} } }).claims).toBeUndefined();
+    expect(toHttpRequest({ ...base, requestContext: { ...base.requestContext, authorizer: { jwt: {} } } }).claims).toBeUndefined();
+    expect(toHttpRequest({ ...base, requestContext: { ...base.requestContext, authorizer: { jwt: { claims: { username: 'no-subject' } } } } }).claims).toBeUndefined();
   });
 });
 
-describe('claims and groups', () => {
+describe('claims', () => {
   it('requires a string subject and falls back to cognito:username', () => {
     expect(claimsFromAuthorizer(undefined)).toBeUndefined();
     expect(claimsFromAuthorizer({ sub: 42 })).toBeUndefined();
@@ -41,17 +41,8 @@ describe('claims and groups', () => {
       client_id: 'c',
       iss: 'https://i',
       exp: undefined,
-      groups: [],
     });
     expect(claimsFromAuthorizer({ sub: 's', exp: 1900000000 })!.exp).toBe(1900000000);
-  });
-
-  it('filters malformed group names and non-string entries', () => {
-    expect(parseGroups('["acp-cto", "acp-cfo"]')).toEqual(['acp-cto', 'acp-cfo']);
-    expect(parseGroups('[acp-cto,bad/name, ]')).toEqual(['acp-cto']);
-    expect(parseGroups(['acp-cto', 7, null])).toEqual(['acp-cto']);
-    expect(parseGroups(7)).toEqual([]);
-    expect(parseGroups('')).toEqual([]);
   });
 
   it('toLambdaResult copies status, headers and body', () => {
@@ -69,7 +60,7 @@ describe('createHttpHandler', () => {
       })
       .mockReturnValue(ctx);
     const env = { ACP_JWT_ISSUER: 'https://issuer' };
-    const handler = createHttpHandler('control-api', build, env);
+    const handler = createHttpHandler(build, env);
     const res = await handler(base, { invokedFunctionArn: 'arn:aws:lambda:us-east-1:111111111111:function:f' });
     expect(res.statusCode).toBe(500);
     expect(JSON.parse(res.body!)).toEqual({ error: expect.objectContaining({ code: 'internal_error', message: 'internal error', requestId: 'r1' }) });
@@ -87,7 +78,7 @@ describe('createHttpHandler', () => {
 
   it('logs "unknown" for non-Error failures', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const handler = createHttpHandler('control-api', () => {
+    const handler = createHttpHandler(() => {
       throw 'boom';
     }, {});
     expect((await handler(base)).statusCode).toBe(500);
@@ -96,7 +87,7 @@ describe('createHttpHandler', () => {
 
   it('answers 500 with an unknown request id for malformed events', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const handler = createHttpHandler('control-api', () => createLocalContext(), {});
+    const handler = createHttpHandler(() => createLocalContext(), {});
     const res = await handler({} as never);
     expect(res.statusCode).toBe(500);
     expect(JSON.parse(res.body!).error.requestId).toBe('unknown');
@@ -104,11 +95,35 @@ describe('createHttpHandler', () => {
 
   it('enforces the configured client ids and issuer', async () => {
     const ctx = createLocalContext();
-    const handler = createHttpHandler('control-api', () => ctx, { ACP_USER_POOL_CLIENT_ID: 'web', ACP_AUTOMATION_CLIENT_ID: 'auto', ACP_JWT_ISSUER: 'https://issuer' });
-    const call = (claims: Record<string, unknown>) => handler({ ...base, requestContext: { ...base.requestContext, authorizer: { jwt: { claims: { sub: 'admin', token_use: 'access', iss: 'https://issuer', 'cognito:groups': '[acp-administrators]', ...claims } } } } });
+    const handler = createHttpHandler(() => ctx, { ACP_USER_POOL_CLIENT_ID: 'web', ACP_AUTOMATION_CLIENT_ID: 'auto', ACP_JWT_ISSUER: 'https://issuer' });
+    const call = (claims: Record<string, unknown>) => handler({ ...base, requestContext: { ...base.requestContext, authorizer: { jwt: { claims: { sub: 'admin', token_use: 'access', iss: 'https://issuer', ...claims } } } } });
     expect((await call({ client_id: 'auto' })).statusCode).not.toBe(401);
     expect((await call({ client_id: 'web' })).statusCode).not.toBe(401);
     expect((await call({ client_id: 'other' })).statusCode).toBe(401);
     expect((await call({ client_id: 'web', iss: 'https://evil' })).statusCode).toBe(401);
+  });
+
+  it('resolves the workspace from membership records: a group claim or a header grants nothing', async () => {
+    const ctx = createLocalContext();
+    ctx.directory.add('ana', 'ana@example.org');
+    ctx.directory.add('mallory', 'mallory@example.org');
+    const handler = createHttpHandler(() => ctx, {});
+    const call = (userId: string, method: string, path: string, opts: { workspace?: string; body?: unknown; claims?: Record<string, unknown> } = {}) =>
+      handler({
+        rawPath: path,
+        headers: opts.workspace ? { 'X-ACP-Workspace': opts.workspace } : {},
+        body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+        requestContext: { requestId: 'r1', stage: '$default', http: { method, path }, authorizer: { jwt: { claims: { sub: userId, username: userId, token_use: 'access', ...opts.claims } } } },
+      });
+    const created = await call('ana', 'POST', '/api/v1/workspaces', { body: { name: 'Riverbend', currency: 'AUD' } });
+    expect(created.statusCode).toBe(201);
+    const workspaceId = JSON.parse(created.body!).data.workspaceId as string;
+    expect((await call('ana', 'GET', '/api/v1/members', { workspace: workspaceId })).statusCode).toBe(200);
+    expect((await call('ana', 'GET', '/api/v1/members')).statusCode).toBe(200); // her only workspace
+    const forged = { 'cognito:groups': '[acp-administrators]', groups: ['acp-administrators'], roles: ['administrator'], 'custom:workspace': workspaceId };
+    expect((await call('mallory', 'GET', '/api/v1/members', { workspace: workspaceId, claims: forged })).statusCode).toBe(404);
+    expect((await call('mallory', 'GET', '/api/v1/members', { claims: forged })).statusCode).toBe(400);
+    expect((await call('mallory', 'DELETE', '/api/v1/workspace', { workspace: workspaceId, claims: forged, body: { confirmName: 'Riverbend' } })).statusCode).toBe(404);
+    expect((await call('ana', 'GET', '/api/v1/members', { workspace: 'not-an-id' })).statusCode).toBe(422);
   });
 });

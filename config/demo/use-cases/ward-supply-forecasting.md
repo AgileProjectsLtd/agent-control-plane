@@ -1,0 +1,20 @@
+---
+kind: UseCaseCard
+schemaVersion: 1
+id: ward-supply-forecasting
+name: "Ward supply forecasting"
+type: custom_solution
+provider: "Northlake Analytics"
+product: "Northlake Forecast"
+businessUnitId: corporate-services
+ownerName: "Ben Whitlock"
+ownerEmail: ben.whitlock@riverbend.example
+risk: low
+purpose: "Forecast how much of each ward consumable will be needed, so orders can be placed before stock runs low."
+usedBy: "Supply and procurement team"
+dataCategories: [internal, financial]
+limitations: "A forecast only. Orders are placed by the supply team."
+benefitMethod: avoided_cost
+tags: [demo, fictional]
+---
+Assessed. Approval has not been asked for yet.

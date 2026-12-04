@@ -4,7 +4,7 @@ import { writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compile } from 'json-schema-to-typescript';
-import { schemas, toolInputSchemas, withSchemaMeta } from '../src/schemas';
+import { schemas, withSchemaMeta } from '../src/schemas';
 import { buildOpenApi } from '../src/openapi';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -25,9 +25,6 @@ export async function renderAll(): Promise<Record<string, string>> {
       ignoreMinAndMaxItems: true,
     });
     types += ts + '\n';
-  }
-  for (const [ref, schema] of Object.entries(toolInputSchemas)) {
-    out[`schemas/tool-input/${ref}.schema.json`] = JSON.stringify(withSchemaMeta(`tool-input/${ref}`, schema), null, 2) + '\n';
   }
   out['src/generated/config-types.ts'] = types;
   out['openapi.json'] = JSON.stringify(buildOpenApi('1.0.0'), null, 2) + '\n';

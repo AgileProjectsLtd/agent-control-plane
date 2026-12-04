@@ -63,12 +63,12 @@ describe('request building', () => {
   it('builds transactions with per-operation placeholders and validates them', () => {
     const t = s.buildTransaction([
       { type: 'put', table: 'ledger', item: { pk: 'a', sk: 'b' } },
-      { type: 'delete', table: 'runs', pk: 'c', sk: 'd', condition: attrIs('v', 1) },
+      { type: 'delete', table: 'ledger', pk: 'c', sk: 'd', condition: attrIs('v', 1) },
       { type: 'check', table: 'registry', pk: 'e', sk: 'f', condition: notExists },
     ]);
     expect(t.TransactItems).toEqual([
       { Put: { TableName: 'acp-t-ledger', Item: { pk: 'a', sk: 'b' } } },
-      { Delete: { TableName: 'acp-t-runs', Key: { pk: 'c', sk: 'd' }, ConditionExpression: '#t1_0 = :t1_0', ExpressionAttributeNames: { '#t1_0': 'v' }, ExpressionAttributeValues: { ':t1_0': 1 } } },
+      { Delete: { TableName: 'acp-t-ledger', Key: { pk: 'c', sk: 'd' }, ConditionExpression: '#t1_0 = :t1_0', ExpressionAttributeNames: { '#t1_0': 'v' }, ExpressionAttributeValues: { ':t1_0': 1 } } },
       { ConditionCheck: { TableName: 'acp-t-registry', Key: { pk: 'e', sk: 'f' }, ConditionExpression: 'attribute_not_exists(#pk)', ExpressionAttributeNames: { '#pk': 'pk' } } },
     ]);
     expect(s.buildTransaction([{ type: 'check', table: 'registry', pk: 'e', sk: 'f', condition: attrIs('state', 'active') }]).TransactItems![0]!.ConditionCheck).toMatchObject({ ExpressionAttributeValues: { ':t0_0': 'active' } });
@@ -109,10 +109,10 @@ describe('commands', () => {
 
   it('putMany is a no-op for no items and splits into 25-item batches', async () => {
     const { s, client } = store(() => ({}));
-    await s.putMany('runs', []);
+    await s.putMany('ledger', []);
     expect(client.calls).toHaveLength(0);
-    await s.putMany('runs', Array.from({ length: BATCH_WRITE_MAX + 1 }, (_, i) => ({ pk: `p${i}`, sk: 's' })));
-    expect(client.calls.map((c) => c.input.RequestItems['acp-t-runs'].length)).toEqual([25, 1]);
+    await s.putMany('ledger', Array.from({ length: BATCH_WRITE_MAX + 1 }, (_, i) => ({ pk: `p${i}`, sk: 's' })));
+    expect(client.calls.map((c) => c.input.RequestItems['acp-t-ledger'].length)).toEqual([25, 1]);
   });
 });
 
@@ -120,7 +120,7 @@ describe('error mapping', () => {
   const failWith = (e: unknown) => store(() => ({ thrown: e })).s;
 
   it('maps conditional failures and transaction conflicts to ConditionFailedError', async () => {
-    const e1 = await failWith(err('ConditionalCheckFailedException')).put('runs', { pk: 'a', sk: 'b' }, notExists).catch((x) => x);
+    const e1 = await failWith(err('ConditionalCheckFailedException')).put('ledger', { pk: 'a', sk: 'b' }, notExists).catch((x) => x);
     expect(e1).toBeInstanceOf(ConditionFailedError);
     expect(e1.failedIndex).toBe(0);
     const tx = [{ type: 'put' as const, table: 'ledger' as const, item: { pk: 'a', sk: 'b' } }];
@@ -134,7 +134,7 @@ describe('error mapping', () => {
     expect(other.failedIndex).toBeUndefined();
     await expect(failWith(err('TransactionConflictException')).transact(tx)).rejects.toBeInstanceOf(ConditionFailedError);
     const passthrough = new ConditionFailedError(3);
-    await expect(failWith(passthrough).get('runs', 'a', 'b')).rejects.toBe(passthrough);
+    await expect(failWith(passthrough).get('ledger', 'a', 'b')).rejects.toBe(passthrough);
   });
 
   it('maps throttled transactions, network codes and 5xx statuses to StoreUnavailableError', async () => {
@@ -143,18 +143,18 @@ describe('error mapping', () => {
       await expect(failWith(err('TransactionCanceledException', { CancellationReasons: [{ Code: 'None' }, { Code }] })).transact(tx)).rejects.toBeInstanceOf(StoreUnavailableError);
     }
     const econn = Object.assign(new Error('reset'), { name: undefined, code: 'ECONNRESET' });
-    const e = await failWith(econn).get('runs', 'a', 'b').catch((x) => x);
+    const e = await failWith(econn).get('ledger', 'a', 'b').catch((x) => x);
     expect(e).toBeInstanceOf(StoreUnavailableError);
     expect(e.cause).toBe(econn);
-    await expect(failWith({ code: 'ETIMEDOUT' }).get('runs', 'a', 'b')).rejects.toBeInstanceOf(StoreUnavailableError);
+    await expect(failWith({ code: 'ETIMEDOUT' }).get('ledger', 'a', 'b')).rejects.toBeInstanceOf(StoreUnavailableError);
     await expect(failWith(err('SomethingNew', { $metadata: { httpStatusCode: 503 } })).query('audit', { pk: 'P' })).rejects.toBeInstanceOf(StoreUnavailableError);
-    await expect(failWith(err('ValidationException', { $metadata: { httpStatusCode: 400 } })).delete('runs', 'a', 'b')).rejects.toMatchObject({ name: 'ValidationException' });
-    await expect(failWith(undefined).get('runs', 'a', 'b')).rejects.toBeUndefined();
+    await expect(failWith(err('ValidationException', { $metadata: { httpStatusCode: 400 } })).delete('ledger', 'a', 'b')).rejects.toMatchObject({ name: 'ValidationException' });
+    await expect(failWith(undefined).get('ledger', 'a', 'b')).rejects.toBeUndefined();
   });
 
   it('putMany fails closed after the bounded retry attempts', async () => {
-    const { s, client } = store((c) => ({ UnprocessedItems: { 'acp-t-runs': c.input.RequestItems['acp-t-runs'] } }));
-    const e = await s.putMany('runs', [{ pk: 'a', sk: 'b' }]).catch((x) => x);
+    const { s, client } = store((c) => ({ UnprocessedItems: { 'acp-t-ledger': c.input.RequestItems['acp-t-ledger'] } }));
+    const e = await s.putMany('ledger', [{ pk: 'a', sk: 'b' }]).catch((x) => x);
     expect(e).toBeInstanceOf(StoreUnavailableError);
     expect(String(e.cause)).toMatch(/1 items remained unprocessed after 2 attempts/);
     expect(client.calls).toHaveLength(2);

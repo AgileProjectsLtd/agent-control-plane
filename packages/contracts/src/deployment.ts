@@ -8,41 +8,38 @@ export type StackKind = (typeof STACKS)[number];
 export const stackName = (installationName: string, kind: StackKind) => `${installationName}-${kind}`;
 
 /** Logical table names; physical name is `${tablePrefix(installation)}${table}`. */
-export const TABLE_NAMES = ['registry', 'config', 'runs', 'approvals', 'ledger', 'audit', 'aggregates', 'outbox'] as const;
+export const TABLE_NAMES = ['registry', 'config', 'ledger', 'audit'] as const;
 export const tablePrefix = (installationName: string) => `acp-${installationName}-`;
 export const physicalTableName = (installationName: string, table: (typeof TABLE_NAMES)[number]) => `${tablePrefix(installationName)}${table}`;
-export const secretPrefix = (installationName: string) => `acp/${installationName}/`;
-/** S3 bucket receiving Amazon Bedrock model invocation logs (metadata only); under the ACP prefix, so workloads are denied it. */
-export const bedrockLogBucketName = (installationName: string, accountId: string, region: string) => `acp-${installationName}-mlogs-${accountId}-${region}`;
-
+/**
+ * Physical names of the indexes the store queries, keyed by the name the core uses. DynamoDB index names need at
+ * least three characters, so the workspace index (`ws`, keys `wspk`/`wssk`) is deployed as `workspace`.
+ */
+export const INDEX_NAMES = { gsi1: 'gsi1', ws: 'workspace' } as const;
 /** Ops Lambda (operator-invoked with AWS credentials; never exposed via API Gateway). */
 export const opsFunctionName = (installationName: string) => `acp-${installationName}-ops`;
 
+/** Operator actions on the hosted service. None of them reads what a workspace holds. */
 export type OpsAction =
-  | { action: 'seed' }
-  | { action: 'doctor' }
-  | { action: 'export-config' }
-  | { action: 'import-config'; documents: Array<{ markdown: string }>; activate: boolean; actor: string }
-  | { action: 'reconcile-all' }
-  | { action: 'aggregate'; days?: number }
-  | { action: 'create-admin'; email: string };
+  | { action: 'list-workspaces' }
+  | { action: 'suspend-workspace'; workspaceId: string; reason: string }
+  | { action: 'restore-workspace'; workspaceId: string }
+  | { action: 'delete-workspace'; workspaceId: string; reason: string }
+  | { action: 'purge' };
 
 /** CloudFormation output keys. */
 export const OUTPUTS = {
   consoleUrl: 'ConsoleUrl',
   apiUrl: 'ApiUrl',
-  agentApiId: 'AgentApiId',
   userPoolId: 'UserPoolId',
   userPoolClientId: 'UserPoolClientId',
   /** Only present when installed with --automation-client (scripted test users; ADMIN_USER_PASSWORD_AUTH only). */
   automationClientId: 'AutomationClientId',
   cognitoDomain: 'CognitoDomain',
   configBucket: 'ConfigBucketName',
-  bedrockLogBucket: 'BedrockLogBucketName',
   consoleBucket: 'ConsoleBucketName',
   distributionId: 'DistributionId',
   opsFunction: 'OpsFunctionName',
-  boundaryPolicyArn: 'WorkloadBoundaryPolicyArn',
   version: 'AcpVersion',
 } as const;
 
@@ -51,18 +48,11 @@ export const LAMBDA_ENV = {
   installationName: 'ACP_INSTALLATION_NAME',
   tablePrefix: 'ACP_TABLE_PREFIX',
   configBucket: 'ACP_CONFIG_BUCKET',
-  agentApiId: 'ACP_AGENT_API_ID',
   userPoolId: 'ACP_USER_POOL_ID',
   userPoolClientId: 'ACP_USER_POOL_CLIENT_ID',
   automationClientId: 'ACP_AUTOMATION_CLIENT_ID',
   issuer: 'ACP_JWT_ISSUER',
-  approvalsQueueUrl: 'ACP_APPROVALS_QUEUE_URL',
-  telemetryQueueUrl: 'ACP_TELEMETRY_QUEUE_URL',
-  iamControllerFunction: 'ACP_IAM_CONTROLLER_FUNCTION',
-  boundaryPolicyArn: 'ACP_BOUNDARY_POLICY_ARN',
   version: 'ACP_VERSION',
-  sesConfigurationSet: 'ACP_SES_CONFIGURATION_SET',
-  bedrockLogBucket: 'ACP_BEDROCK_LOG_BUCKET',
 } as const;
 
 export const RESOURCE_TAGS = (installationName: string, environment: string) => ({

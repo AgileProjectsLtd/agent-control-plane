@@ -1,206 +1,183 @@
 // SPDX-License-Identifier: Apache-2.0
-// Interactive demo E2E against the local interactive demo server:
-// anonymous sessions, per-visitor workspaces, server-side roles, simulated agents.
+// The anonymous interactive demo against the local interactive demo server: a visit with no sign-in, a
+// private copy of a made-up organisation, and a choice of person to look as. Nothing in it is real.
 import { expect, test, type Page } from '@playwright/test';
+import { PAUSE_NOTICE, navLabels, open, openUseCase } from './helpers';
+
+const BANNER = /^Interactive demo — fictional organisation and figures; nothing here is connected to a real system\.$/;
+const USE_CASE = 'Clinical notes scribe';
+const USE_CASE_ID = 'clinical-notes-scribe';
+type Role = 'ceo' | 'cfo' | 'cto' | 'compliance' | 'owner' | 'administrator';
 
 async function land(page: Page) {
   await page.goto('/');
-  await expect(page.getByTestId('interactive-demo-banner')).toContainText('Interactive demo — fictional company, simulated agents and costs; no real external actions.');
-  await expect(page.getByTestId('current-user')).toContainText('CEO');
+  await expect(page.getByTestId('interactive-demo-banner')).toHaveText(BANNER);
+  await expect(page.getByTestId('current-user')).toContainText('Helen Marsh');
 }
 
-async function viewAs(page: Page, role: 'ceo' | 'cfo' | 'cto' | 'compliance', label: string) {
+/** Chooses whose eyes to look through; every person of the demo is made up. */
+async function lookAs(page: Page, role: Role, name: string) {
   await page.getByTestId('demo-role').selectOption(role);
-  await expect(page.getByTestId('current-user')).toContainText(label);
+  await expect(page.getByTestId('current-user')).toContainText(name);
 }
 
-async function pause(page: Page) {
-  const pauseBtn = page.getByTestId('sim-pause');
-  if (await pauseBtn.isVisible()) await pauseBtn.click();
-  await expect(page.getByTestId('sim-play')).toBeVisible();
+async function pause(page: Page, reason: string) {
+  await openUseCase(page, USE_CASE);
+  await page.getByTestId('pause-use-case').click();
+  await page.getByTestId('pause-reason').fill(reason);
+  await page.getByTestId('pause-confirm').click();
+  await expect(page.getByTestId('use-case-state')).toHaveText('Paused');
 }
 
-test('anonymous visitor lands on the seeded console with the CEO dashboard and release version', async ({ page }) => {
+test('a visitor lands in the example as its Chief executive, told that it is made up and temporary', async ({ page }) => {
   await land(page);
+  await expect(page.getByTestId('demo-temporary')).toContainText('temporary');
+  await expect(page.getByTestId('current-user')).toContainText('Chief executive');
+  await expect(page.getByTestId('workspace-name')).toHaveText('Riverbend Health');
   await expect(page.getByTestId('demo-release')).toContainText(/Release \d+\.\d+\.\d+ \(([0-9a-f]{7}|unknown commit)\)/);
+  await expect(page.getByTestId('demo-as-of')).toContainText(/Figures as of \d{1,2} \w+ \d{4}/);
   // The logo leads back to the website, not to a screen of the demo.
   await expect(page.getByTestId('brand-website')).toHaveAttribute('href', 'https://agentcontrolplane.app/');
-  await expect(page.getByRole('tab', { name: 'CEO dashboard' })).toBeVisible();
-  await expect(page.getByText('Registered agents').first()).toBeVisible();
-  // CEO has no mutation controls: no Policies navigation and no Suspend button.
-  await expect(page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Policies' })).toHaveCount(0);
-  await page.goto('/agents/sales-proposal-assistant');
-  await expect(page.getByRole('heading', { name: /Sales Proposal Assistant/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Suspend', exact: true })).toHaveCount(0);
-  // Production sign-out is not offered; customer login endpoints are not used.
+  await expect(page.getByRole('tabpanel', { name: 'Chief executive' })).toBeVisible();
+  await expect(page.getByTestId('dashboard-question')).toBeVisible();
+  // There is no sign-in in the demo, so nothing to sign out of, and no other organisation to go to.
   await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
+  for (const gone of ['workspace-switch', 'my-organisations', 'invitations-waiting', 'setup-checklist', 'welcome']) await expect(page.getByTestId(gone)).toHaveCount(0);
+  // The Chief executive reads and changes nothing.
+  await openUseCase(page, USE_CASE);
+  await expect(page.getByTestId('use-case-page')).toContainText('Declared');
+  for (const action of ['edit-use-case', 'pause-use-case', 'retire-use-case']) await expect(page.getByTestId(action)).toHaveCount(0);
 });
 
-test('four roles show different dashboards and allowed actions', async ({ page }) => {
+test('two people of the example see different screens and may do different things', async ({ page }) => {
   await land(page);
-  await viewAs(page, 'cfo', 'CFO');
-  await expect(page.getByRole('tab', { name: 'CFO dashboard' })).toBeVisible();
-  await page.goto('/policies');
-  await page.getByLabel('Document').selectOption('budgets');
-  await expect(page.getByLabel('budgets.md')).toHaveValue(/kind: Budgets/);
-  await page.goto('/agents/sales-proposal-assistant');
-  await expect(page.getByRole('button', { name: 'Suspend', exact: true })).toHaveCount(0);
+  expect(await navLabels(page)).toEqual(['Overview', 'Use cases', 'Approvals', 'Rules', 'People']);
 
-  await page.goto('/overview');
-  await viewAs(page, 'cto', 'CTO');
-  await expect(page.getByRole('tab', { name: 'CTO dashboard' })).toBeVisible();
-  await page.goto('/agents/sales-proposal-assistant');
-  await expect(page.getByRole('button', { name: 'Suspend', exact: true })).toBeVisible();
+  // The Finance lead: the Finance view, and the screen where cost and benefits are kept.
+  await lookAs(page, 'cfo', 'Marcus Oyelaran');
+  await expect(page.getByRole('tabpanel', { name: 'Finance' })).toBeVisible();
+  expect(await navLabels(page)).toEqual(['Overview', 'Use cases', 'Approvals', 'Cost and value', 'Rules', 'People']);
+  await open(page, 'Cost and value');
+  await expect(page.getByTestId('budgets')).toBeVisible();
+  await expect(page.getByTestId(`spent-${USE_CASE_ID}`)).toContainText('$');
+  await openUseCase(page, USE_CASE);
+  await expect(page.getByTestId('pause-use-case')).toHaveCount(0);
 
-  await page.goto('/overview');
-  await viewAs(page, 'compliance', 'Compliance');
-  await expect(page.getByRole('tab', { name: 'Compliance dashboard' })).toBeVisible();
-  await page.goto('/approvals');
-  await page.getByRole('link', { name: /outbound-email/ }).first().click();
-  await page.getByRole('button', { name: 'Approve exact action' }).click();
-  await expect(page.getByRole('status').filter({ hasText: /approved/i }).first()).toBeVisible();
+  // The IT lead: the IT view and the audit record, and may pause a use case. Pausing is a record, not a switch.
+  await lookAs(page, 'cto', 'Priya Raman');
+  await expect(page.getByRole('tabpanel', { name: 'IT' })).toBeVisible();
+  expect(await navLabels(page)).toEqual(['Overview', 'Use cases', 'Approvals', 'Cost and value', 'Rules', 'Audit', 'People']);
+  await pause(page, 'Trying the demo');
+  await expect(page.getByTestId('pause-notice')).toContainText(PAUSE_NOTICE);
+  // The Finance lead sees the IT lead's change: both are looking at the visitor's own copy.
+  await lookAs(page, 'cfo', 'Marcus Oyelaran');
+  await openUseCase(page, USE_CASE);
+  await expect(page.getByTestId('use-case-state')).toHaveText('Paused');
 });
 
-test('two browser contexts are isolated; two tabs of one context share a workspace', async ({ browser }) => {
+test('what the demo refuses is not offered: no inviting, no changing people, no deleting, no second organisation', async ({ page }) => {
+  await land(page);
+  await lookAs(page, 'administrator', 'Jo Petrakis');
+  await open(page, 'People');
+  await expect(page.getByTestId('member-helen.marsh@riverbend.example')).toBeVisible();
+  for (const hidden of ['invite-form', 'send-invitation', 'change-roles-helen.marsh@riverbend.example', 'remove-helen.marsh@riverbend.example']) await expect(page.getByTestId(hidden)).toHaveCount(0);
+  await open(page, 'Settings');
+  await expect(page.getByTestId('organisation-form')).toBeVisible();
+  await expect(page.getByTestId('delete-workspace')).toHaveCount(0);
+  // The service refuses them as well, in words a visitor can act on.
+  const token = await page.evaluate(async () => ((await (await fetch('demo/v1/session')).json()) as { data: { csrfToken: string } }).data.csrfToken);
+  const origin = new URL(page.url()).origin;
+  const refused = await page.request.post('/api/v1/invitations', { headers: { 'x-acp-csrf': token, origin }, data: { email: 'someone@example.org', roles: ['owner'] } });
+  expect(refused.status()).toBe(403);
+  expect((await refused.json()).error.message).toMatch(/^Not available in the demo/);
+});
+
+test('two visitors each have their own copy; two tabs of one visitor share theirs', async ({ browser }) => {
   const a = await browser.newContext();
   const b = await browser.newContext();
   const pa = await a.newPage();
   const pb = await b.newPage();
   await land(pa);
   await land(pb);
-  // A (CTO) suspends an agent.
-  await viewAs(pa, 'cto', 'CTO');
-  await pa.goto('/agents/sales-proposal-assistant');
-  await pa.getByRole('button', { name: 'Suspend', exact: true }).click();
-  const dialog = pa.getByRole('dialog');
-  await dialog.getByLabel('Reason (required)').fill('Context A investigation');
-  await dialog.getByRole('button', { name: 'Suspend now' }).click();
-  await expect(pa.getByTestId('agent-card-full').getByTestId('agent-status')).toContainText('suspended');
-  // A (CFO) lowers the organisation budget.
-  await pa.goto('/overview');
-  await viewAs(pa, 'cfo', 'CFO');
-  await pa.goto('/policies');
-  await pa.getByLabel('Document').selectOption('budgets');
-  const editor = pa.getByLabel('budgets.md');
-  await expect(editor).toHaveValue(/organisationMonthlyLimitMicroUsd/);
-  const text = await editor.inputValue();
-  await editor.fill(text.replace(/organisationMonthlyLimitMicroUsd: \d+/, 'organisationMonthlyLimitMicroUsd: 1000000'));
-  await pa.getByRole('button', { name: /Upload draft/ }).click();
-  await pa.getByTestId('activate-config').click();
-  await expect(pa.getByRole('status').filter({ hasText: 'Activated revision' })).toBeVisible();
+  await lookAs(pa, 'cto', 'Priya Raman');
+  await pause(pa, 'Visitor A is trying the demo');
 
-  // B still sees the baseline in the UI and through the API (its own cookie only).
-  await viewAs(pb, 'cto', 'CTO');
-  await pb.goto('/agents/sales-proposal-assistant');
-  await expect(pb.getByTestId('agent-card-full').getByTestId('agent-status')).toContainText('production active');
-  const bAgent = await pb.request.get('/api/v1/agents/sales-proposal-assistant');
-  expect((await bAgent.json()).data.state).toBe('production_active');
-  const aAgent = await pa.request.get('/api/v1/agents/sales-proposal-assistant');
-  expect((await aAgent.json()).data.state).toBe('suspended');
-  // Same context, second tab: sees A's change.
+  // B still sees the original, on screen and through the API (its own cookie only).
+  await lookAs(pb, 'cto', 'Priya Raman');
+  await openUseCase(pb, USE_CASE);
+  await expect(pb.getByTestId('use-case-state')).toHaveText('Live');
+  expect((await (await pb.request.get(`/api/v1/use-cases/${USE_CASE_ID}`)).json()).data.state).toBe('live');
+  expect((await (await pa.request.get(`/api/v1/use-cases/${USE_CASE_ID}`)).json()).data.state).toBe('paused');
+  // Same visitor, second tab: sees their own change.
   const pa2 = await a.newPage();
-  await pa2.goto('/agents/sales-proposal-assistant');
-  await expect(pa2.getByTestId('agent-card-full').getByTestId('agent-status')).toContainText('suspended');
-  // Direct API mutation without the CSRF token is refused.
-  const forged = await pb.request.post('/api/v1/agents/sales-proposal-assistant/suspend', { data: { reason: 'no csrf token' } });
+  await pa2.goto(`/use-cases/${USE_CASE_ID}`);
+  await expect(pa2.getByTestId('use-case-state')).toHaveText('Paused');
+  // A change sent without the visit's token is refused.
+  const forged = await pb.request.post(`/api/v1/use-cases/${USE_CASE_ID}/pause`, { data: { reason: 'no token sent' } });
   expect(forged.status()).toBe(403);
   await a.close();
   await b.close();
 });
 
-test('pause, step and speed control simulated time; the live feed shows new events', async ({ page }) => {
+test('start fresh, after confirmation, puts the original example back and keeps the person looked as', async ({ page }) => {
   await land(page);
-  await pause(page);
-  const clock = page.getByTestId('sim-clock');
-  const before = await clock.innerText();
-  await page.getByTestId('feed-toggle').click();
-  await expect(page.getByTestId('demo-feed')).toBeVisible();
-  const initial = await page.getByTestId('demo-event').count();
-  for (let i = 0; i < 4; i++) {
-    await page.getByTestId('sim-step').click();
-    await expect(page.getByTestId('sim-step')).toBeEnabled();
-  }
-  await expect(clock).not.toHaveText(before);
-  await expect.poll(async () => page.getByTestId('demo-event').count()).toBeGreaterThan(initial);
-  await page.getByTestId('sim-speed').selectOption('20');
-  await expect(page.getByTestId('sim-speed')).toHaveValue('20');
-  await page.getByTestId('sim-play').click();
-  await expect(page.getByTestId('sim-pause')).toBeVisible();
-  await expect(page.getByTestId('sim-step')).toBeDisabled();
-});
-
-test('reset with confirmation restores the baseline', async ({ page }) => {
-  await land(page);
-  await viewAs(page, 'cto', 'CTO');
-  await page.goto('/agents/sales-proposal-assistant');
-  await page.getByRole('button', { name: 'Suspend', exact: true }).click();
-  await page.getByRole('dialog').getByLabel('Reason (required)').fill('Before reset');
-  await page.getByRole('dialog').getByRole('button', { name: 'Suspend now' }).click();
-  await expect(page.getByTestId('agent-card-full').getByTestId('agent-status')).toContainText('suspended');
+  await lookAs(page, 'cto', 'Priya Raman');
+  await pause(page, 'Before starting fresh');
   await page.getByTestId('demo-reset').click();
-  await expect(page.getByRole('dialog', { name: 'Reset the demo?' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Start fresh?' })).toBeVisible();
   await page.getByTestId('demo-reset-confirm').click();
-  await expect(page.getByTestId('current-user')).toContainText('CTO');
-  await page.goto('/agents/sales-proposal-assistant');
-  await expect(page.getByTestId('agent-card-full').getByTestId('agent-status')).toContainText('production active');
+  await expect(page.getByRole('dialog', { name: 'Start fresh?' })).toHaveCount(0);
+  await expect(page.getByTestId('current-user')).toContainText('Priya Raman');
+  await openUseCase(page, USE_CASE);
+  await expect(page.getByTestId('use-case-state')).toHaveText('Live');
+  // The fresh copy takes changes again (its token is the new one).
+  await pause(page, 'After starting fresh');
 });
 
-test('guided tour is optional and explains rather than changes settings', async ({ page }) => {
+test('the tour is optional, uses plain words and changes the person looked as only when asked', async ({ page }) => {
   await land(page);
   await page.getByTestId('tour-open').click();
-  await expect(page.getByTestId('demo-tour')).toContainText('Suspend an agent (CTO)');
-  for (let i = 0; i < 4; i++) await page.getByTestId('tour-next').click();
-  await expect(page.getByTestId('demo-tour')).toContainText('Installation guide');
+  const tour = page.getByTestId('demo-tour');
+  await expect(tour).toContainText('One place for every use of AI');
+  await expect(tour).toContainText('made up');
+  for (let i = 0; i < 5; i++) {
+    await expect(tour).not.toContainText(/\b(manifest|revision|tenant|config\w*|RBAC)\b/i);
+    await page.getByTestId('tour-next').click();
+  }
+  await expect(tour).toContainText('Start fresh whenever you like');
+  await expect(tour).toContainText('temporary');
+  await expect(tour.getByRole('link', { name: 'Source code' })).toBeVisible();
   await page.getByTestId('tour-skip').click();
-  await expect(page.getByTestId('demo-tour')).toHaveCount(0);
-  // The tour did not change the viewing role.
-  await expect(page.getByTestId('current-user')).toContainText('CEO');
+  await expect(tour).toHaveCount(0);
+  // Reading the tour changed nothing.
+  await expect(page.getByTestId('current-user')).toContainText('Helen Marsh');
+
+  // A step's button takes the visitor there, as the person it names.
+  await page.getByTestId('tour-open').click();
+  // The tour reopens where it was left, on its last step.
+  for (let i = 0; i < 2; i++) await page.getByRole('button', { name: 'Back' }).click();
+  await page.getByRole('button', { name: 'Look as the Finance lead and open Cost and value' }).click();
+  await expect(page.getByTestId('current-user')).toContainText('Marcus Oyelaran');
+  await expect(page).toHaveURL(/\/cost-and-value$/);
+  await expect(page.getByRole('heading', { name: 'Cost and value', level: 1 })).toBeVisible();
 });
 
-test('the demo serves the real console build (same bundle as the installed product)', async ({ request }) => {
+test('the demo serves the same console build as the product, and nothing in it runs or connects to a tool', async ({ request }) => {
   const demoHtml = await (await request.get('/')).text();
   const localPort = Number(process.env.ACP_E2E_PORT ?? 8788);
   const productHtml = await (await request.get(`http://127.0.0.1:${localPort}/`)).text();
-  const assets = (html: string) => [...html.matchAll(/\/assets\/[A-Za-z0-9_.-]+\.(?:js|css)/g)].map((m) => m[0]).sort();
+  const assets = (html: string) => [...html.matchAll(/\/?assets\/[A-Za-z0-9_.-]+\.(?:js|css)/g)].map((m) => m[0]).sort();
   expect(assets(demoHtml).length).toBeGreaterThan(0);
   expect(assets(demoHtml)).toEqual(assets(productHtml));
-  // Machine and deployment APIs do not exist in demo mode.
-  expect((await request.post('/agent/v1/runs', { data: {} })).status()).toBe(404);
-  expect((await request.get('/deploy/v1/agents/x/releases/1/manifest')).status()).toBe(404);
+  // The test people of the local server are not reachable from the demo.
+  expect((await request.get('/local/users')).status()).toBe(404);
+  // No machine API, no simulation and no event feed: nothing accepts a call there.
+  for (const path of ['/agent/v1/runs', '/deploy/v1/use-cases/x/releases', '/demo/v1/simulation/tick']) expect([403, 404, 405]).toContain((await request.post(path, { data: {} })).status());
+  for (const path of ['/demo/v1/simulation', '/demo/v1/events']) expect((await request.get(path)).status()).toBe(404);
 });
-
-test('agents say how they are controlled: managed and registered-only are told apart, filtered and sorted', async ({ page }) => {
-  await land(page);
-  await pause(page);
-  await page.goto('/agents');
-  const cards = page.getByTestId('agent-card');
-  await expect(cards).toHaveCount(16);
-  await expect(page.locator('[data-testid="agent-control"][data-control="registered"]')).toHaveCount(3);
-  // A managed role in the demo is checked by a simulated controller, and the card says so.
-  await expect(cards.filter({ hasText: 'Invoice Processing' }).getByTestId('agent-control')).toContainText('IAM managed by ACP');
-  await expect(cards.filter({ hasText: 'Invoice Processing' }).getByTestId('agent-control')).toContainText('Role simulated, not AWS evidence');
-
-  await page.getByLabel('Control', { exact: true }).selectOption('registered');
-  await expect(cards).toHaveCount(3);
-  await expect(page.locator('[data-testid="agent-control"][data-control="managed"]')).toHaveCount(0);
-  await page.getByLabel('Control', { exact: true }).selectOption('managed');
-  await expect(cards).toHaveCount(13);
-  await page.getByLabel('Control', { exact: true }).selectOption('');
-
-  // Sorted by control, strongest first: the registered-only agents come last, and first when the order is turned.
-  await page.getByLabel('Sort agents by').selectOption('control');
-  await expect(cards.nth(0).getByTestId('agent-control')).toHaveAttribute('data-control', 'managed');
-  await expect(cards.nth(12).getByTestId('agent-control')).toHaveAttribute('data-control', 'managed');
-  await expect(cards.nth(13).getByTestId('agent-control')).toHaveAttribute('data-control', 'registered');
-  await page.getByTestId('agent-sort-dir').click();
-  await expect(cards.nth(0).getByTestId('agent-control')).toHaveAttribute('data-control', 'registered');
-  await expect(cards.nth(2).getByTestId('agent-control')).toHaveAttribute('data-control', 'registered');
-  await expect(cards.nth(3).getByTestId('agent-control')).toHaveAttribute('data-control', 'managed');
-});
-
 
 test('too many requests during start-up is said as such and retried, not reported as a full demo', async ({ page }) => {
-  // The first workspace request is refused the way the per-workspace request allowance refuses it.
+  // The first request is refused the way the per-visitor request allowance refuses it.
   let refused = 0;
   await page.route('**/api/v1/me', (route) => {
     if (refused++ === 0) return route.fulfill({ status: 429, json: { error: { code: 'rate_limited', message: 'Too many requests; slow down.', retryable: true } } });
@@ -211,25 +188,6 @@ test('too many requests during start-up is said as such and retried, not reporte
   await expect(page.getByText(/at capacity/i)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
   // Nobody presses anything: the console opens by itself on the next try.
-  await expect(page.getByTestId('current-user')).toContainText('CEO', { timeout: 15_000 });
+  await expect(page.getByTestId('current-user')).toContainText('Helen Marsh', { timeout: 15_000 });
   expect(refused).toBeGreaterThan(1);
-});
-
-test('the releases screen loads its data in a few requests', async ({ page }) => {
-  await land(page);
-  await pause(page);
-  await viewAs(page, 'cto', 'CTO');
-  const calls: string[] = [];
-  page.on('request', (r) => {
-    const path = new URL(r.url()).pathname;
-    if (path.includes('/api/v1/')) calls.push(path.slice(path.indexOf('/api/v1/')));
-  });
-  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Sandbox & Releases' }).click();
-  await expect(page.getByRole('heading', { name: 'Sandbox & Releases' })).toBeVisible();
-  await expect(page.getByRole('table').first()).toBeVisible();
-  await page.waitForLoadState('networkidle');
-  expect(calls).toContain('/api/v1/releases');
-  // One request for the versions and runs of every agent, one for approvals: not one set per agent.
-  expect(calls.filter((c) => /^\/api\/v1\/agents\/[^/]+\/(versions|runs)/.test(c))).toEqual([]);
-  expect(calls.length).toBeLessThan(8);
 });

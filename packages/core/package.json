@@ -4,12 +4,12 @@
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
-  "exports": { ".": "./src/index.ts" },
+  "exports": {
+    ".": "./src/index.ts"
+  },
   "dependencies": {
     "@acp/contracts": "workspace:*",
     "@acp/config": "workspace:*",
-    "@acp/policy": "workspace:*",
-    "@acp/metrics": "workspace:*",
-    "@acp/iam-policy-compiler": "workspace:*"
+    "@acp/metrics": "workspace:*"
   }
 }

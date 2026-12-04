@@ -1,18 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
-// LOCAL DEMO SERVER ONLY. Runs Agent Control Plane in-process on an in-memory store with
-// simulated AWS adapters. Human identity is taken from the `x-acp-dev-user` header and
-// workload identity from `x-acp-dev-role-arn`; this is NOT authentication and is never
-// deployed. AWS deployments take identity exclusively from API Gateway authorizers.
-import { execFileSync } from 'node:child_process';
+// LOCAL DEVELOPMENT SERVER ONLY. Runs the product in-process on in-memory storage and serves the built console.
+// It has two modes:
+//   - the hosted-style service (default): many workspaces, people sign up, create a workspace, invite each other.
+//     Who is signed in is taken from the `x-acp-dev-user` header. This is NOT authentication and is never deployed;
+//     in AWS identity comes only from the API Gateway authoriser. `--demo` adds a ready-made workspace.
+//   - the interactive demo (`--interactive-demo`): the same entry point the demo installation deploys.
+// See scripts/local/README.md.
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, normalize, resolve } from 'node:path';
-import { InMemoryBlobStore, InMemoryTableStore, consoleLogger, reportingService, type HttpRequest } from '@acp/core';
-import { createDemoApp, loadDemoContent, type DemoApp } from '@acp/demo';
-import { createHarness, DEMO_USERS, REPO_ROOT, workloadFromRoleArn, type Harness } from './harness';
-import { agentCardMarkdown, expectStatus, externalAgentRun, governedReleaseScenario } from './scenario';
+import { DEMO_CSRF_HEADER, EMAIL_REGEX, WORKSPACE_HEADER } from '@acp/contracts';
+import { InMemoryBlobStore, InMemoryTableStore, consoleLogger, type HttpRequest } from '@acp/core';
+import { createDemoApp, type DemoApp } from '@acp/demo';
+import { createHarness, REPO_ROOT, type Harness, type LocalPerson } from './harness';
+import { releaseInfo, riverbendContent, seedRiverbend } from './scenario';
 
-export const LOCAL_LABEL = 'LOCAL DEMO SERVER — in-memory store, simulated AWS, header-based identity (not authentication). Never use in production.';
+export const LOCAL_LABEL = 'LOCAL SERVER — in-memory storage, sign-in by header (not authentication). Never use in production.';
+export const LOCAL_DEMO_LABEL = `${LOCAL_LABEL} Includes Riverbend Health, a made-up organisation with synthetic figures.`;
 
 const STATIC_ROOT = join(REPO_ROOT, 'apps', 'console', 'dist');
 const MIME: Record<string, string> = {
@@ -31,8 +35,9 @@ const CSP =
 
 export interface DevServerOptions {
   port: number;
+  /** Hosted-style server only: add the made-up organisation from config/demo as a ready-made workspace. */
   demo: boolean;
-  /** Anonymous interactive demo (per-visitor workspaces). Mutually exclusive with `demo`. */
+  /** Anonymous interactive demo (a private workspace per visitor). Mutually exclusive with `demo`. */
   interactiveDemo?: boolean;
   /**
    * Interactive demo only: emulate path-prefix hosting (e.g. '/demo') the way the outer website
@@ -60,6 +65,12 @@ function readBody(req: IncomingMessage, limit = 1024 * 1024): Promise<string> {
     req.on('end', () => resolveBody(Buffer.concat(chunks).toString('utf8')));
     req.on('error', reject);
   });
+}
+
+/** One request header as a single string (repeated headers are ignored). */
+function header(req: IncomingMessage, name: string): string | undefined {
+  const v = req.headers[name];
+  return typeof v === 'string' ? v : undefined;
 }
 
 function send(res: ServerResponse, status: number, headers: Record<string, string>, body: string | Buffer) {
@@ -104,97 +115,10 @@ function serveStatic(res: ServerResponse, urlPath: string, basePath = '') {
   send(res, 200, headers, isIndex && basePath ? body.toString('utf8').replace('<base href="/" />', `<base href="${basePath}/" />`) : body);
 }
 
-/** Seeds clearly labelled demo data through the public API, exactly as external actors would. */
-export async function seedDemo(h: Harness): Promise<void> {
-  const admin = h.as('admin');
-  // (a) enable demo mode via a normal, audited configuration revision.
-  const current = await admin.get('/api/v1/config/deployment');
-  const md = (current.body.data.markdown as string).replace('demoMode: false', 'demoMode: true');
-  const up = expectStatus(await admin.post('/api/v1/config/deployment/revisions', { markdown: md }), 201, 'upload deployment revision') as any;
-  const manifest = await admin.get('/api/v1/config');
-  expectStatus(
-    await admin.post('/api/v1/config/deployment/activate', { revision: up.data.meta.revision, expectedManifestRevision: manifest.body.meta.manifest.revision, reason: 'enable labelled demo mode' }),
-    200,
-    'activate demo mode',
-  );
-  // (b) governed release + simulated external runs.
-  const s = await governedReleaseScenario(h);
-  const runs = [];
-  for (let i = 1; i <= 3; i++) runs.push(await externalAgentRun(h, s.prodRoleArn, s.prodRoleId, `demo-task-${i}`));
-  const approver = h.as('approver');
-  const first = runs[0]!;
-  const ap = await approver.get(`/api/v1/approvals/${first.approvalId}`);
-  expectStatus(await approver.post(`/api/v1/approvals/${first.approvalId}/decision`, { decision: 'approve', payloadHash: ap.body.data.payloadHash, comment: 'Demo approval' }), 200, 'approve demo email');
-  const agent = h.role(s.prodRoleArn, s.prodRoleId);
-  for (const [i, r] of runs.entries()) {
-    expectStatus(await agent.post(`/agent/v1/runs/${r.runId}/outcomes`, { outcomeId: `outcome-${i}`, type: 'reviewed_invoice_accepted', success: i !== 2 }), 201, 'outcome');
-    expectStatus(await agent.post(`/agent/v1/runs/${r.runId}/complete`, { technicalStatus: i === 2 ? 'failed' : 'succeeded', functionalStatus: i === 2 ? 'failed' : 'passed' }), 200, 'complete run');
-  }
-  // One sandbox run left running so the workspace shows an active run.
-  // A new candidate under sandbox test, with one sandbox run still running.
-  expectStatus(
-    await h.as('owner').post(`/api/v1/agents/${s.agentId}/versions`, { version: '1.1.0', artifactDigest: 'b'.repeat(64), sourceCommit: 'def5678' }),
-    201,
-    'create candidate 1.1.0',
-  );
-  expectStatus(await h.as('owner').post(`/api/v1/agents/${s.agentId}/versions/1.1.0/test`), 200, 'request sandbox test');
-  const sbx = h.role(s.sandboxRoleArn, s.sandboxRoleId);
-  expectStatus(await sbx.post('/agent/v1/runs', { idempotencyKey: 'demo-sandbox-run' }), [200, 201], 'sandbox run');
-  // Benefits: one monetary (validated), one capacity claim pending review.
-  const today = new Date().toISOString().slice(0, 10);
-  const monthStart = `${today.slice(0, 7)}-01`;
-  const b1 = expectStatus(
-    await h.as('owner').post(`/api/v1/agents/${s.agentId}/benefits`, {
-      type: 'realised_cost_saving',
-      periodStart: monthStart,
-      periodEnd: today,
-      quantity: 40,
-      unit: 'invoices',
-      unitValueMicroUsd: 2_500_000,
-      evidence: 'Demo: 40 synthetic invoices reviewed without manual rework.',
-      assumptions: 'Demo assumption: 2.50 USD rework cost avoided per invoice.',
-      attributionRef: 'demo-ben-001',
-    }),
-    201,
-    'benefit 1',
-  ) as any;
-  expectStatus(await h.as('cfo').post(`/api/v1/benefits/${b1.data.benefitId}/validate`, { decision: 'approve', comment: 'Demo validation' }), 200, 'validate benefit');
-  expectStatus(
-    await h.as('owner').post(`/api/v1/agents/${s.agentId}/benefits`, {
-      type: 'capacity_released',
-      periodStart: monthStart,
-      periodEnd: today,
-      quantity: 12,
-      unit: 'hours',
-      unitValueMicroUsd: null,
-      evidence: 'Demo: analyst hours released (synthetic).',
-      assumptions: 'Demo assumption: 18 minutes per invoice.',
-      attributionRef: 'demo-ben-002',
-    }),
-    201,
-    'benefit 2',
-  );
-  // A second, draft-only agent in another business unit.
-  const draft = agentCardMarkdown({ id: 'ops-triage', businessUnitId: 'operations' })
-    .replace('name: Invoice Review Agent', 'name: Operations Triage Agent (demo)')
-    .replace('permissionsRef: invoice-review-permissions\n', '');
-  expectStatus(await h.as('owner').post('/api/v1/agents', { markdown: draft }), 201, 'register draft agent');
-  await reportingService.runAggregation(h.ctx);
-}
-
-export const INTERACTIVE_LABEL = 'LOCAL INTERACTIVE DEMO — in-memory store, fictional company, simulated agents and costs; plain HTTP for localhost only. Never use in production.';
-
-function releaseInfo(): { version: string; sourceCommit: string | null } {
-  const version = (JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')) as { version: string }).version;
-  try {
-    return { version, sourceCommit: execFileSync('git', ['-C', REPO_ROOT, 'rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null };
-  } catch {
-    return { version, sourceCommit: null };
-  }
-}
+export const INTERACTIVE_LABEL = 'LOCAL INTERACTIVE DEMO — in-memory storage, a made-up organisation and synthetic figures; plain HTTP for localhost only. Never use in production.';
 
 /** Local interactive demo: the same demo entry point a demo installation deploys, on in-memory storage. */
-async function startInteractiveDemo(opts: DevServerOptions) {
+export async function startInteractiveDemo(opts: DevServerOptions) {
   const host = opts.host ?? '127.0.0.1';
   const basePath = opts.basePath ?? '';
   if (basePath && !/^\/[a-z0-9-]+$/.test(basePath)) throw new Error('--base-path must match ^/[a-z0-9-]+$ (for example /demo)');
@@ -202,13 +126,13 @@ async function startInteractiveDemo(opts: DevServerOptions) {
     store: new InMemoryTableStore(),
     blobs: new InMemoryBlobStore(),
     log: opts.quiet ? { info: () => undefined, warn: () => undefined, error: () => undefined } : consoleLogger,
-    content: loadDemoContent(join(REPO_ROOT, 'config', 'demo')),
+    content: riverbendContent(),
     release: releaseInfo(),
     allowedOrigins: [`http://127.0.0.1:${opts.port}`, `http://localhost:${opts.port}`],
     secureCookies: false,
     cookiePath: basePath || '/',
   });
-  await app.baseline(); // warm up: build the fictional company once
+  await app.baseline(); // warm up: build the made-up organisation once
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? '/', 'http://localhost');
@@ -231,10 +155,10 @@ async function startInteractiveDemo(opts: DevServerOptions) {
         return;
       }
       if (path === '/local/info') {
-        json(res, 200, { data: { local: false } }); // not the single-tenant local server
+        json(res, 200, { data: { local: false } }); // not the header sign-in server
         return;
       }
-      if (path.startsWith('/local/') || path.startsWith('/agent/') || path.startsWith('/deploy/')) {
+      if (path.startsWith('/local/')) {
         json(res, 404, { error: { code: 'not_found', message: 'route not found', retryable: false } });
         return;
       }
@@ -246,8 +170,9 @@ async function startInteractiveDemo(opts: DevServerOptions) {
           query: Object.fromEntries(url.searchParams),
           headers: {
             cookie: req.headers.cookie,
-            origin: typeof req.headers.origin === 'string' ? req.headers.origin : undefined,
-            'x-acp-csrf': typeof req.headers['x-acp-csrf'] === 'string' ? req.headers['x-acp-csrf'] : undefined,
+            origin: header(req, 'origin'),
+            [DEMO_CSRF_HEADER]: header(req, DEMO_CSRF_HEADER),
+            [WORKSPACE_HEADER]: header(req, WORKSPACE_HEADER),
           },
           rawBody: rawBody || undefined,
         });
@@ -272,10 +197,29 @@ async function startInteractiveDemo(opts: DevServerOptions) {
   return { server, app, close: () => new Promise<void>((r) => server.close(() => r())) };
 }
 
+const USER_ID = /^[a-z][a-z0-9-]{1,39}$/;
+
+/** `POST /local/users`: adds a test person, or changes one (for example to confirm their address). Local server only. */
+function addLocalPerson(h: Harness, body: Record<string, unknown>): LocalPerson {
+  const userId = typeof body.userId === 'string' ? body.userId : '';
+  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  if (!USER_ID.test(userId)) throw new Error('userId must be 2-40 lower-case letters, digits or hyphens, starting with a letter');
+  if (email.length > 254 || !EMAIL_REGEX.test(email)) throw new Error('a valid email address is required');
+  if (h.people.some((p) => p.email === email && p.userId !== userId)) throw new Error('that address belongs to another test person');
+  const displayName = typeof body.displayName === 'string' && body.displayName.trim() ? body.displayName.trim().slice(0, 100) : userId;
+  return h.addPerson({ userId, email, displayName, emailVerified: body.emailVerified !== false, note: 'Added while the server was running.' });
+}
+
+/** Starts whichever of the two servers the options ask for. */
 export async function startDevServer(opts: DevServerOptions) {
-  if (opts.interactiveDemo) return startInteractiveDemo(opts);
-  const h = await createHarness();
-  if (opts.demo) await seedDemo(h);
+  return opts.interactiveDemo ? startInteractiveDemo(opts) : startLocalServer(opts);
+}
+
+/** The hosted-style service on in-memory storage, with sign-in by the `x-acp-dev-user` header. */
+export async function startLocalServer(opts: DevServerOptions) {
+  const h = createHarness();
+  const seeded = opts.demo ? await seedRiverbend(h) : undefined;
+  const label = opts.demo ? LOCAL_DEMO_LABEL : LOCAL_LABEL;
   const log = (msg: string) => {
     if (!opts.quiet) console.log(`[acp-local] ${msg}`);
   };
@@ -285,41 +229,44 @@ export async function startDevServer(opts: DevServerOptions) {
       const url = new URL(req.url ?? '/', 'http://localhost');
       const path = url.pathname;
       if (path === '/local/info') {
-        json(res, 200, { data: { local: true, label: LOCAL_LABEL, demo: opts.demo } });
+        json(res, 200, { data: { local: true, label, demo: opts.demo, demoWorkspaceId: seeded?.workspaceId ?? null } });
         return;
       }
       if (path === '/local/users') {
-        json(res, 200, { data: DEMO_USERS.map((u) => ({ userId: u.userId, label: u.label, groups: u.groups })) });
+        if (req.method === 'POST') {
+          // Only this server's own pages may add people (another site open in the browser may not).
+          const origin = header(req, 'origin');
+          if (origin !== undefined && origin !== `http://${req.headers.host ?? ''}`) {
+            json(res, 403, { error: { code: 'forbidden', message: 'cross-site requests are not accepted', retryable: false } });
+            return;
+          }
+          try {
+            json(res, 201, { data: addLocalPerson(h, JSON.parse((await readBody(req, 4096)) || '{}') as Record<string, unknown>) });
+          } catch (e) {
+            json(res, 422, { error: { code: 'validation_failed', message: e instanceof Error ? e.message : 'invalid request', retryable: false } });
+          }
+          return;
+        }
+        json(res, 200, { data: h.people });
         return;
       }
       if (path === '/config.json') {
         json(res, 200, { mode: 'local', apiUrl: '' });
         return;
       }
-      if (path.startsWith('/api/') || path.startsWith('/agent/') || path.startsWith('/deploy/')) {
+      if (path.startsWith('/api/')) {
         const rawBody = req.method === 'GET' || req.method === 'HEAD' ? undefined : await readBody(req);
+        const workspace = header(req, WORKSPACE_HEADER);
         const request: HttpRequest = {
           method: req.method ?? 'GET',
           path,
           query: Object.fromEntries(url.searchParams),
-          headers: {},
+          // Of the request's headers only the workspace choice reaches the product.
+          headers: workspace === undefined ? {} : { [WORKSPACE_HEADER]: workspace },
           rawBody: rawBody || undefined,
+          // Simulated sign-in: an unknown or missing name is nobody, and gets a 401.
+          claims: h.claimsFor(header(req, 'x-acp-dev-user') ?? ''),
         };
-        if (path.startsWith('/api/')) {
-          const userId = String(req.headers['x-acp-dev-user'] ?? '');
-          const u = h.ctx.directory.users.get(userId);
-          if (u) request.claims = { sub: u.userId, username: u.userId, email: u.email, token_use: 'access', groups: u.groups };
-        } else {
-          const roleArn = String(req.headers['x-acp-dev-role-arn'] ?? '');
-          if (roleArn) {
-            try {
-              const roleId = req.headers['x-acp-dev-role-id'] ? String(req.headers['x-acp-dev-role-id']) : undefined;
-              request.workload = workloadFromRoleArn(roleArn, roleId);
-            } catch {
-              // leave unauthenticated
-            }
-          }
-        }
         const out = await h.handle(request);
         send(res, out.status, { ...out.headers, 'x-acp-local-demo': 'true' }, out.body);
         return;
@@ -334,22 +281,9 @@ export async function startDevServer(opts: DevServerOptions) {
     }
   });
 
-  // Keep aggregates fresh (~ every minute locally).
-  const timer = setInterval(() => {
-    reportingService.runAggregation(h.ctx).catch(() => undefined);
-  }, 60_000);
-  timer.unref();
-
   await new Promise<void>((r) => server.listen(opts.port, opts.host ?? '127.0.0.1', r));
-  log(LOCAL_LABEL);
-  log(`listening on http://${opts.host ?? '127.0.0.1'}:${opts.port}${opts.demo ? ' (demo data seeded)' : ' (fresh installation)'}`);
-  return {
-    server,
-    harness: h,
-    close: () =>
-      new Promise<void>((r) => {
-        clearInterval(timer);
-        server.close(() => r());
-      }),
-  };
+  log(label);
+  log(`listening on http://${opts.host ?? '127.0.0.1'}:${opts.port}${opts.demo ? ' (with the Riverbend Health workspace)' : ' (no workspaces yet)'}`);
+  log(`sign in as: ${h.people.map((p) => p.userId).join(', ')}`);
+  return { server, harness: h, seeded, close: () => new Promise<void>((r) => server.close(() => r())) };
 }

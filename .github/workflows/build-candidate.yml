@@ -1,6 +1,6 @@
 # Builds an immutable release CANDIDATE from a reviewed commit on main, attests its
-# provenance and uploads it as a workflow artifact. It does NOT publish a release: official
-# releases are promoted only after independent validation and maintainer approval.
+# provenance and uploads it as a workflow artifact. It does NOT publish a release, and nothing
+# else here does: a candidate is what a deployment verifies before using it.
 name: build-candidate
 on:
   workflow_dispatch:

@@ -1,191 +1,177 @@
 {
-  "virtualEpoch": "2026-11-30T08:00:00Z",
-  "candidateRelease": {
-    "agentId": "invoice-processing",
-    "fromVersion": "1.0.0",
-    "version": "1.1.0",
-    "summary": "Switches line-item matching to a two-pass extraction that reduces unmatched invoices.",
-    "evaluation": {
-      "passRatePercent": 100,
-      "notes": "Synthetic evaluation evidence: all required cases pass; slightly higher token use per invoice."
-    },
-    "profileOverrides": {
-      "tokens": {
-        "input": [
-          1400,
-          3000
-        ],
-        "output": [
-          250,
-          600
-        ]
-      },
-      "probabilities": {
-        "technical": 98,
-        "functional": 96,
-        "business": 90
-      }
-    }
+  "workspace": { "founder": "demo-administrator", "createdDaysAgo": 640, "settingsDaysAgo": 636, "budgetsDaysAgo": 64 },
+  "useCases": [
+    { "id": "imaging-worklist-priority", "steps": [
+      { "do": "register", "daysAgo": 600, "by": "amir-soltani" },
+      { "do": "assess", "daysAgo": 590, "by": "demo-compliance" },
+      { "do": "request-approval", "daysAgo": 588, "by": "amir-soltani", "comment": "In use on the reporting workstations from the day the new system goes in." },
+      { "do": "sign", "daysAgo": 584, "by": "demo-cto" },
+      { "do": "sign", "daysAgo": 580, "by": "demo-compliance", "comment": "Radiologists report every scan. Approved." },
+      { "do": "go-live", "daysAgo": 575, "by": "demo-cto" },
+      { "do": "review", "daysAgo": 210, "by": "amir-soltani" }
+    ] },
+    { "id": "invoice-matching", "steps": [
+      { "do": "register", "daysAgo": 560, "by": "ben-whitlock" },
+      { "do": "assess", "daysAgo": 552, "by": "demo-cto" },
+      { "do": "request-approval", "daysAgo": 551, "by": "ben-whitlock" },
+      { "do": "sign", "daysAgo": 547, "by": "demo-cto" },
+      { "do": "go-live", "daysAgo": 540, "by": "ben-whitlock" },
+      { "do": "review", "daysAgo": 88, "by": "ben-whitlock" }
+    ] },
+    { "id": "microsoft-365-copilot", "steps": [
+      { "do": "register", "daysAgo": 520, "by": "leila-haddad" },
+      { "do": "assess", "daysAgo": 512, "by": "demo-cto" },
+      { "do": "request-approval", "daysAgo": 510, "by": "leila-haddad", "comment": "Licences for corporate staff only." },
+      { "do": "sign", "daysAgo": 506, "by": "demo-cto", "comment": "Approved for corporate staff. Clinical areas stay out of scope." },
+      { "do": "go-live", "daysAgo": 498, "by": "demo-cto" },
+      { "do": "review", "daysAgo": 45, "by": "leila-haddad" }
+    ] },
+    { "id": "rostering-suggestions", "steps": [
+      { "do": "register", "daysAgo": 470, "by": "grace-nakamura" },
+      { "do": "assess", "daysAgo": 466, "by": "demo-cto" },
+      { "do": "request-approval", "daysAgo": 465, "by": "grace-nakamura" },
+      { "do": "sign", "daysAgo": 461, "by": "demo-cto" },
+      { "do": "sign", "daysAgo": 459, "by": "demo-compliance", "comment": "Staff availability and skills only. A roster manager publishes every roster." },
+      { "do": "go-live", "daysAgo": 455, "by": "grace-nakamura" },
+      { "do": "review", "daysAgo": 120, "by": "grace-nakamura" }
+    ] },
+    { "id": "clinical-notes-scribe", "steps": [
+      { "do": "register", "daysAgo": 430, "by": "demo-owner" },
+      { "do": "assess", "daysAgo": 421, "by": "demo-compliance" },
+      { "do": "request-approval", "daysAgo": 419, "by": "demo-owner", "comment": "Outpatient clinics only, with patient consent asked at the start of each consultation." },
+      { "do": "sign", "daysAgo": 415, "by": "demo-cto" },
+      { "do": "sign", "daysAgo": 411, "by": "demo-compliance", "comment": "Approved for outpatient clinics. Recordings are deleted once the note is signed." },
+      { "do": "go-live", "daysAgo": 400, "by": "demo-owner" },
+      { "do": "review", "daysAgo": 62, "by": "demo-owner" }
+    ] },
+    { "id": "website-chatbot-pilot", "steps": [
+      { "do": "register", "daysAgo": 420, "by": "leila-haddad" },
+      { "do": "assess", "daysAgo": 415, "by": "demo-cto" },
+      { "do": "request-approval", "daysAgo": 414, "by": "leila-haddad" },
+      { "do": "sign", "daysAgo": 410, "by": "demo-cto" },
+      { "do": "go-live", "daysAgo": 405, "by": "leila-haddad" },
+      { "do": "retire", "daysAgo": 215, "by": "demo-cto" }
+    ] },
+    { "id": "falls-risk-alerts", "steps": [
+      { "do": "register", "daysAgo": 380, "by": "grace-nakamura" },
+      { "do": "assess", "daysAgo": 371, "by": "demo-compliance" },
+      { "do": "request-approval", "daysAgo": 370, "by": "grace-nakamura" },
+      { "do": "sign", "daysAgo": 366, "by": "demo-cto" },
+      { "do": "sign", "daysAgo": 360, "by": "demo-compliance" },
+      { "do": "go-live", "daysAgo": 350, "by": "grace-nakamura" },
+      { "do": "review", "daysAgo": 96, "by": "grace-nakamura" },
+      { "do": "pause", "daysAgo": 52, "by": "demo-compliance", "reason": "Too many alerts on night shift that turned out not to matter. Paused until Meridian Care adjusts how often it alerts." }
+    ] },
+    { "id": "chatgpt-staff-use", "steps": [
+      { "do": "register", "daysAgo": 310, "by": "demo-cto", "alreadyInUse": true },
+      { "do": "request-approval", "daysAgo": 300, "by": "leila-haddad", "comment": "Staff already use it for drafting. Asking for it to be approved with the policy that no personal details are entered." },
+      { "do": "sign", "daysAgo": 296, "by": "demo-cto" },
+      { "do": "sign", "daysAgo": 290, "by": "demo-compliance", "comment": "Approved for drafting with internal information only. Use with personal information needs a separate exception." },
+      { "do": "review", "daysAgo": 40, "by": "leila-haddad" },
+      { "do": "request-exception", "daysAgo": 9, "by": "leila-haddad", "ruleId": "no_sensitive_data_in_public_tools", "comment": "The patient liaison team asks to keep using it for complaint replies, with names removed, for three months while an enterprise agreement is arranged." }
+    ] },
+    { "id": "patient-enquiry-assistant", "steps": [
+      { "do": "register", "daysAgo": 300, "by": "leila-haddad" },
+      { "do": "assess", "daysAgo": 292, "by": "demo-cto" },
+      { "do": "request-approval", "daysAgo": 290, "by": "leila-haddad" },
+      { "do": "sign", "daysAgo": 286, "by": "demo-cto" },
+      { "do": "sign", "daysAgo": 281, "by": "demo-compliance", "comment": "No clinical advice, and a person is one request away. Approved." },
+      { "do": "go-live", "daysAgo": 270, "by": "leila-haddad" },
+      { "do": "review", "daysAgo": 30, "by": "leila-haddad" }
+    ] },
+    { "id": "online-translation", "steps": [
+      { "do": "register", "daysAgo": 250, "by": "demo-cto", "alreadyInUse": true }
+    ] },
+    { "id": "discharge-summary-drafts", "steps": [
+      { "do": "register", "daysAgo": 160, "by": "demo-owner" },
+      { "do": "assess", "daysAgo": 150, "by": "demo-compliance" },
+      { "do": "request-approval", "daysAgo": 141, "by": "demo-owner", "comment": "Medical wards first. Every summary is checked and signed by the treating doctor." },
+      { "do": "sign", "daysAgo": 137, "by": "demo-cto" },
+      { "do": "sign", "daysAgo": 128, "by": "demo-compliance", "comment": "Approved on the condition that ward training is finished before go-live." }
+    ] },
+    { "id": "ward-supply-forecasting", "steps": [
+      { "do": "register", "daysAgo": 95, "by": "ben-whitlock" },
+      { "do": "assess", "daysAgo": 80, "by": "demo-cto" }
+    ] },
+    { "id": "pathology-result-triage", "steps": [
+      { "do": "register", "daysAgo": 75, "by": "daniel-okafor", "alreadyInUse": true }
+    ] },
+    { "id": "sepsis-early-warning", "steps": [
+      { "do": "register", "daysAgo": 58, "by": "demo-owner" },
+      { "do": "assess", "daysAgo": 44, "by": "demo-compliance" },
+      { "do": "request-approval", "daysAgo": 30, "by": "demo-owner", "comment": "A three-month trial on two wards, alongside the existing escalation process." },
+      { "do": "sign", "daysAgo": 26, "by": "demo-cto", "comment": "The supplier’s technical review is complete. Fine from IT." }
+    ] },
+    { "id": "staff-policy-assistant", "steps": [
+      { "do": "register", "daysAgo": 12, "by": "leila-haddad" }
+    ] }
+  ],
+  "activity": {
+    "falls-risk-alerts": { "endsMonthsAgo": 2 },
+    "website-chatbot-pilot": { "endsMonthsAgo": 8 }
   },
   "benefits": [
     {
-      "agentId": "sales-proposal-assistant",
-      "type": "revenue_uplift",
-      "periodStart": "2026-11-01",
-      "periodEnd": "2026-11-29",
-      "quantity": 4,
-      "unit": "proposal",
-      "unitValueMicroUsd": 12000000000,
-      "marginPercent": 22,
-      "evidence": "Four proposals won where the agent drafted the first version (CRM report).",
-      "assumptions": "Margin-adjusted at 22% gross margin; attribution reviewed by sales operations.",
-      "attributionRef": "demo-ben-sales-proposals-nov",
-      "state": "validated",
-      "createdBy": "lena.brandt",
-      "validatedBy": "demo-cfo"
+      "useCaseId": "falls-risk-alerts", "type": "risk", "startMonthsAgo": 5, "months": 3, "quantity": 12, "unit": "falls", "unitValueMicros": null,
+      "evidence": "Twelve fewer recorded falls across the six homes than in the same three months a year earlier.",
+      "assumptions": "Assumes the alerts are the reason for the fall in numbers.",
+      "attributionRef": "RBH-FALLS-ALERTS-01", "createdBy": "grace-nakamura", "createdDaysAgo": 57,
+      "state": "correction_requested", "decidedBy": "demo-cfo", "decidedDaysAgo": 53,
+      "comment": "The count does not separate the alerts from the sensor mats fitted in the same months. Please send it again using the two homes that did not get mats."
     },
     {
-      "agentId": "sales-lead-qualification",
-      "type": "revenue_uplift",
-      "periodStart": "2026-11-01",
-      "periodEnd": "2026-11-29",
-      "quantity": 6,
-      "unit": "opportunity",
-      "unitValueMicroUsd": 2500000000,
-      "marginPercent": 18,
-      "evidence": "Opportunities created from agent-qualified leads.",
-      "assumptions": "Only closed-won opportunities counted; margin-adjusted.",
-      "attributionRef": "demo-ben-lead-qual-nov",
-      "state": "claimed",
-      "createdBy": "lena.brandt"
+      "useCaseId": "rostering-suggestions", "type": "realised_cost_saving", "startMonthsAgo": 5, "months": 3, "quantity": 86, "unit": "agency shifts", "unitValueMicros": 620000000,
+      "evidence": "86 fewer agency shifts than in the same three months a year earlier, from the agency invoices.",
+      "assumptions": "A$620 is the average extra cost of an agency shift over a rostered one. Resident numbers were steady across both periods.",
+      "attributionRef": "RBH-ROSTER-AGENCY-01", "createdBy": "grace-nakamura", "createdDaysAgo": 58,
+      "state": "realised", "decidedBy": "demo-cfo", "decidedDaysAgo": 50, "realisedDaysAgo": 43,
+      "comment": "Checked against the agency invoices."
     },
     {
-      "agentId": "invoice-processing",
-      "type": "capacity_released",
-      "periodStart": "2026-11-01",
-      "periodEnd": "2026-11-29",
-      "quantity": 680,
-      "unit": "hours",
-      "unitValueMicroUsd": null,
-      "evidence": "Time study of accounts payable before and after deployment.",
-      "assumptions": "Hours released, not cash; redeployed to supplier queries.",
-      "attributionRef": "demo-ben-invoice-hours-nov",
-      "state": "validated",
-      "createdBy": "hannah.kowal",
-      "validatedBy": "demo-cfo"
+      "useCaseId": "imaging-worklist-priority", "type": "quality", "startMonthsAgo": 5, "months": 3, "quantity": 14, "unit": "percent", "unitValueMicros": null,
+      "evidence": "Median time from an urgent scan to its report fell by 14 percent compared with the three months before.",
+      "assumptions": "Staffing and scan numbers were similar in both periods.",
+      "attributionRef": "RBH-IMAGING-TURNAROUND-01", "createdBy": "amir-soltani", "createdDaysAgo": 55,
+      "state": "validated", "decidedBy": "demo-cfo", "decidedDaysAgo": 48,
+      "comment": "Accepted as a quality improvement. No money is attached to it."
     },
     {
-      "agentId": "procurement-analysis",
-      "type": "realised_cost_saving",
-      "periodStart": "2026-10-01",
-      "periodEnd": "2026-10-31",
-      "quantity": 3,
-      "unit": "contract",
-      "unitValueMicroUsd": 600000000,
-      "evidence": "Three renegotiated supply contracts at lower unit cost.",
-      "assumptions": "Saving booked in October management accounts.",
-      "attributionRef": "demo-ben-procurement-oct",
-      "state": "realised",
-      "createdBy": "isla.mcrae",
-      "validatedBy": "demo-cfo"
+      "useCaseId": "invoice-matching", "type": "realised_cost_saving", "startMonthsAgo": 4, "months": 3, "quantity": 3, "unit": "months", "unitValueMicros": 9500000000,
+      "evidence": "The outsourced invoice processing contract ended. Three months of fees were not paid.",
+      "assumptions": "A$9,500 was the monthly fee on the ended contract.",
+      "attributionRef": "RBH-AP-CONTRACT-01", "createdBy": "ben-whitlock", "createdDaysAgo": 27,
+      "state": "realised", "decidedBy": "demo-cfo", "decidedDaysAgo": 22, "realisedDaysAgo": 16,
+      "comment": "The contract end is confirmed in the general ledger."
     },
     {
-      "agentId": "procurement-analysis",
-      "type": "realised_cost_saving",
-      "periodStart": "2026-11-01",
-      "periodEnd": "2026-11-29",
-      "quantity": 2,
-      "unit": "contract",
-      "unitValueMicroUsd": 600000000,
-      "evidence": "Two supplier switches recommended.",
-      "assumptions": "Savings expected next quarter; not yet booked.",
-      "attributionRef": "demo-ben-procurement-nov",
-      "state": "claimed",
-      "createdBy": "isla.mcrae"
+      "useCaseId": "clinical-notes-scribe", "type": "capacity_released", "startMonthsAgo": 4, "months": 3, "quantity": 1150, "unit": "hours", "unitValueMicros": null,
+      "evidence": "Clinicians in outpatient clinics spent 1,150 fewer hours writing notes, from the record system’s time-in-note report.",
+      "assumptions": "The time is used for more appointments and shorter days, not fewer staff.",
+      "attributionRef": "RBH-SCRIBE-HOURS-01", "createdBy": "demo-owner", "createdDaysAgo": 26,
+      "state": "validated", "decidedBy": "demo-cfo", "decidedDaysAgo": 19,
+      "comment": "Hours confirmed against the report. Kept as time released, not money: no positions changed."
     },
     {
-      "agentId": "accounts-receivable",
-      "type": "working_capital",
-      "periodStart": "2026-11-01",
-      "periodEnd": "2026-11-29",
-      "quantity": 3,
-      "unit": "days DSO",
-      "unitValueMicroUsd": null,
-      "evidence": "Days sales outstanding fell from 47 to 44.",
-      "assumptions": "Working-capital indicator only; not counted as P&L benefit.",
-      "attributionRef": "demo-ben-ar-dso-nov",
-      "state": "claimed",
-      "createdBy": "hannah.kowal"
+      "useCaseId": "invoice-matching", "type": "avoided_cost", "startMonthsAgo": 3, "months": 2, "quantity": 3100, "unit": "invoices", "unitValueMicros": 4200000,
+      "evidence": "3,100 invoices were matched without a person handling them.",
+      "assumptions": "A$4.20 is the handling cost per invoice from last year’s process review.",
+      "attributionRef": "RBH-AP-HANDLING-01", "createdBy": "ben-whitlock", "createdDaysAgo": 20,
+      "state": "validated", "decidedBy": "demo-cfo", "decidedDaysAgo": 13,
+      "comment": "Agreed as cost avoided, not cash saved."
     },
     {
-      "agentId": "customer-support-triage",
-      "type": "capacity_released",
-      "periodStart": "2026-11-01",
-      "periodEnd": "2026-11-29",
-      "quantity": 540,
-      "unit": "hours",
-      "unitValueMicroUsd": null,
-      "evidence": "Routing time per ticket reduced (service report).",
-      "assumptions": "Hours released to complex tickets.",
-      "attributionRef": "demo-ben-support-hours-nov",
-      "state": "validated",
-      "createdBy": "sofia.lindqvist",
-      "validatedBy": "demo-cfo"
+      "useCaseId": "microsoft-365-copilot", "type": "capacity_released", "startMonthsAgo": 4, "months": 3, "quantity": 2400, "unit": "hours", "unitValueMicros": null,
+      "evidence": "A staff survey of 180 licence holders reports about 20 minutes saved on each working day.",
+      "assumptions": "Survey answers are estimates and are scaled to the 430 people who used it in the period.",
+      "attributionRef": "RBH-COPILOT-SURVEY-01", "createdBy": "leila-haddad", "createdDaysAgo": 12,
+      "state": "claimed"
     },
     {
-      "agentId": "demand-forecast",
-      "type": "avoided_cost",
-      "periodStart": "2026-11-01",
-      "periodEnd": "2026-11-29",
-      "quantity": 4,
-      "unit": "forecast",
-      "unitValueMicroUsd": 350000000,
-      "evidence": "Lower perishable write-offs.",
-      "assumptions": "Baseline write-off rate taken from last year; evidence incomplete \u2014 awaiting stock-count reconciliation.",
-      "attributionRef": "demo-ben-forecast-nov",
-      "state": "correction_requested",
-      "createdBy": "ravi.kapoor",
-      "validatedBy": "demo-cfo"
-    },
-    {
-      "agentId": "contract-review",
-      "type": "capacity_released",
-      "periodStart": "2026-11-01",
-      "periodEnd": "2026-11-29",
-      "quantity": 90,
-      "unit": "hours",
-      "unitValueMicroUsd": null,
-      "evidence": "Legal review hours saved on standard contracts.",
-      "assumptions": "Non-standard contracts still fully reviewed.",
-      "attributionRef": "demo-ben-contract-hours-nov",
-      "state": "claimed",
-      "createdBy": "arjun.desai"
-    },
-    {
-      "agentId": "customer-retention",
-      "type": "revenue_uplift",
-      "periodStart": "2026-11-01",
-      "periodEnd": "2026-11-29",
-      "quantity": 5,
-      "unit": "account",
-      "unitValueMicroUsd": 4000000000,
-      "marginPercent": 30,
-      "evidence": "Five at-risk accounts renewed after outreach.",
-      "assumptions": "Attribution shared with account managers; 50% attribution not yet agreed.",
-      "attributionRef": "demo-ben-retention-nov",
-      "state": "claimed",
-      "createdBy": "grace.whitfield"
+      "useCaseId": "patient-enquiry-assistant", "type": "avoided_cost", "startMonthsAgo": 3, "months": 2, "quantity": 9800, "unit": "enquiries", "unitValueMicros": 3100000,
+      "evidence": "9,800 enquiries were answered without reaching the contact centre.",
+      "assumptions": "A$3.10 is the contact centre’s cost for each answered call.",
+      "attributionRef": "RBH-ENQUIRY-CALLS-01", "createdBy": "leila-haddad", "createdDaysAgo": 8,
+      "state": "claimed"
     }
-  ],
-  "pendingApprovals": {
-    "agentIds": [
-      "sales-proposal-assistant"
-    ]
-  },
-  "notes": [
-    "All data is fictional and synthetic. The virtual epoch is fixed so every new workspace starts from an identical baseline.",
-    "Historical 30-day activity is seeded through the telemetry import path from the scenario profiles (not hard-coded totals).",
-    "it-service-desk is deliberately degraded (technical success about 71%).",
-    "Working-capital and risk benefits are indicators and must not be counted as P&L benefit."
   ]
 }
