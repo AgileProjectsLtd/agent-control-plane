@@ -181,6 +181,24 @@ the same step as saving it. The parser accepts YAML 1.2 core only: unique string
 tags, 256 KiB limit, unknown fields rejected. The four executive views and the roles are constants in code, not
 documents.
 
+## The risk questions suggest; only the chosen level is kept
+The form asks five yes-or-no questions and suggests a risk level from them. The person chooses the level, and the card
+keeps the level and nothing else: the answers are not stored and the card schema did not change. Stored answers would
+be a second record of risk that could disagree with the first, would have to be kept current on every edit, and would
+read as an assessment the organisation had made when it is a prompt to think. The level is already what the rules and
+approvals act on, and it is the organisation's judgement: a suggestion never overrides it and a lower choice is not
+blocked. The rule is fixed in code (`apps/console/src/triage.ts`) and described in [reference](reference.md); it is
+checked against the wording of each level, and adding a "yes" never lowers the suggestion.
+
+## A spreadsheet import is checked whole before anything is written
+`POST /use-cases/import` takes up to 200 rows and validates all of them before writing any, the same way a single
+registration is validated. A name or id already in the register (retired entries aside) or earlier in the request is an
+error, not a warning: choosing the same file twice is the commonest mistake, and this way it adds nothing. Rows are
+then written a few at a time, each with its own audit event. The writes are not one transaction: if one fails, no
+further row is started and the reply says what became of every row; sending the file again marks the rows that went
+in. Only someone who can add any use case can import; an owner adds their own one at a time. The console reads CSV and
+pasted rows itself and takes no spreadsheet library: workbook files are refused with instructions to save as CSV.
+
 ## Fictional data is always labelled
 `synthetic-demo` is an activity source. Every figure written by the demo carries it, demo installations show a
 persistent marker and dashboards say when they include it. `ScenarioProfile` documents are demo content files and are

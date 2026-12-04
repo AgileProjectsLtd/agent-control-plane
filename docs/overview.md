@@ -17,7 +17,8 @@ connected to any provider. Everything in it is declared by the people who own ea
    colleagues and hand roles over.
 2. **List what you use.** Each AI use case gets a card: what kind it is, who provides it, who owns it, who uses it,
    what it is for, the kinds of information it handles and how risky it is. Something already in use is registered
-   as live; a new proposal starts as an idea.
+   as live; a new proposal starts as an idea. Five yes-or-no questions suggest the risk level, and a list kept in a
+   spreadsheet can be imported, up to 200 rows at a time.
 3. **Decide.** An idea is assessed, then approved. The rules you have switched on decide who must sign: the IT lead
    always, Compliance for high risk or information about people, the Chief executive for critical risk.
 4. **Switch on and off.** An approved use case goes live; it can be paused, with a reason, and resumed; in the end it
@@ -56,7 +57,8 @@ therefore 0% today; it is shown so that the gap is visible, not hidden.
 - **The register holds what people put in it.** ACP does not discover AI nobody has registered.
 
 Not in this version: connections to Microsoft 365, AWS or any other provider; Microsoft sign-in; email of any kind
-(an invitation is shown to the colleague when they sign in; nothing notifies an approver); importing a spreadsheet.
+(an invitation is shown to the colleague when they sign in; nothing notifies an approver); reading Excel workbook
+files (the import takes CSV, or rows pasted from a spreadsheet).
 
 ## Architecture
 

@@ -100,6 +100,7 @@ const BODIES: Record<string, unknown> = {
   'POST /api/v1/invitations': { email: 'planted@example.org', roles: ['administrator'] },
   'DELETE /api/v1/invitations/{id}': {},
   'POST /api/v1/use-cases': { card: sampleCard({ name: 'Planted use case' }) },
+  'POST /api/v1/use-cases/import': { useCases: [{ card: sampleCard({ name: 'Planted list entry' }) }] },
   'PUT /api/v1/use-cases/{id}': { card: sampleCard({ name: 'Northside notes assistant', purpose: 'Changed by someone else.' }) },
   'POST /api/v1/use-cases/{id}/assess': {},
   'POST /api/v1/use-cases/{id}/go-live': {},

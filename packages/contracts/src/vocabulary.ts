@@ -257,6 +257,8 @@ export const LIMITS = {
   pageSizeDefault: 50,
   pageSizeMax: 200,
   useCasesPerWorkspace: 1000,
+  /** Rows one spreadsheet import can carry. */
+  importRows: 200,
   membersPerWorkspace: 200,
   pendingInvitationsPerWorkspace: 100,
   workspacesPerUser: 3,

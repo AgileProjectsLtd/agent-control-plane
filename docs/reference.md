@@ -27,6 +27,60 @@ it handles (which may be none).
 A card also has free-text notes. Cards are stored as versioned Markdown files (front matter plus notes) and can be
 exported one at a time (`GET /use-cases/{id}/card`) or with the whole workspace. Forms send the fields as JSON:
 `POST /use-cases` with `{ card, notes, alreadyInUse }`; `PUT /use-cases/{id}` with `{ card, notes, expectedRevision }`.
+The ids `new` and `import` are not available: the console has pages by those names.
+
+### Choosing the risk level
+
+The form that adds or changes a use case asks five yes-or-no questions and suggests a level from the answers. The
+person still chooses the level; only the level is kept, not the answers.
+
+| # | Question |
+|---|---|
+| 1 | Does it help decide something about a person, such as their care, education, job or money? |
+| 2 | If it got something wrong and nobody noticed, could a person be harmed or a law be broken? |
+| 3 | Does it act or send anything by itself, before a person has checked it? |
+| 4 | Does it handle information about people, such as patients, residents, students, staff or customers? |
+| 5 | Do people outside the organisation see or rely on what it produces? |
+
+| Suggested | When |
+|---|---|
+| Critical | Yes to 2 and 3: a mistake could harm someone and nothing is checked first |
+| High | Yes to 2; or yes to 1 and 3 |
+| Medium | Any other yes |
+| Low | No to all five |
+
+Nothing is suggested until all five are answered. Question 4 starts as "yes" when the card's kinds of information
+include `personal`, `health` or `children`.
+
+### Importing a list from a spreadsheet
+
+The IT lead can load up to 200 use cases at once (console: Use cases, then "Import from a spreadsheet"). The page
+gives a CSV template, reads a CSV file or rows pasted from a spreadsheet (commas, semicolons or tabs), shows each
+row with what is wrong with it, and adds nothing until the person presses Import. Workbook files (`.xlsx`) are not
+read: save as CSV, or copy and paste the rows.
+
+Template headings: Name, Kind of AI, Provider, Product, Business unit, Owner, Owner email, Who uses it, What it is
+for, Information it handles, Risk, In use already, What it should not be used for, Notes. Name, Kind of AI, Provider,
+What it is for, Risk and In use already must be filled in on every row. Headings are matched whatever their case and
+order, and by common alternatives (for example "Department", "Vendor", "Description"). An empty Business unit means
+the organisation's only unit, or "Whole organisation" while it still has that unit. Rows whose name starts with
+"Example:" are the template's own and are left out.
+
+`POST /use-cases/import` takes `{ useCases: [{ card, notes?, alreadyInUse? }], check? }` with 1 to 200 rows and needs
+`usecases.write` for every use case, not only one's own. Every row is checked the way a single registration is, and
+also for an id or a name already in the register (retired entries aside) or earlier in the request, so loading the
+same file twice adds nothing. With `check: true` nothing is written and the reply is 200. Without it, if any row needs
+fixing nothing is written and the reply is 422 with the same body in `error.details`; otherwise each row is
+registered with its own `useCase.register` audit event (reason "imported from a spreadsheet") and the reply is 200:
+
+```json
+{ "check": false, "total": 3, "imported": 3, "complete": true,
+  "rows": [{ "row": 1, "name": "Meeting notes", "useCaseId": "meeting-notes", "outcome": "imported", "issues": [] }] }
+```
+
+`outcome` is `ready` or `needs_fixing` after a check, and `imported`, `failed` or `not_attempted` after an import. If
+a write fails part-way, no further row is started, `complete` is false and each row says what became of it; rows
+already written stay, and sending the file again reports them as already in the register.
 
 ## Lifecycle
 

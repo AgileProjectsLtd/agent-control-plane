@@ -18,6 +18,7 @@ import { OverviewPage } from './pages/Overview';
 import { UseCasesPage } from './pages/UseCases';
 import { UseCaseDetailPage } from './pages/UseCaseDetail';
 import { UseCaseFormPage } from './pages/UseCaseForm';
+import { UseCaseImportPage } from './pages/UseCaseImport';
 import { ApprovalsPage } from './pages/Approvals';
 import { CostValuePage } from './pages/CostValue';
 import { RulesPage } from './pages/Rules';
@@ -385,6 +386,7 @@ function Shell({ me, reload, onChoose, onSwitch }: { me: MeResponse; reload: () 
               <Route path="/overview" element={<OverviewPage />} />
               <Route path="/use-cases" element={<UseCasesPage />} />
               <Route path="/use-cases/new" element={<UseCaseFormPage />} />
+              <Route path="/use-cases/import" element={<UseCaseImportPage />} />
               <Route path="/use-cases/:id" element={<UseCaseDetailPage />} />
               <Route path="/use-cases/:id/edit" element={<UseCaseFormPage />} />
               <Route path="/approvals" element={<ApprovalsPage />} />

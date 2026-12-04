@@ -206,6 +206,24 @@ describe('demo gateway', () => {
     expect(exported.activity.every((r: { source: string }) => r.source === 'synthetic-demo')).toBe(true);
   });
 
+  it('lets the IT lead load a list from a spreadsheet into the demo workspace, and nobody who only owns use cases', async () => {
+    const b = browser(env.app);
+    await b.start('cto');
+    const row = { card: { name: 'Visitor’s meeting notes', type: 'assistant', provider: 'Example Provider', businessUnitId: content().organisation.businessUnits[0]!.id, risk: 'low', purpose: 'Writes up meeting notes.', dataCategories: ['internal'] }, alreadyInUse: true };
+    const checked = await b.post('/api/v1/use-cases/import', { check: true, useCases: [row] });
+    expect(checked.status).toBe(200);
+    expect(checked.body.data).toMatchObject({ check: true, complete: true, rows: [{ row: 1, outcome: 'ready', useCaseId: 'visitor-s-meeting-notes' }] });
+    const imported = await b.post('/api/v1/use-cases/import', { useCases: [row] });
+    expect(imported.body.data).toMatchObject({ check: false, imported: 1, complete: true });
+    expect((await b.get('/api/v1/use-cases/visitor-s-meeting-notes')).body.data).toMatchObject({ state: 'live', approval: 'none', coverage: 'declared' });
+    // A name already in the fictional register is refused, like anywhere else.
+    const taken = (await b.get('/api/v1/use-cases/clinical-notes-scribe')).body.data.name as string;
+    const clash = await b.post('/api/v1/use-cases/import', { check: true, useCases: [{ ...row, card: { ...row.card, name: taken } }] });
+    expect(clash.body.data.rows[0]).toMatchObject({ outcome: 'needs_fixing', issues: [{ path: '/name', message: 'a use case with this name is already in the register' }] });
+    await b.put('/demo/v1/session/role', { role: 'owner' });
+    expect((await b.post('/api/v1/use-cases/import', { check: true, useCases: [row] })).status).toBe(403);
+  });
+
   it('lets a visitor work through an approval as the people who have to sign it', async () => {
     const b = browser(env.app);
     await b.start('compliance');

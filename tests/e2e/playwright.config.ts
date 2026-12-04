@@ -32,7 +32,8 @@ export default defineConfig({
   },
   projects: [
     // The service as a new customer meets it: test people, no workspace yet.
-    { name: 'chromium', testMatch: '**/getting-started.spec.ts', use: { browserName: 'chromium' } },
+    // The second file is another new customer on the same server, loading a first list from a spreadsheet.
+    { name: 'chromium', testMatch: ['**/getting-started.spec.ts', '**/spreadsheet-import.spec.ts'], use: { browserName: 'chromium' } },
     // The same service with a ready-made workspace for a made-up organisation (roles, switching, an invitation waiting).
     { name: 'example-organisation', testMatch: '**/example-organisation.spec.ts', use: { browserName: 'chromium', baseURL: `http://127.0.0.1:${examplePort}` } },
     // Anonymous interactive demo: same console build, demo entry point, a private workspace per visitor.

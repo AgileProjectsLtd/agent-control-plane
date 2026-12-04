@@ -3,7 +3,7 @@
 // nothing is checked against the tool itself.
 import { useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { BENEFIT_TYPES, DATA_CATEGORIES, RISK_LEVELS, USE_CASE_TYPES, USE_CASE_TYPE_LABELS, type UseCaseDetail, type UseCaseType } from '@acp/contracts';
+import { BENEFIT_TYPES, DATA_CATEGORIES, RISK_LEVELS, USE_CASE_TYPES, USE_CASE_TYPE_LABELS, type DataCategory, type RiskLevel, type UseCaseDetail, type UseCaseType } from '@acp/contracts';
 import { Alert, Button, Field, Icon, Spinner, useAsync } from '@acp/ui';
 import { api, issuesOf } from '../api';
 import { FIELD_LABEL, checkForm, createBody, emptyForm, fieldForPath, formFromDetail, updateBody, type CardField, type CardForm } from '../cardForm';
@@ -11,6 +11,7 @@ import { useAllUseCases, useBusinessUnits } from '../components/lookups';
 import { LoadProblem, Problem } from '../errors';
 import { sentence } from '../format';
 import { useSession } from '../session';
+import { TRIAGE_QUESTIONS, answered, lowerThan, suggestRisk, withInformation, type TriageAnswers, type TriageQuestionId } from '../triage';
 import { BENEFIT_LABEL, DATA_HELP, DATA_LABEL, RISK_HELP, RISK_LABEL } from '../words';
 
 const TYPE_HELP: Record<UseCaseType, string> = {
@@ -41,6 +42,67 @@ function Section({ title, lead, children }: { title: string; lead?: string; chil
       {lead ? <p className="acp-muted use-case-form__lead">{lead}</p> : null}
       {children}
     </section>
+  );
+}
+
+/**
+ * Five yes-or-no questions that suggest a risk level. The person still chooses the level; the answers are a help
+ * with that choice and are not kept.
+ */
+function RiskTriage({ dataCategories, chosen, onUse, startOpen }: { dataCategories: readonly DataCategory[]; chosen: RiskLevel; onUse: (level: RiskLevel) => void; startOpen: boolean }) {
+  const [open, setOpen] = useState(startOpen);
+  const [typed, setTyped] = useState<TriageAnswers>({});
+  const answers = withInformation(typed, dataCategories);
+  const suggestion = suggestRisk(answers);
+  const answer = (id: TriageQuestionId, value: boolean) => setTyped((a) => ({ ...a, [id]: value }));
+  return (
+    <details className="triage" open={open} onToggle={(e) => setOpen(e.currentTarget.open)} data-testid="risk-triage">
+      <summary>Not sure? Five questions to help you choose</summary>
+      <p className="acp-hint">Answer yes or no. Your answers suggest a level; you still choose it, and only the level you choose is kept.</p>
+      <ol className="triage__list">
+        {TRIAGE_QUESTIONS.map((q, i) => (
+          <li key={q.id}>
+            <fieldset className="triage__question">
+              <legend>
+                {i + 1}. {q.text}
+              </legend>
+              <span className="acp-row">
+                <label className="check">
+                  <input type="radio" name={`triage-${q.id}`} checked={answers[q.id] === true} onChange={() => answer(q.id, true)} data-testid={`triage-${q.id}-yes`} />
+                  Yes
+                </label>
+                <label className="check">
+                  <input type="radio" name={`triage-${q.id}`} checked={answers[q.id] === false} onChange={() => answer(q.id, false)} data-testid={`triage-${q.id}-no`} />
+                  No
+                </label>
+                {q.id === 'people' && typed.people === undefined && answers.people ? <span className="acp-muted acp-small">Answered from the kinds of information ticked above. Change it if that is wrong.</span> : null}
+              </span>
+            </fieldset>
+          </li>
+        ))}
+      </ol>
+      <div className="triage__result" role="status" aria-live="polite" data-testid="triage-suggestion" data-level={suggestion?.level ?? ''}>
+        {suggestion ? (
+          <>
+            <p>
+              <strong>Suggested: {RISK_LABEL[suggestion.level]}</strong>, because {suggestion.because}.
+            </p>
+            {chosen === suggestion.level ? (
+              <p className="acp-muted">That is the level chosen below.</p>
+            ) : (
+              <p className="acp-row">
+                <Button size="small" onClick={() => onUse(suggestion.level)} data-testid="triage-use">
+                  Use {RISK_LABEL[suggestion.level]}
+                </Button>
+                <span className="acp-muted">{lowerThan(chosen, suggestion.level) ? `${RISK_LABEL[chosen]} is chosen below, which is lower than your answers suggest. The choice is yours.` : `${RISK_LABEL[chosen]} is chosen below. The choice is yours.`}</span>
+              </p>
+            )}
+          </>
+        ) : (
+          <p className="acp-muted">{answered(answers) === 0 ? 'Answer all five to see a suggestion.' : `${answered(answers)} of 5 answered.`}</p>
+        )}
+      </div>
+    </details>
   );
 }
 
@@ -226,6 +288,7 @@ function UseCaseFormBody({ existing: loaded }: { existing?: UseCaseDetail }) {
           </fieldset>
           <fieldset className="choice-set">
             <legend className="use-case-form__label">{FIELD_LABEL.risk}</legend>
+            <RiskTriage dataCategories={form.dataCategories} chosen={form.risk} onUse={(level) => set('risk', level)} startOpen={!existing} />
             <div className="choice-grid choice-grid--tight">
               {RISK_LEVELS.map((r) => (
                 <Choice key={r} name="risk" value={r} checked={form.risk === r} onChange={() => set('risk', r)} title={RISK_LABEL[r]} help={RISK_HELP[r]} testId={`risk-${r}`} />
