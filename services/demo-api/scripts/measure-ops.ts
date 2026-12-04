@@ -29,10 +29,11 @@ async function main() {
   };
   console.log(JSON.stringify({
     environment: `local in-memory store, Node ${process.version}; NOT an AWS measurement`,
-    baselineItemsCopiedPerWorkspace: items,
-    baselineBlobsCopiedPerWorkspace: baseline.blobs.length,
+    itemsCopiedPerVisitor: items,
+    documentsCopiedPerVisitor: baseline.blobs.length,
     sessionCreate: await measure('POST', '/demo/v1/session'),
-    registerList: await measure('GET', '/api/v1/agents'),
+    me: await measure('GET', '/api/v1/me'),
+    registerList: await measure('GET', '/api/v1/use-cases'),
     dashboardCeo: await measure('GET', '/api/v1/dashboards/ceo'),
   }, null, 2));
 }

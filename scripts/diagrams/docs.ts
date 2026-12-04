@@ -35,36 +35,40 @@ function tileCard(t: Theme, x: number, y: number, w: number, h: number, it: Item
 // ---------- What's inside: one installation ----------
 
 const ENTRIES: Item[] = [
-  { icon: 'browser', title: 'Console', sub: 'CloudFront · S3', body: 'Sign-in with Amazon Cognito; register, settings and the CEO, CFO, CTO and Compliance views' },
-  { icon: 'users', title: 'API', sub: '/api/v1 · JWT', body: 'The same routes the console uses, for people and scripts; every request is checked against the caller’s role' },
+  { icon: 'browser', title: 'Console', sub: 'CloudFront · S3', body: 'Sign-up and sign-in with Amazon Cognito; the register, approvals, rules, budgets and four role views' },
+  { icon: 'code', title: 'API', sub: '/api/v1 · JWT', body: 'The routes the console uses; each request is checked against the caller’s role in a workspace' },
 ];
 const SERVICES: Item[] = [
-  { icon: 'card', title: 'Register', body: 'entries with named owners, purpose and risk' },
-  { icon: 'play', title: 'Lifecycle', body: 'draft, active, suspended, retired: recorded decisions' },
-  { icon: 'list', title: 'Settings', body: 'Markdown documents, immutable revisions' },
-  { icon: 'gauge', title: 'Budgets', body: 'monthly limit compared with recorded spend' },
-  { icon: 'log', title: 'Activity', body: 'daily summaries per entry: runs, cost, outcomes' },
+  { icon: 'lock', title: 'Workspaces', body: 'one per organisation, kept apart from the rest' },
+  { icon: 'users', title: 'People', body: 'members, roles and invitations' },
+  { icon: 'card', title: 'Register', body: 'use cases with named owners, purpose and risk' },
+  { icon: 'play', title: 'Lifecycle', body: 'idea to live, paused, retired: recorded decisions' },
+  { icon: 'shield', title: 'Rules', body: 'ten switches that block steps or flag entries' },
+  { icon: 'approve', title: 'Approvals', body: 'sign-off by role before going live' },
+  { icon: 'log', title: 'Usage and cost', body: 'monthly figures per use case, entered by people' },
+  { icon: 'gauge', title: 'Budgets', body: 'monthly limit compared with recorded cost' },
   { icon: 'trend', title: 'Benefits', body: 'claimed by owners, validated by Finance' },
-  { icon: 'chart', title: 'Reporting', body: 'rollups and the four role views' },
-  { icon: 'shield', title: 'Audit', body: 'append-only record of every change' },
+  { icon: 'chart', title: 'Reporting', body: 'four role views, worked out on request' },
+  { icon: 'list', title: 'Settings', body: 'organisation, budgets, rules: every version kept' },
+  { icon: 'check', title: 'Audit', body: 'append-only record of every change' },
 ];
 const STORAGE: Item[] = [
-  { icon: 'database', title: 'DynamoDB', body: 'registry, config, runs, ledger, aggregates, audit' },
-  { icon: 'log', tone: 'sky', title: 'S3', body: 'configuration revisions, stored by content hash' },
+  { icon: 'database', title: 'DynamoDB', body: 'registry, config, ledger, audit: all keyed by workspace' },
+  { icon: 'log', tone: 'sky', title: 'S3', body: 'use-case cards and settings, stored by content hash' },
 ];
 
 export const whatsInside: Diagram = {
   name: 'whats-inside',
   title: 'What is inside Agent Control Plane',
   desc:
-    'One installation in one AWS account. Two entry points: the console (CloudFront and S3, sign-in with Amazon Cognito) and the API (/api/v1, JWT). ' +
-    'Eight services: register, lifecycle, settings, budgets, activity summaries, benefits, reporting and audit. ' +
-    'Storage in DynamoDB tables and an S3 bucket of configuration revisions. Nothing here connects to, calls or runs an AI tool: every entry is declared by its owner.',
+    'One installation in one AWS account, serving many organisations, each in its own workspace. Two entry points: the console (CloudFront and S3, sign-up and sign-in with Amazon Cognito) and the API (/api/v1, JWT). ' +
+    'Twelve services: workspaces, people, register, lifecycle, rules, approvals, usage and cost, budgets, benefits, reporting, settings and audit. ' +
+    'Storage in four DynamoDB tables and an S3 bucket of use-case cards and settings. Nothing here connects to, calls or runs an AI tool: every entry is declared by its owner.',
   width: 960,
-  height: 690,
+  height: 804,
   body: (t) => {
     const out: string[] = [];
-    out.push(rect(24, 24, 912, 642, 20, { fill: 'none', stroke: t.borderStrong, strokeWidth: 1.5, dash: true }));
+    out.push(rect(24, 24, 912, 756, 20, { fill: 'none', stroke: t.borderStrong, strokeWidth: 1.5, dash: true }));
     out.push(kicker(t, 48, 56, 'One installation', t.muted));
 
     // Entry points.
@@ -76,7 +80,7 @@ export const whatsInside: Diagram = {
     });
 
     // Services.
-    out.push(tintPanel(t, 48, 232, 864, 278));
+    out.push(tintPanel(t, 48, 232, 864, 392));
     out.push(kicker(t, 68, 262, 'Services'));
     out.push(text(160, 262, 'a record of what is declared: nothing here calls, hosts or switches off an AI tool', { size: 13, fill: t.muted }));
     const sw = (840 - 36) / 4;
@@ -87,8 +91,8 @@ export const whatsInside: Diagram = {
     });
 
     // Storage.
-    const py = 550;
-    out.push(arrow(t, 480, 516, 480, 542));
+    const py = 664;
+    out.push(arrow(t, 480, 630, 480, 656));
     out.push(card(t, 48, py, 864, 92, 16));
     out.push(kicker(t, 68, py + 30, 'Storage'));
     const iw = (864 - 40 - 16) / 2;

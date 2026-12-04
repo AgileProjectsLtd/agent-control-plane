@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
 import { DEMO_LIMITS } from '@acp/contracts';
-
-type LimitOverrides = Partial<Record<keyof typeof DEMO_LIMITS, number>>;
 import { AcpError, ConditionFailedError, InMemoryTableStore, type Condition, type Item, type TableName } from '@acp/core';
 import { DemoSessions, newWorkspaceId, scopePrefix } from '../src/index';
 
+type LimitOverrides = Partial<Record<keyof typeof DEMO_LIMITS, number>>;
 const T0 = Date.parse('2026-12-02T10:00:00Z');
 
 /** In-memory store whose conditional writes can be made to fail on demand. */
@@ -190,10 +189,13 @@ describe('session resolution and expiry', () => {
 
   it('switches roles and rejects unknown roles', async () => {
     const { sessions, record, token } = await started();
-    await expect(sessions.setRole(record, 'administrator')).rejects.toMatchObject({ code: 'validation_failed' });
+    await expect(sessions.setRole(record, 'auditor')).rejects.toMatchObject({ code: 'validation_failed' });
+    await expect(sessions.setRole(record, '')).rejects.toMatchObject({ code: 'validation_failed' });
     const next = await sessions.setRole(record, 'cfo');
     expect(next).toMatchObject({ role: 'cfo', revision: 2 });
     expect((await sessions.resolve(token))!.session.role).toBe('cfo');
+    // Every role has a fictional person to act as, the administrator and a use-case owner included.
+    expect(await sessions.setRole(next, 'administrator')).toMatchObject({ role: 'administrator', revision: 3 });
   });
 
   it('refuses role switches and rebinding after the session ended', async () => {

@@ -1,198 +1,237 @@
 // SPDX-License-Identifier: Apache-2.0
-import { useState } from 'react';
-import { Alert, Badge, Button, ErrorState, Field, Spinner, Table, useAsync } from '@acp/ui';
-import { api, download } from '../api';
-import { dateTime, title } from '../format';
+// Settings: the organisation's details, taking everything away as a file, and deleting the workspace.
+import { useEffect, useState, type FormEvent } from 'react';
+import { CURRENCIES, type Currency, type OrganisationDocument, type WorkspaceExport, type WorkspaceView } from '@acp/contracts';
+import { Alert, Button, Dialog, Field, Icon, Spinner } from '@acp/ui';
+import { api, saveFile } from '../api';
+import { withBase } from '../base';
+import { useAllUseCases, useWorkspaceView } from '../components/lookups';
+import { LoadProblem, Problem } from '../errors';
 import { useSession } from '../session';
+import { setWorkspaceId } from '../workspace';
+import { CURRENCY_LABEL } from './Welcome';
 
-interface SetupState {
-  steps: Array<{ id: string; completed: boolean; by?: string; at?: string }>;
-  complete: boolean;
-}
-interface User {
-  userId: string;
-  email: string;
-  enabled: boolean;
-  status: string;
-  groups: string[];
-}
-interface Health {
-  ok: boolean;
-  checks: Array<{ name: string; ok: boolean; detail: string }>;
+export interface UnitRow {
+  /** Empty for a unit that has not been saved yet. */
+  id: string;
+  name: string;
 }
 
-const STEP: Record<string, { title: string; help: string }> = {
-  'confirm-organisation': { title: 'Confirm your organisation', help: 'Check the organisation name, timezone and business units.' },
-  'review-budgets': { title: 'Review budgets', help: 'Check the monthly limits that recorded spend is compared with.' },
-  'invite-users': { title: 'Invite users', help: 'Invite the people who will use the register and give each a role.' },
-  'register-agent': { title: 'Register your first agent', help: 'Add the first AI tool your organisation uses, with its owners.' },
-};
+/** A short reference for a new business unit, made from its name and different from every reference in use. */
+export function unitReference(name: string, taken: ReadonlySet<string>): string {
+  let base = name
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 50);
+  if (!/^[a-z]/.test(base)) base = `unit-${base}`.replace(/-$/, '');
+  let id = base;
+  for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+  return id;
+}
 
-function SetupSection() {
-  const { data, error, loading, reload } = useAsync(() => api.data<SetupState>('/api/v1/setup'), []);
-  const [err, setErr] = useState<unknown>();
-  if (loading && !data) return <Spinner />;
-  if (error) return <ErrorState error={error} />;
+/** The organisation as the API takes it, or what is wrong with what was typed. */
+export function organisationBody(name: string, currency: Currency, rows: UnitRow[], expectedRevision: number): { body: { name: string; currency: Currency; businessUnits: Array<{ id: string; name: string }>; expectedRevision: number } } | { problem: string } {
+  if (!name.trim()) return { problem: 'Type the name of your organisation.' };
+  const kept = rows.filter((r) => r.name.trim());
+  if (kept.length === 0) return { problem: 'Keep at least one business unit. A small organisation can use a single one, such as “Whole organisation”.' };
+  const names = kept.map((r) => r.name.trim().toLowerCase());
+  if (new Set(names).size !== names.length) return { problem: 'Two business units have the same name.' };
+  const taken = new Set(kept.map((r) => r.id).filter(Boolean));
+  const businessUnits = kept.map((r) => {
+    if (r.id) return { id: r.id, name: r.name.trim() };
+    const id = unitReference(r.name, taken);
+    taken.add(id);
+    return { id, name: r.name.trim() };
+  });
+  return { body: { name: name.trim(), currency, businessUnits, expectedRevision } };
+}
+
+function OrganisationForm({ view, onSaved }: { view: WorkspaceView; onSaved: () => void }) {
+  const s = useSession();
+  const org = view.organisation;
+  const { useCases } = useAllUseCases();
+  const [name, setName] = useState(org.name);
+  const [currency, setCurrency] = useState<Currency>(org.currency);
+  const [rows, setRows] = useState<UnitRow[]>(org.businessUnits);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>();
+  const [saved, setSaved] = useState(false);
+  // Someone else's change (or this person's own save) arrives as a new revision: show it.
+  useEffect(() => {
+    setName(org.name);
+    setCurrency(org.currency);
+    setRows(org.businessUnits);
+  }, [view.organisationRevision]);
+  const inUse = new Set(useCases.map((u) => u.businessUnitId));
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setSaved(false);
+    const r = organisationBody(name, currency, rows, view.organisationRevision);
+    if ('problem' in r) return setError(new Error(r.problem));
+    setBusy(true);
+    setError(undefined);
+    try {
+      await api.put<{ organisation: OrganisationDocument; revision: number }>('/api/v1/organisation', r.body);
+      setSaved(true);
+      onSaved();
+      s.refresh();
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
-    <section className="acp-card">
-      <h2>Setup steps {data!.complete ? <Badge tone="ok">complete</Badge> : <Badge tone="warn">in progress</Badge>}</h2>
-      <ol>
-        {data!.steps.map((s) => (
-          <li key={s.id} style={{ marginBottom: 8 }}>
-            <div className="acp-row">
-              <strong>{STEP[s.id]?.title ?? s.id.replace(/-/g, ' ')}</strong>
-              {s.completed ? <Badge tone="ok">done{s.by ? ` by ${s.by}` : ''}</Badge> : null}
-              {!s.completed ? (
-                <Button
-                  size="small"
-                  onClick={() =>
-                    api
-                      .post(`/api/v1/setup/steps/${s.id}`)
-                      .then(reload)
-                      .catch(setErr)
-                  }
-                >
-                  Mark complete
+    <form className="acp-card acp-stack" onSubmit={(e) => void submit(e)} data-testid="organisation-form">
+      <h2>Your organisation</h2>
+      <div className="use-case-form__grid">
+        <Field label="Name" htmlFor="org-name">
+          <input id="org-name" className="acp-input" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
+        </Field>
+        <Field label="Currency" htmlFor="org-currency" hint="Budgets, costs and benefits are kept in this currency. It cannot be changed once costs or benefits have been recorded.">
+          <select id="org-currency" className="acp-select" value={currency} onChange={(e) => setCurrency(e.target.value as Currency)}>
+            {CURRENCIES.map((c) => (
+              <option key={c} value={c}>
+                {CURRENCY_LABEL[c]}
+              </option>
+            ))}
+          </select>
+        </Field>
+      </div>
+      <fieldset className="choice-set">
+        <legend className="use-case-form__label">Business units</legend>
+        <p className="acp-hint">The parts of your organisation that use AI, such as departments, sites or schools. Each use case belongs to one.</p>
+        <ul className="unit-list">
+          {rows.map((row, i) => {
+            const used = Boolean(row.id) && inUse.has(row.id);
+            return (
+              <li key={row.id || `new-${i}`}>
+                <label className="acp-visually-hidden" htmlFor={`unit-${i}`}>
+                  Business unit {i + 1}
+                </label>
+                <input id={`unit-${i}`} className="acp-input" value={row.name} maxLength={100} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} data-testid={`unit-${i}`} />
+                <Button size="small" variant="ghost" disabled={used || rows.length === 1} title={used ? 'Use cases belong to this business unit, so it cannot be removed' : undefined} onClick={() => setRows(rows.filter((_, j) => j !== i))} aria-label={`Remove ${row.name || `business unit ${i + 1}`}`}>
+                  <Icon name="x" size={15} />
+                  Remove
                 </Button>
-              ) : null}
-            </div>
-            <div className="acp-small acp-muted">{STEP[s.id]?.help}</div>
-          </li>
-        ))}
-      </ol>
-      {err ? <ErrorState error={err} /> : null}
-    </section>
-  );
-}
-
-function UsersSection() {
-  const { data, error, loading, reload } = useAsync(() => api.data<User[]>('/api/v1/users'), []);
-  const [email, setEmail] = useState('');
-  const [groups, setGroups] = useState('acp-agent-owners');
-  const [editing, setEditing] = useState<{ userId: string; groups: string }>();
-  const [err, setErr] = useState<unknown>();
-  const [msg, setMsg] = useState<string>();
-  const invite = async () => {
-    setErr(undefined);
-    setMsg(undefined);
-    try {
-      await api.post('/api/v1/users', { email, groups: groups.split(',').map((g) => g.trim()).filter(Boolean) });
-      setMsg(`Invitation sent to ${email}`);
-      setEmail('');
-      reload();
-    } catch (e) {
-      setErr(e);
-    }
-  };
-  const saveGroups = async () => {
-    if (!editing) return;
-    setErr(undefined);
-    try {
-      await api.put(`/api/v1/users/${encodeURIComponent(editing.userId)}/groups`, { groups: editing.groups.split(',').map((g) => g.trim()).filter(Boolean) });
-      setEditing(undefined);
-      reload();
-    } catch (e) {
-      setErr(e);
-    }
-  };
-  return (
-    <section className="acp-card">
-      <h2>Users</h2>
-      <p className="acp-small acp-muted">Administrators invite users; there is no self-registration. The last administrator cannot be removed. Administrator access does not include validating benefits.</p>
-      {loading && !data ? <Spinner /> : null}
-      {error ? <ErrorState error={error} /> : null}
-      <Table
-        rows={data ?? []}
-        rowKey={(u) => u.userId}
-        columns={[
-          { key: 'u', header: 'User', render: (u) => <>{u.email}<div className="acp-small acp-muted">{u.userId}</div></> },
-          { key: 's', header: 'Status', render: (u) => (u.enabled ? title(u.status.toLowerCase()) : <Badge tone="danger">disabled</Badge>) },
-          {
-            key: 'g',
-            header: 'Groups',
-            render: (u) =>
-              editing?.userId === u.userId ? (
-                <div className="acp-row">
-                  <input aria-label={`Groups for ${u.email}`} className="acp-input" value={editing.groups} onChange={(e) => setEditing({ ...editing, groups: e.target.value })} />
-                  <Button size="small" variant="primary" onClick={saveGroups}>
-                    Save
-                  </Button>
-                  <Button size="small" onClick={() => setEditing(undefined)}>
-                    Cancel
-                  </Button>
-                </div>
-              ) : (
-                <div className="acp-row">
-                  <span className="acp-small">{u.groups.join(', ') || '—'}</span>
-                  <Button size="small" variant="ghost" onClick={() => setEditing({ userId: u.userId, groups: u.groups.join(', ') })}>
-                    Edit
-                  </Button>
-                </div>
-              ),
-          },
-        ]}
-      />
-      <div className="filters" style={{ marginTop: 12 }}>
-        <Field label="Invite email" htmlFor="inv-email">
-          <input id="inv-email" type="email" className="acp-input" value={email} onChange={(e) => setEmail(e.target.value)} />
-        </Field>
-        <Field label="Groups (comma separated)" htmlFor="inv-groups">
-          <input id="inv-groups" className="acp-input" value={groups} onChange={(e) => setGroups(e.target.value)} />
-        </Field>
+              </li>
+            );
+          })}
+        </ul>
         <div>
-          <Button variant="primary" onClick={invite} disabled={!email}>
-            Invite user
+          <Button size="small" onClick={() => setRows([...rows, { id: '', name: '' }])} data-testid="add-unit">
+            <Icon name="plus" size={15} />
+            Add a business unit
           </Button>
         </div>
-      </div>
-      <p className="acp-small acp-muted">A group gives a role: acp-administrators, acp-ceo, acp-cfo, acp-cto, acp-compliance, acp-agent-owners.</p>
-      {msg ? <Alert tone="ok">{msg}</Alert> : null}
-      {err ? <ErrorState error={err} /> : null}
-    </section>
-  );
-}
-
-function HealthSection() {
-  const { data, error, loading, reload } = useAsync(() => api.data<Health>('/api/v1/health'), []);
-  return (
-    <section className="acp-card">
-      <div className="acp-row acp-row--between">
-        <h2>Installation health {data ? data.ok ? <Badge tone="ok">healthy</Badge> : <Badge tone="warn">attention needed</Badge> : null}</h2>
-        <Button size="small" onClick={reload}>
-          Re-check
+      </fieldset>
+      <Problem error={error} />
+      <div className="acp-row">
+        <Button type="submit" variant="primary" disabled={busy} data-testid="save-organisation">
+          Save
         </Button>
+        {saved ? (
+          <span role="status" className="acp-muted" data-testid="organisation-saved">
+            Saved.
+          </span>
+        ) : null}
       </div>
-      {loading && !data ? <Spinner /> : null}
-      {error ? <ErrorState error={error} /> : null}
-      <Table
-        rows={data?.checks ?? []}
-        rowKey={(c) => c.name}
-        columns={[
-          { key: 'n', header: 'Check', render: (c) => c.name },
-          { key: 's', header: 'Status', render: (c) => (c.ok ? <Badge tone="ok">ok</Badge> : <Badge tone="warn">attention</Badge>) },
-          { key: 'd', header: 'Detail', render: (c) => <span className="acp-small">{c.detail}</span> },
-        ]}
-      />
-      <p className="acp-small acp-muted">Checked {dateTime(new Date().toISOString())}. Checks only look; they change nothing.</p>
-    </section>
+    </form>
   );
 }
 
 export function SettingsPage() {
   const s = useSession();
-  const [err, setErr] = useState<unknown>();
+  const { data, error, loading, reload } = useWorkspaceView();
+  const [problem, setProblem] = useState<unknown>();
+  const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [typed, setTyped] = useState('');
+  const admin = s.can('workspace.admin');
+
+  const exportAll = async () => {
+    setBusy(true);
+    setProblem(undefined);
+    try {
+      const all = await api.data<WorkspaceExport>('/api/v1/workspace/export');
+      const stem = all.workspace.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'workspace';
+      saveFile(`${stem}-ai-register-${all.exportedAt.slice(0, 10)}.json`, JSON.stringify(all, null, 2), 'application/json');
+    } catch (e) {
+      setProblem(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = async () => {
+    setBusy(true);
+    setProblem(undefined);
+    try {
+      await api.del('/api/v1/workspace', { confirmName: typed.trim() });
+      setWorkspaceId(null);
+      window.location.assign(withBase('/'));
+    } catch (e) {
+      setDeleting(false);
+      setProblem(e);
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="acp-stack">
       <div className="page-head">
-        <div>
-          <h1>Settings</h1>
-        </div>
-        {s.can('config.read') ? <Button onClick={() => download('/api/v1/config-export', 'acp-config.md').catch(setErr)}>Export configuration (Markdown)</Button> : null}
+        <h1>Settings</h1>
       </div>
-      {err ? <ErrorState error={err} /> : null}
-      {s.can('setup.admin') ? <SetupSection /> : null}
-      {s.can('users.admin') ? <UsersSection /> : null}
-      {s.can('health.read') ? <HealthSection /> : null}
+      {loading && !data ? <Spinner label="Loading settings" /> : null}
+      {error ? <LoadProblem error={error} onRetry={reload} /> : null}
+      {data && s.can('organisation.write') ? <OrganisationForm view={data} onSaved={reload} /> : null}
+      <Problem error={problem} />
+      {admin ? (
+        <section className="acp-card acp-stack" aria-labelledby="export-title">
+          <h2 id="export-title">Take your data with you</h2>
+          <p>Download everything this workspace holds as one file: the organisation’s details, every use case, recorded usage and cost, benefits, approvals and people. The audit trail is downloaded from the Audit page.</p>
+          <div>
+            <Button disabled={busy} onClick={() => void exportAll()} data-testid="export-everything">
+              <Icon name="download" size={16} />
+              Export everything
+            </Button>
+          </div>
+        </section>
+      ) : null}
+      {admin && !s.demo && data ? (
+        <section className="acp-card acp-stack danger-zone" aria-labelledby="delete-title">
+          <h2 id="delete-title">Delete this workspace</h2>
+          <p>Deleting removes the register and everything recorded in it, for everyone. Export everything first if you may need it. It cannot be undone from here.</p>
+          <div>
+            <Button variant="danger" disabled={busy} onClick={() => (setTyped(''), setDeleting(true))} data-testid="delete-workspace">
+              Delete this workspace
+            </Button>
+          </div>
+        </section>
+      ) : null}
+      <Dialog
+        open={deleting}
+        title="Delete this workspace?"
+        onClose={() => setDeleting(false)}
+        actions={
+          <>
+            <Button onClick={() => setDeleting(false)}>Cancel</Button>
+            <Button variant="danger" disabled={busy || typed.trim() !== data?.name} onClick={() => void remove()} data-testid="delete-confirm">
+              Delete for everyone
+            </Button>
+          </>
+        }
+      >
+        <Alert tone="danger">
+          <p>
+            This deletes <strong>{data?.name}</strong> and everything in it for all {data?.counts.members} {data?.counts.members === 1 ? 'person' : 'people'}.
+          </p>
+        </Alert>
+        <Field label={`Type the name of the organisation to confirm: ${data?.name ?? ''}`} htmlFor="delete-name">
+          <input id="delete-name" className="acp-input" value={typed} autoComplete="off" onChange={(e) => setTyped(e.target.value)} data-testid="delete-name" />
+        </Field>
+      </Dialog>
     </div>
   );
 }

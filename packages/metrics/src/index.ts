@@ -1,118 +1,60 @@
 // SPDX-License-Identifier: Apache-2.0
-// Metric formulas and rollups. Ratios are always recomputed from summed
-// numerators and denominators, never averaged. Unknown values are null (displayed N/A).
-import { metricDefinition, type BenefitRecord, type MetricValue, type Stage } from '@acp/contracts';
-
-export interface DailyRollup {
-  day: string; // YYYY-MM-DD (UTC)
-  agentId: string;
-  businessUnitId: string;
-  stage: Stage;
-  runs_started: number;
-  runs_succeeded: number;
-  runs_failed: number;
-  runs_cancelled: number;
-  runs_with_intervention: number;
-  functional_passed: number;
-  functional_evaluated: number;
-  business_success: number;
-  business_verified: number;
-  model_calls: number;
-  input_tokens: number;
-  output_tokens: number;
-  model_cost_micro_usd: number;
-  /** Model calls from summaries labelled synthetic (demo data). */
-  synthetic_calls: number;
-  by_model: Record<string, { calls: number; tokens: number; cost_micro_usd: number }>;
-  /** Number of daily summaries included. */
-  summary_days: number;
-}
-
-export function emptyRollup(day: string, agentId: string, businessUnitId: string, stage: Stage): DailyRollup {
-  return {
-    day,
-    agentId,
-    businessUnitId,
-    stage,
-    runs_started: 0,
-    runs_succeeded: 0,
-    runs_failed: 0,
-    runs_cancelled: 0,
-    runs_with_intervention: 0,
-    functional_passed: 0,
-    functional_evaluated: 0,
-    business_success: 0,
-    business_verified: 0,
-    model_calls: 0,
-    input_tokens: 0,
-    output_tokens: 0,
-    model_cost_micro_usd: 0,
-    synthetic_calls: 0,
-    by_model: {},
-    summary_days: 0,
-  };
-}
+// Metric formulas over the register, monthly activity records and the benefit ledger. Ratios are always
+// recomputed from summed parts, never averaged. Unknown values are null (displayed N/A).
+import { metricDefinition, type ActivityRecord, type BenefitRecord, type GroupBy, type MetricValue } from '@acp/contracts';
 
 // ---- money ----
 
+/** Money is an integer count of millionths of the workspace's currency. */
 export const MICRO = 1_000_000;
 
-/** Cost in micro-USD for `tokens` at `ratePerMillion` micro-USD per million tokens (rounded up). */
-export function tokenCostMicroUsd(tokens: number, ratePerMillionMicroUsd: number): number {
-  if (!Number.isSafeInteger(tokens) || tokens < 0) throw new Error('tokens must be a non-negative integer');
-  if (!Number.isSafeInteger(ratePerMillionMicroUsd) || ratePerMillionMicroUsd < 0) throw new Error('rate must be a non-negative integer');
-  // BigInt avoids precision loss for large products.
-  const product = BigInt(tokens) * BigInt(ratePerMillionMicroUsd);
-  const q = product / 1_000_000n;
-  return Number(product % 1_000_000n === 0n ? q : q + 1n);
-}
+const SYMBOL: Record<string, string> = { USD: '$', AUD: 'A$', NZD: 'NZ$', CAD: 'C$', GBP: '£', EUR: '€' };
 
-export function formatUsd(microUsd: number | null, opts: { precise?: boolean } = {}): string {
-  if (microUsd === null || microUsd === undefined || Number.isNaN(microUsd)) return 'N/A';
-  const usd = microUsd / MICRO;
-  const digits = opts.precise || Math.abs(usd) < 1 ? 4 : 2;
-  const sign = usd < 0 ? '-' : '';
-  return `${sign}$${Math.abs(usd).toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+export function formatMoney(micros: number | null, currency = 'USD'): string {
+  if (micros === null || micros === undefined || Number.isNaN(micros)) return 'N/A';
+  const units = micros / MICRO;
+  const digits = units !== 0 && Math.abs(units) < 1 ? 4 : 2;
+  const sign = units < 0 ? '-' : '';
+  return `${sign}${SYMBOL[currency] ?? `${currency} `}${Math.abs(units).toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
 }
 
 export const ratio = (num: number, den: number): number | null => (den > 0 ? num / den : null);
 export const percent = (num: number, den: number): number | null => (den > 0 ? Math.round((num / den) * 10000) / 100 : null);
 
-// ---- metric computation ----
+// ---- inputs ----
 
-export interface AgentSnapshot {
-  agentId: string;
+/** One register entry as the metrics see it. */
+export interface UseCaseSnapshot {
+  useCaseId: string;
   businessUnitId: string;
+  provider: string;
+  type: string;
+  risk: string;
   state: string;
-  hasOwners: boolean;
+  hasOwner: boolean;
   coverage: string;
+  approval: string;
+  sensitiveData: boolean;
+  /** Breaks a switched-on rule and has no approved exception. */
+  flagged: boolean;
+  reviewDue: boolean;
 }
+
+/** This month's limit and recorded cost for one use case. */
 export interface BudgetSnapshot {
-  agentId: string;
-  stage: Stage;
-  limitMicroUsd: number;
-  spentMicroUsd: number;
+  useCaseId: string;
+  limitMicros: number;
+  spentMicros: number;
 }
 
 export interface MetricInputs {
-  rollups: DailyRollup[];
+  useCases: UseCaseSnapshot[];
+  /** Activity records for the months of the reporting period. */
+  activity: ActivityRecord[];
   benefits: BenefitRecord[];
-  agents: AgentSnapshot[];
   budgets: BudgetSnapshot[];
-  /** Optional manually attributed recurring operating cost for the period (micro-USD). */
-  attributedOperatingCostMicroUsd?: number;
-}
-
-type Sum = Omit<DailyRollup, 'day' | 'agentId' | 'businessUnitId' | 'stage' | 'by_model'>;
-
-export function sumRollups(rollups: DailyRollup[]): Sum {
-  const acc = emptyRollup('', '', '', 'production') as unknown as Sum & Record<string, unknown>;
-  for (const r of rollups) {
-    for (const [k, v] of Object.entries(r)) {
-      if (typeof v === 'number') (acc as Record<string, number>)[k] = ((acc as Record<string, number>)[k] ?? 0) + v;
-    }
-  }
-  return acc;
+  /** The organisation's limit and recorded cost for the current month. */
+  organisationBudget?: { limitMicros: number; spentMicros: number };
 }
 
 const mv = (metric: string, value: number | null, complete = true, extra: Partial<MetricValue> = {}): MetricValue => ({
@@ -124,158 +66,149 @@ const mv = (metric: string, value: number | null, complete = true, extra: Partia
 });
 
 const monetaryValidated = (b: BenefitRecord) => (b.state === 'validated' || b.state === 'realised') && b.monetary && b.validation?.decision === 'approve';
-const validatedAmount = (b: BenefitRecord): number => b.validation?.convertedAmountMicroUsd ?? b.amountMicroUsd ?? 0;
+const validatedAmount = (b: BenefitRecord): number => b.validation?.convertedAmountMicros ?? b.amountMicros ?? 0;
+const sum = <T>(items: T[], f: (t: T) => number) => items.reduce((a, t) => a + f(t), 0);
+
+/** People using each use case in its latest recorded month, added up (not unique people). */
+function activeUsers(activity: ActivityRecord[]): { value: number | null; reported: number } {
+  const latest = new Map<string, ActivityRecord>();
+  for (const r of activity) {
+    if (r.activeUsers === null) continue;
+    const cur = latest.get(r.useCaseId);
+    if (!cur || cur.month < r.month) latest.set(r.useCaseId, r);
+  }
+  return { value: latest.size ? sum([...latest.values()], (r) => r.activeUsers ?? 0) : null, reported: latest.size };
+}
 
 export function computeMetric(metric: string, input: MetricInputs): MetricValue {
-  const s = sumRollups(input.rollups);
-  const terminal = s.runs_succeeded + s.runs_failed;
-  const active = input.agents.filter((a) => a.state !== 'retired');
+  const open = input.useCases.filter((u) => u.state !== 'retired');
+  const count = (f: (u: UseCaseSnapshot) => boolean) => mv(metric, open.filter(f).length);
+  const cost = sum(input.activity, (r) => r.costMicros);
+  const uses = sum(input.activity, (r) => r.uses);
   const validated = input.benefits.filter(monetaryValidated);
-  const gross = validated.reduce((a, b) => a + validatedAmount(b), 0);
-  const operatingCost = s.model_cost_micro_usd + (input.attributedOperatingCostMicroUsd ?? 0);
+  const gross = sum(validated, validatedAmount);
   switch (metric) {
-    case 'registered_agents':
-      return mv(metric, active.length);
-    case 'draft_agents':
-      return mv(metric, active.filter((a) => a.state === 'draft').length);
-    case 'active_production_agents':
-      return mv(metric, active.filter((a) => a.state === 'active').length);
-    case 'suspended_agents':
-      return mv(metric, active.filter((a) => a.state === 'suspended').length);
-    case 'agents_missing_owners':
-      return mv(metric, active.filter((a) => !a.hasOwners).length);
-    case 'run_count':
-      return mv(metric, s.runs_started);
-    case 'technical_success_rate':
-      return mv(metric, percent(s.runs_succeeded, terminal), true, { note: `${s.runs_cancelled} cancelled runs excluded` });
-    case 'runs_failed':
-      return mv(metric, s.runs_failed);
-    case 'runs_cancelled':
-      return mv(metric, s.runs_cancelled);
-    case 'functional_success_rate':
-      return mv(metric, percent(s.functional_passed, s.functional_evaluated));
-    case 'business_success_rate':
-      return mv(metric, percent(s.business_success, s.business_verified), true, {
-        note: `outcome coverage ${percent(s.business_verified, s.runs_started) ?? 'N/A'}% of runs`,
-      });
-    case 'business_outcome_coverage':
-      return mv(metric, percent(s.business_verified, s.runs_started));
-    case 'human_intervention_rate':
-      return mv(metric, percent(s.runs_with_intervention, s.runs_started));
-    case 'model_calls':
-      return mv(metric, s.model_calls);
-    case 'input_tokens':
-      return mv(metric, s.input_tokens);
-    case 'output_tokens':
-      return mv(metric, s.output_tokens);
-    case 'total_tokens':
-      return mv(metric, s.input_tokens + s.output_tokens);
-    case 'model_cost_usd':
-      return mv(metric, s.model_cost_micro_usd, true, { note: 'as recorded; not reconciled to a provider bill' });
-    case 'cost_per_run':
-      return mv(metric, nullableRound(ratio(s.model_cost_micro_usd, s.runs_started)));
-    case 'cost_per_success':
-      return mv(metric, nullableRound(ratio(s.model_cost_micro_usd, s.business_success)));
+    case 'registered_use_cases':
+      return mv(metric, open.length);
+    case 'live_use_cases':
+      return count((u) => u.state === 'live');
+    case 'pipeline_use_cases':
+      return count((u) => u.state === 'idea' || u.state === 'assessed' || u.state === 'approved');
+    case 'paused_use_cases':
+      return count((u) => u.state === 'paused');
+    case 'use_cases_missing_owner':
+      return count((u) => !u.hasOwner);
+    case 'live_without_approval':
+      return count((u) => (u.state === 'live' || u.state === 'paused') && u.approval !== 'approved');
+    case 'awaiting_approval':
+      return count((u) => u.approval === 'pending');
+    case 'high_risk_use_cases':
+      return count((u) => u.risk === 'high' || u.risk === 'critical');
+    case 'sensitive_data_use_cases':
+      return count((u) => u.sensitiveData);
+    case 'flagged_use_cases':
+      return count((u) => u.flagged);
+    case 'review_due_use_cases':
+      return count((u) => u.reviewDue);
+    case 'connected_coverage':
+      return mv(metric, percent(open.filter((u) => u.coverage !== 'declared').length, open.length), true, { note: 'of what has been registered here, not of everything in use' });
+    case 'uses':
+      return mv(metric, uses);
+    case 'active_users': {
+      const a = activeUsers(input.activity);
+      return mv(metric, a.value, true, a.value === null ? { note: 'no figures recorded' } : { note: `reported for ${a.reported} use case${a.reported === 1 ? '' : 's'}; a person using two counts twice` });
+    }
+    case 'ai_cost':
+      return mv(metric, cost, true, { note: 'as recorded; not reconciled to a provider bill' });
+    case 'cost_per_use': {
+      const v = ratio(cost, uses);
+      return mv(metric, v === null ? null : Math.round(v));
+    }
     case 'budget_utilisation': {
-      const limit = input.budgets.reduce((a, b) => a + b.limitMicroUsd, 0);
-      const used = input.budgets.reduce((a, b) => a + b.spentMicroUsd, 0);
-      return mv(metric, percent(used, limit));
+      // One use case when grouped; the organisation's own limit otherwise.
+      if (input.organisationBudget) return mv(metric, percent(input.organisationBudget.spentMicros, input.organisationBudget.limitMicros));
+      return mv(metric, percent(sum(input.budgets, (b) => b.spentMicros), sum(input.budgets, (b) => b.limitMicros)));
     }
-    case 'compliance_coverage':
-      return mv(metric, percent(active.filter((a) => a.coverage !== 'declared').length, active.length), true, {
-        note: 'denominator is what has been registered here, not everything in use',
-      });
-    case 'claimed_benefit_usd':
-      return mv(metric, input.benefits.filter((b) => b.state === 'claimed' && b.monetary).reduce((a, b) => a + (b.amountMicroUsd ?? 0), 0));
-    case 'realised_benefit_usd': {
-      const realised = input.benefits.filter((b) => b.state === 'realised' && b.monetary);
-      return mv(metric, realised.length ? realised.reduce((a, b) => a + validatedAmount(b), 0) : null, true, realised.length ? {} : { note: 'no benefit confirmed as realised' });
-    }
-    case 'verified_gross_benefit_usd':
+    case 'use_cases_over_budget':
+      return mv(metric, input.budgets.filter((b) => b.spentMicros > b.limitMicros).length);
+    case 'claimed_benefit':
+      return mv(metric, sum(input.benefits.filter((b) => b.state === 'claimed' && b.monetary), (b) => b.amountMicros ?? 0));
+    case 'validated_benefit':
       return mv(metric, validated.length ? gross : null, true, validated.length ? {} : { note: 'no validated monetary benefit' });
+    case 'realised_benefit': {
+      const realised = input.benefits.filter((b) => b.state === 'realised' && b.monetary);
+      return mv(metric, realised.length ? sum(realised, validatedAmount) : null, true, realised.length ? {} : { note: 'no benefit confirmed as realised' });
+    }
     case 'capacity_released_hours':
-      return mv(
-        metric,
-        input.benefits.filter((b) => (b.state === 'validated' || b.state === 'realised') && b.type === 'capacity_released').reduce((a, b) => a + b.quantity, 0),
-      );
-    case 'net_operating_benefit_usd':
+      return mv(metric, sum(input.benefits.filter((b) => (b.state === 'validated' || b.state === 'realised') && b.type === 'capacity_released'), (b) => b.quantity));
+    case 'net_benefit':
       if (!validated.length) return mv(metric, null, true, { note: 'requires validated benefit' });
-      return mv(metric, gross - operatingCost);
-    case 'operating_roi':
-      if (!validated.length || operatingCost <= 0) return mv(metric, null, true, { note: 'N/A: insufficient validated benefit or cost data' });
-      return mv(metric, Math.round(((gross - operatingCost) / operatingCost) * 10000) / 100, true, { provisional: new Set(input.rollups.map((r) => r.day)).size < 7 });
+      return mv(metric, gross - cost);
+    case 'return_on_cost':
+      if (!validated.length || cost <= 0) return mv(metric, null, true, { note: 'N/A: needs validated benefit and recorded cost' });
+      return mv(metric, Math.round(((gross - cost) / cost) * 10000) / 100);
     default:
       return mv(metric, null, false, { note: 'unknown metric' });
   }
 }
-
-const nullableRound = (v: number | null): number | null => (v === null ? null : Math.round(v));
-
-export type GroupBy = 'day' | 'month' | 'agent' | 'business_unit' | 'model' | 'stage';
 
 export interface GroupedSeries {
   key: string;
   values: MetricValue[];
 }
 
+const REGISTER_DIMENSION: Partial<Record<GroupBy, (u: UseCaseSnapshot) => string>> = {
+  use_case: (u) => u.useCaseId,
+  business_unit: (u) => u.businessUnitId,
+  provider: (u) => u.provider,
+  type: (u) => u.type,
+  risk: (u) => u.risk,
+};
+
+/** A benefit counts once, in the month its period starts (not once per month the period touches). */
+const benefitMonth = (b: BenefitRecord) => b.periodStart.slice(0, 7);
+
 /** Groups inputs by a known dimension and computes each metric per group. */
 export function computeGrouped(metrics: string[], groupBy: GroupBy, input: MetricInputs, limit = 50): GroupedSeries[] {
-  if (groupBy === 'model') {
-    const by: Record<string, { calls: number; tokens: number; cost: number }> = {};
-    for (const r of input.rollups) {
-      for (const [model, v] of Object.entries(r.by_model)) {
-        const t = (by[model] ??= { calls: 0, tokens: 0, cost: 0 });
-        t.calls += v.calls;
-        t.tokens += v.tokens;
-        t.cost += v.cost_micro_usd;
-      }
-    }
-    return Object.entries(by)
-      .sort((a, b) => b[1].cost - a[1].cost || b[1].calls - a[1].calls)
-      .slice(0, limit)
-      .map(([model, v]) => ({
-        key: model,
-        values: metrics.map((m) =>
-          m === 'model_calls' ? mv(m, v.calls) : m === 'model_cost_usd' ? mv(m, v.cost) : m === 'total_tokens' ? mv(m, v.tokens) : mv(m, null, false),
-        ),
-      }));
-  }
-  const keyOf = (r: { day?: string; agentId: string; businessUnitId: string; stage?: string }): string => {
-    switch (groupBy) {
-      case 'day':
-        return r.day ?? '';
-      case 'month':
-        return (r.day ?? '').slice(0, 7);
-      case 'agent':
-        return r.agentId;
-      case 'business_unit':
-        return r.businessUnitId;
-      case 'stage':
-        return r.stage ?? '';
-    }
-  };
-  const keys = new Set<string>();
-  input.rollups.forEach((r) => keys.add(keyOf(r)));
-  if (groupBy === 'agent' || groupBy === 'business_unit') {
-    input.agents.forEach((a) => keys.add(groupBy === 'agent' ? a.agentId : a.businessUnitId));
-    input.benefits.forEach((b) => keys.add(groupBy === 'agent' ? b.agentId : b.businessUnitId));
-  }
-  if (groupBy === 'month') input.benefits.forEach((b) => keys.add(b.periodStart.slice(0, 7)));
-  const series = [...keys].filter(Boolean).map((key) => {
-    const sub: MetricInputs = {
-      ...input,
-      rollups: input.rollups.filter((r) => keyOf(r) === key),
-      benefits: input.benefits.filter((b) =>
-        groupBy === 'agent' ? b.agentId === key : groupBy === 'business_unit' ? b.businessUnitId === key : groupBy === 'month' ? b.periodStart.slice(0, 7) === key : groupBy === 'day' ? false : true,
+  if (groupBy === 'month') {
+    const months = new Set<string>([...input.activity.map((r) => r.month), ...input.benefits.map(benefitMonth)]);
+    return [...months].sort().map((key) => ({
+      key,
+      values: metrics.map((m) =>
+        computeMetric(m, { ...input, activity: input.activity.filter((r) => r.month === key), benefits: input.benefits.filter((b) => benefitMonth(b) === key), organisationBudget: undefined }),
       ),
-      agents: input.agents.filter((a) => (groupBy === 'agent' ? a.agentId === key : groupBy === 'business_unit' ? a.businessUnitId === key : true)),
-      budgets: input.budgets.filter((b) => (groupBy === 'agent' ? b.agentId === key : groupBy === 'stage' ? b.stage === key : true)),
-      attributedOperatingCostMicroUsd: undefined,
-    };
-    return { key, values: metrics.map((m) => computeMetric(m, sub)) };
-  });
-  if (groupBy === 'day' || groupBy === 'month') return series.sort((a, b) => a.key.localeCompare(b.key));
-  return series.sort((a, b) => (b.values[0]?.value ?? -1) - (a.values[0]?.value ?? -1)).slice(0, limit);
+    }));
+  }
+  const keyOf = REGISTER_DIMENSION[groupBy]!;
+  const groups = new Map<string, Set<string>>();
+  // Names typed by people (providers) are grouped whatever their capitals; the first spelling met is shown.
+  const spelling = new Map<string, string>();
+  const withFigures = new Set<string>([...input.activity.map((r) => r.useCaseId), ...input.benefits.map((b) => b.useCaseId)]);
+  for (const u of input.useCases) {
+    // A retired use case is left out of a breakdown unless it has figures in the period: totals must still add up.
+    if (u.state === 'retired' && groupBy !== 'use_case' && !withFigures.has(u.useCaseId)) continue;
+    const raw = keyOf(u);
+    const folded = raw.trim().toLowerCase();
+    if (!spelling.has(folded)) spelling.set(folded, raw);
+    const k = spelling.get(folded)!;
+    if (!groups.has(k)) groups.set(k, new Set());
+    groups.get(k)!.add(u.useCaseId);
+  }
+  const series = [...groups.entries()].map(([key, ids]) => ({
+    key,
+    values: metrics.map((m) =>
+      computeMetric(m, {
+        useCases: input.useCases.filter((u) => ids.has(u.useCaseId)),
+        activity: input.activity.filter((r) => ids.has(r.useCaseId)),
+        benefits: input.benefits.filter((b) => ids.has(b.useCaseId)),
+        budgets: input.budgets.filter((b) => ids.has(b.useCaseId)),
+      }),
+    ),
+  }));
+  // A use case that is retired, or a group holding only retired ones, is shown only when it has figures to show.
+  const retired = new Set(input.useCases.filter((u) => u.state === 'retired').map((u) => u.useCaseId));
+  const shown = series.filter((s) => [...groups.get(s.key)!].some((id) => !retired.has(id)) || s.values.some((v) => (v.value ?? 0) !== 0));
+  return shown.sort((a, b) => (b.values[0]?.value ?? -1) - (a.values[0]?.value ?? -1) || a.key.localeCompare(b.key)).slice(0, limit);
 }
 
 /** Escapes a CSV cell and neutralises spreadsheet formula injection. */

@@ -23,8 +23,8 @@ function walk(dir: string): string[] {
 }
 
 /**
- * Loads every Markdown document under a directory. Agent Card documents are
- * returned as templates (they are registered per agent, not activated globally).
+ * Loads every Markdown document under a directory. Use-case card documents are
+ * returned as templates (they are registered per use case, not activated globally).
  */
 export function loadConfigDirectory(dir: string): LoadedDirectory {
   const documents = new Map<string, ValidatedDocument>();
@@ -41,7 +41,7 @@ export function loadConfigDirectory(dir: string): LoadedDirectory {
       continue;
     }
     const doc = result.document;
-    const target = doc.kind === 'AgentCard' ? templates : documents;
+    const target = doc.kind === 'UseCaseCard' ? templates : documents;
     if (target.has(doc.docId)) {
       errors.push({ file: rel, issues: [{ path: '/', message: `duplicate document id ${doc.docId}`, severity: 'error' }] });
       continue;

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
-import { CognitoDirectory, S3BlobStore, claimsFromAuthorizer, installationFromEnv, parseFunctionArn, parseGroups, toHttpRequest } from '../src/index';
+import { CognitoDirectory, S3BlobStore, claimsFromAuthorizer, installationFromEnv, parseFunctionArn, toHttpRequest } from '../src/index';
 
 type Cmd = { constructor: { name: string }; input: Record<string, any> };
 const stub = (fn: (c: Cmd) => unknown) => {
@@ -41,56 +41,42 @@ describe('S3BlobStore', () => {
 });
 
 describe('Cognito directory', () => {
-  it('invites by email without resend and manages groups', async () => {
-    const groups = new Map<string, string[]>([['u-1', ['acp-ceo']]]);
-    const client = stub((c) => {
-      switch (c.constructor.name) {
-        case 'AdminCreateUserCommand':
-          expect(c.input.MessageAction).toBeUndefined();
-          expect(c.input.DesiredDeliveryMediums).toEqual(['EMAIL']);
-          groups.set('u-2', []);
-          return { User: { Username: 'u-2', UserStatus: 'FORCE_CHANGE_PASSWORD' } };
-        case 'AdminAddUserToGroupCommand':
-          groups.get(c.input.Username)!.push(c.input.GroupName);
-          return {};
-        case 'AdminRemoveUserFromGroupCommand':
-          groups.set(c.input.Username, groups.get(c.input.Username)!.filter((g) => g !== c.input.GroupName));
-          return {};
-        case 'AdminListGroupsForUserCommand':
-          return { Groups: (groups.get(c.input.Username) ?? []).map((GroupName) => ({ GroupName })) };
-        case 'AdminGetUserCommand':
-          return groups.has(c.input.Username) ? { Username: c.input.Username, Enabled: true, UserStatus: 'CONFIRMED', UserAttributes: [{ Name: 'email', Value: 'x@y.org' }] } : err('UserNotFoundException', 400);
-        case 'ListUsersCommand':
-          return { Users: [...groups.keys()].map((Username) => ({ Username, Enabled: true, Attributes: [{ Name: 'email', Value: `${Username}@y.org` }] })) };
-      }
-      return err('Unexpected');
-    });
+  it('reads a person and whether their address is verified, and nothing else', async () => {
+    const users: Record<string, Record<string, unknown>> = {
+      'u-1': { Username: 'u-1', Enabled: true, UserStatus: 'CONFIRMED', UserAttributes: [{ Name: 'email', Value: 'x@example.org' }, { Name: 'email_verified', Value: 'true' }] },
+      'u-2': { Username: 'u-2', Enabled: true, UserStatus: 'UNCONFIRMED', UserAttributes: [{ Name: 'email', Value: 'y@example.org' }, { Name: 'email_verified', Value: 'false' }] },
+    };
+    const client = stub((c) => (c.constructor.name === 'AdminGetUserCommand' ? (users[c.input.Username] ?? err('UserNotFoundException', 400)) : err('Unexpected')));
     const d = new CognitoDirectory('pool', client);
-    const u = await d.invite('new@y.org', ['acp-compliance']);
-    expect(u).toMatchObject({ userId: 'u-2', groups: ['acp-compliance'] });
-    expect((await d.setGroups('u-1', ['acp-cfo'])).groups).toEqual(['acp-cfo']);
+    expect(d.simulated).toBe(false);
+    expect(await d.getUser('u-1')).toEqual({ userId: 'u-1', email: 'x@example.org', emailVerified: true, enabled: true });
+    expect(await d.getUser('u-2')).toMatchObject({ emailVerified: false });
     expect(await d.getUser('nobody')).toBeUndefined();
-    expect((await d.listUsers()).length).toBe(2);
+    expect(client.calls.map((c) => [c.constructor.name, c.input])).toEqual([
+      ['AdminGetUserCommand', { UserPoolId: 'pool', Username: 'u-1' }],
+      ['AdminGetUserCommand', { UserPoolId: 'pool', Username: 'u-2' }],
+      ['AdminGetUserCommand', { UserPoolId: 'pool', Username: 'nobody' }],
+    ]);
+    // The directory can only look people up: there is nothing on it that creates, lists or changes them.
+    expect(Object.getOwnPropertyNames(CognitoDirectory.prototype).sort()).toEqual(['constructor', 'getUser']);
   });
 });
 
 describe('Lambda HTTP adapter', () => {
   const base = { rawPath: '/api/v1/me', requestContext: { requestId: 'r1', stage: '$default', http: { method: 'GET', path: '/api/v1/me' } } };
-  it('parses Cognito group claim formats', () => {
-    expect(parseGroups('[acp-cto acp-cfo]')).toEqual(['acp-cto', 'acp-cfo']);
-    expect(parseGroups(['acp-cto'])).toEqual(['acp-cto']);
-    expect(parseGroups('acp-cto')).toEqual(['acp-cto']);
-    expect(parseGroups(undefined)).toEqual([]);
-    expect(claimsFromAuthorizer({ sub: 's', username: 'u', token_use: 'access', exp: '1900000000', 'cognito:groups': '[a b]' })).toMatchObject({ username: 'u', exp: 1900000000, groups: ['a', 'b'] });
+  it('reads who the person is from the token and ignores any group claim', () => {
+    const claims = claimsFromAuthorizer({ sub: 's', username: 'u', token_use: 'access', exp: '1900000000', 'cognito:groups': '[acp-administrators]', groups: ['acp-administrators'], roles: ['administrator'] });
+    expect(claims).toEqual({ sub: 's', username: 'u', email: undefined, token_use: 'access', client_id: undefined, iss: undefined, exp: 1900000000 });
   });
   it('takes identity only from the JWT authorizer context, never from headers or an IAM caller', () => {
-    const forged = toHttpRequest({ ...base, headers: { 'x-acp-dev-user': 'admin', 'x-acp-agent-id': 'invoice-review', 'x-amzn-oidc-identity': 'admin' } });
+    const forged = toHttpRequest({ ...base, headers: { 'x-acp-dev-user': 'admin', 'x-acp-use-case-id': 'invoice-review', 'x-amzn-oidc-identity': 'admin' } });
     expect(forged.claims).toBeUndefined();
     const iam = toHttpRequest({ ...base, requestContext: { ...base.requestContext, authorizer: { iam: { userArn: 'arn:aws:sts::111111111111:assumed-role/some-role/session-1' } } as never } });
     expect(iam.claims).toBeUndefined();
     expect(Object.keys(iam).sort()).toEqual(['headers', 'method', 'path', 'query', 'rawBody', 'requestId']);
     const jwt = toHttpRequest({ ...base, requestContext: { ...base.requestContext, authorizer: { jwt: { claims: { sub: 's-1', username: 'alice', token_use: 'access', 'cognito:groups': '[acp-cto]' } } } } });
-    expect(jwt.claims).toMatchObject({ sub: 's-1', username: 'alice', groups: ['acp-cto'] });
+    expect(jwt.claims).toMatchObject({ sub: 's-1', username: 'alice' });
+    expect(jwt.claims).not.toHaveProperty('groups');
   });
   it('decodes base64 bodies and strips named stages', () => {
     const r = toHttpRequest({ ...base, rawPath: '/v1stage/api/v1/me', body: Buffer.from('{"a":1}').toString('base64'), isBase64Encoded: true, requestContext: { ...base.requestContext, stage: 'v1stage' } });
@@ -101,6 +87,9 @@ describe('Lambda HTTP adapter', () => {
     expect(parseFunctionArn('arn:aws-us-gov:lambda:us-gov-west-1:123456789012:function:f')).toEqual({ partition: 'aws-us-gov', region: 'us-gov-west-1', accountId: '123456789012' });
     const i = installationFromEnv({ ACP_INSTALLATION_NAME: 'acp', ACP_TABLE_PREFIX: 'acp-acp-' }, 'arn:aws:lambda:eu-west-1:123456789012:function:f');
     expect(i).toMatchObject({ accountId: '123456789012', region: 'eu-west-1', local: false, tablePrefix: 'acp-acp-' });
+    expect(i.sourceCommit).toBeUndefined();
+    expect(installationFromEnv({ ACP_INSTALLATION_NAME: 'acp', ACP_TABLE_PREFIX: 'acp-acp-', ACP_SOURCE_COMMIT: 'a'.repeat(40) }).sourceCommit).toBe('a'.repeat(40));
+    expect(installationFromEnv({ ACP_INSTALLATION_NAME: 'acp', ACP_TABLE_PREFIX: 'acp-acp-', ACP_SOURCE_COMMIT: 'main' }).sourceCommit).toBeUndefined();
     expect(() => installationFromEnv({})).toThrow(/ACP_INSTALLATION_NAME/);
   });
 });

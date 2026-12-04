@@ -5,10 +5,8 @@
 export interface OrganisationDocument {
   kind: "Organisation";
   schemaVersion: 1;
-  id: "default";
   name: string;
-  currency: "USD";
-  timezone: string;
+  currency: "USD" | "AUD" | "NZD" | "GBP" | "EUR" | "CAD";
   /**
    * @minItems 1
    * @maxItems 100
@@ -17,26 +15,28 @@ export interface OrganisationDocument {
     id: string;
     name: string;
   }[];
-  requireIndependentConfigApprover?: boolean;
-  requireIndependentBenefitValidator?: boolean;
 }
 
-export interface AgentCardDocument {
-  kind: "AgentCard";
+export interface UseCaseCardDocument {
+  kind: "UseCaseCard";
   schemaVersion: 1;
   id: string;
   name: string;
+  type: "assistant" | "embedded_feature" | "agent" | "custom_solution" | "public_tool";
+  provider: string;
+  product?: string;
   businessUnitId: string;
-  businessOwnerUserId?: string;
-  technicalOwnerUserId?: string;
+  ownerName?: string;
+  ownerEmail?: string;
+  technicalContact?: string;
   risk: "low" | "medium" | "high" | "critical";
   purpose: string;
+  usedBy?: string;
   /**
-   * @maxItems 20
+   * @maxItems 7
    */
-  modelRefs: string[];
-  budgetRef?: string;
-  successMetric?: string;
+  dataCategories: ("public" | "internal" | "confidential" | "financial" | "personal" | "health" | "children")[];
+  limitations?: string;
   benefitMethod?:
     | "realised_cost_saving"
     | "capacity_released"
@@ -45,215 +45,73 @@ export interface AgentCardDocument {
     | "working_capital"
     | "quality"
     | "risk";
+  recordUrl?: string;
   /**
    * @maxItems 20
    */
   tags?: string[];
 }
 
-export interface ModelCatalogueDocument {
-  kind: "ModelCatalogue";
-  schemaVersion: 1;
-  /**
-   * @maxItems 100
-   */
-  models: {
-    id: string;
-    displayName?: string;
-    provider: "aws-bedrock" | "synthetic-demo";
-    modelId: string;
-    inferenceProfileArn?: string | null;
-    inferenceRegion: string;
-    crossRegionInference?: boolean;
-    /**
-     * @maxItems 20
-     */
-    crossRegionDestinations?: string[];
-    developer?: string;
-    originJurisdiction: string;
-    /**
-     * @maxItems 20
-     */
-    hostingJurisdictions: string[];
-    weightAvailability: "open" | "closed" | "unknown";
-    enabled: boolean;
-    maxInputTokens?: number;
-    maxOutputTokens?: number;
-    pricing: {
-      currency: "USD";
-      inputMicroUsdPerMillionTokens: number | null;
-      outputMicroUsdPerMillionTokens: number | null;
-      cacheReadMicroUsdPerMillionTokens?: number | null;
-      cacheWriteMicroUsdPerMillionTokens?: number | null;
-      sourceUrl: string | null;
-      effectiveDate: string | null;
-    };
-  }[];
-}
-
 export interface BudgetsDocument {
   kind: "Budgets";
   schemaVersion: 1;
-  organisationMonthlyLimitMicroUsd: number;
-  defaults: {
-    production: {
-      monthlyLimitMicroUsd: number;
-    };
-    sandbox: {
-      monthlyLimitMicroUsd: number;
-    };
-  };
-  dailyAlertThresholdPercent?: number;
+  organisationMonthlyLimitMicros: number;
+  defaultUseCaseMonthlyLimitMicros: number;
+  alertThresholdPercent?: number;
   /**
-   * @maxItems 200
+   * @maxItems 1000
    */
-  budgets?: {
-    id: string;
-    production?: {
-      monthlyLimitMicroUsd: number;
-    };
-    sandbox?: {
-      monthlyLimitMicroUsd: number;
-    };
+  useCases?: {
+    useCaseId: string;
+    monthlyLimitMicros: number;
   }[];
 }
 
-export interface RolesDocument {
-  kind: "Roles";
+export interface RulesDocument {
+  kind: "Rules";
   schemaVersion: 1;
   /**
-   * @maxItems 6
+   * @maxItems 10
    */
-  roles: {
-    id: "ceo" | "cfo" | "cto" | "compliance" | "agent_owner" | "administrator";
-    description?: string;
-    /**
-     * @maxItems 20
-     */
-    permissions: (
-      | "agents.read"
-      | "agents.write"
-      | "agents.activate"
-      | "agents.suspend"
-      | "agents.retire"
-      | "config.read"
-      | "config.write"
-      | "config.activate"
-      | "config.activate.budget"
-      | "config.activate.models"
-      | "benefits.write"
-      | "benefits.validate"
-      | "audit.read"
-      | "dashboards.ceo"
-      | "dashboards.cfo"
-      | "dashboards.cto"
-      | "dashboards.compliance"
-      | "users.admin"
-      | "setup.admin"
-      | "health.read"
-    )[];
-    ownedAgentsOnly?: boolean;
+  rules: {
+    id:
+      | "owner_required"
+      | "approval_before_live"
+      | "independent_approval"
+      | "compliance_signs_high_risk"
+      | "compliance_signs_sensitive_data"
+      | "chief_executive_signs_critical"
+      | "finance_signs_off"
+      | "independent_benefit_validation"
+      | "review_every_six_months"
+      | "no_sensitive_data_in_public_tools";
+    enabled: boolean;
   }[];
-  /**
-   * @maxItems 100
-   */
-  groupBindings: {
-    group: string;
-    /**
-     * @minItems 1
-     * @maxItems 6
-     */
-    roles: ("ceo" | "cfo" | "cto" | "compliance" | "agent_owner" | "administrator")[];
-    /**
-     * @minItems 1
-     * @maxItems 100
-     */
-    businessUnits: string[];
-  }[];
-}
-
-export interface DashboardDocument {
-  kind: "Dashboard";
-  schemaVersion: 1;
-  id: "ceo" | "cfo" | "cto" | "compliance";
-  requiredRole: "ceo" | "cfo" | "cto" | "compliance";
-  title?: string;
-  period: "last_7_days" | "last_30_days" | "last_90_days" | "month_to_date" | "previous_month";
-  stage: "production" | "sandbox" | "combined";
-  /**
-   * @minItems 1
-   * @maxItems 30
-   */
-  widgets: {
-    type: "kpi" | "line" | "bar" | "table";
-    metric?: string;
-    /**
-     * @minItems 1
-     * @maxItems 10
-     */
-    metrics?: string[];
-    title?: string;
-    groupBy?: "day" | "month" | "agent" | "business_unit" | "model" | "stage";
-    limit?: number;
-  }[];
-}
-
-export interface DeploymentSettingsDocument {
-  kind: "DeploymentSettings";
-  schemaVersion: 1;
-  installationName: string;
-  region: string;
-  stageLabel: "dev" | "uat" | "prod";
-  demoMode: boolean;
-  logRetentionDays?: 7 | 14 | 30 | 60 | 90 | 180 | 365;
-  retention: {
-    runSummaryDays: number;
-    auditDays: number;
-  };
-  aggregationIntervalMinutes?: number;
 }
 
 export interface ScenarioProfileDocument {
   kind: "ScenarioProfile";
   schemaVersion: 1;
   id: string;
-  agentId: string;
+  useCaseId: string;
   description?: string;
   seed: number;
-  stage: "sandbox" | "production";
-  model: {
-    primary: string;
-  };
+  months: number;
   /**
    * @minItems 2
    * @maxItems 2
    */
-  modelCallsPerRun: number[];
-  tokens: {
-    /**
-     * @minItems 2
-     * @maxItems 2
-     */
-    input: number[];
-    /**
-     * @minItems 2
-     * @maxItems 2
-     */
-    output: number[];
-  };
-  probabilities: {
-    technical: number;
-    functional: number;
-    business: number;
-    humanReview?: number;
-  };
-  history: {
-    days: number;
-    /**
-     * @minItems 2
-     * @maxItems 2
-     */
-    runsPerDay: number[];
-  };
+  usesPerMonth: number[];
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  activeUsers: number[];
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  monthlyCostMicros: number[];
+  growthPercent?: number;
 }
 

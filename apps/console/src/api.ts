@@ -1,7 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
-// Typed client for the human API (/api/v1). Responses use {data, meta}; errors use
-// {error:{code,message,requestId,retryable,details}}.
+// Typed client for the API (/api/v1). Responses use {data, meta}; errors use
+// {error:{code,message,requestId,retryable,details}}. Every request names the workspace it is for.
+import { WORKSPACE_HEADER } from '@acp/contracts';
 import { authHeaders, getConfig } from './auth';
+import { getWorkspaceId } from './workspace';
+
+/** Who is asking and for which workspace. */
+export function requestHeaders(method = 'GET'): Record<string, string> {
+  const workspaceId = getWorkspaceId();
+  return { ...authHeaders(method), ...(workspaceId ? { [WORKSPACE_HEADER]: workspaceId } : {}) };
+}
 
 export class ApiError extends Error {
   constructor(
@@ -41,7 +49,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       inFlight.clear();
     }
   }
-  const key = `${base()}${path}\n${JSON.stringify(authHeaders('GET'))}`;
+  const key = `${base()}${path}\n${JSON.stringify(requestHeaders('GET'))}`;
   const shared = inFlight.get(key);
   if (shared) return shared as Promise<Envelope<T>>;
   const mine: Promise<Envelope<unknown>> = send<unknown>('GET', path).finally(() => {
@@ -51,8 +59,26 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return mine as Promise<Envelope<T>>;
 }
 
+/**
+ * True when the server says the request named no workspace, or one this person no longer belongs to (they were
+ * removed, or it was deleted). The console then returns to the list of the person's workspaces.
+ */
+export function workspaceLost(e: unknown): boolean {
+  if (!(e instanceof ApiError)) return false;
+  return e.code === 'workspace_required' || (e.status === 404 && e.code === 'not_found' && /^workspace not found/i.test(e.message));
+}
+
+let onWorkspaceLost: (() => void) | undefined;
+/** Registers what happens when a request finds the workspace gone. Returns a function that removes it. */
+export function whenWorkspaceLost(fn: () => void): () => void {
+  onWorkspaceLost = fn;
+  return () => {
+    if (onWorkspaceLost === fn) onWorkspaceLost = undefined;
+  };
+}
+
 async function send<T>(method: string, path: string, body?: unknown): Promise<Envelope<T>> {
-  const headers: Record<string, string> = { accept: 'application/json', ...authHeaders(method) };
+  const headers: Record<string, string> = { accept: 'application/json', ...requestHeaders(method) };
   if (body !== undefined) headers['content-type'] = 'application/json';
   const res = await fetch(`${base()}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), credentials: credentialsMode() });
   const text = await res.text();
@@ -64,23 +90,41 @@ async function send<T>(method: string, path: string, body?: unknown): Promise<En
   }
   if (!res.ok) {
     const e = (parsed as { error?: { code?: string; message?: string; requestId?: string; details?: unknown } }).error;
-    throw new ApiError(res.status, e?.code ?? 'error', e?.message ?? `request failed (${res.status})`, e?.requestId, e?.details);
+    const failure = new ApiError(res.status, e?.code ?? 'error', e?.message ?? `request failed (${res.status})`, e?.requestId, e?.details);
+    if (path !== '/api/v1/me' && workspaceLost(failure)) onWorkspaceLost?.();
+    throw failure;
   }
   return parsed as Envelope<T>;
 }
 
+/**
+ * Every page of a list, joined. The API returns at most 200 rows at a time; a register can hold more. Stops
+ * after ten pages, which is beyond what a workspace can hold.
+ */
+async function all<T>(path: string): Promise<Envelope<T[]>> {
+  const first = await request<T[]>('GET', path);
+  const rows = [...first.data];
+  let cursor = first.meta?.nextCursor as string | undefined;
+  for (let page = 1; cursor && page < 10; page++) {
+    const next = await request<T[]>('GET', `${path}${path.includes('?') ? '&' : '?'}cursor=${encodeURIComponent(cursor)}`);
+    rows.push(...next.data);
+    cursor = next.meta?.nextCursor as string | undefined;
+  }
+  return { ...first, data: rows };
+}
+
 export const api = {
+  all,
   get: <T>(path: string) => request<T>('GET', path),
   post: <T>(path: string, body?: unknown) => request<T>('POST', path, body ?? {}),
-  patch: <T>(path: string, body?: unknown) => request<T>('PATCH', path, body ?? {}),
   put: <T>(path: string, body?: unknown) => request<T>('PUT', path, body ?? {}),
-  del: <T>(path: string) => request<T>('DELETE', path),
+  del: <T>(path: string, body?: unknown) => request<T>('DELETE', path, body),
   data: async <T>(path: string) => (await request<T>('GET', path)).data,
 };
 
-/** Downloads an authenticated export (CSV / Markdown) via an object URL. */
+/** Downloads an export (CSV or a card as a document) via an object URL. */
 export async function download(path: string, fallbackName: string): Promise<void> {
-  const res = await fetch(`${base()}${path}`, { headers: authHeaders(), credentials: credentialsMode() });
+  const res = await fetch(`${base()}${path}`, { headers: requestHeaders(), credentials: credentialsMode() });
   if (!res.ok) {
     let msg = `export failed (${res.status})`;
     try {

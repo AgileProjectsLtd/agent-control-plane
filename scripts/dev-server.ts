@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-// `pnpm dev` — starts the LOCAL DEMO server (in-memory). Not for production.
-//   pnpm dev                 fresh installation (empty states)
-//   pnpm dev -- --demo       seeds clearly labelled demo data
-//   pnpm dev -- --interactive-demo   anonymous interactive demo (per-visitor workspaces, fictional company)
+// `pnpm dev` — starts the LOCAL development server (in-memory storage). Not for production.
+//   pnpm dev                          the hosted-style service with a few test people and no workspaces yet
+//   pnpm dev -- --demo                the same, plus a ready-made workspace for a made-up organisation
+//   pnpm dev -- --interactive-demo    the anonymous interactive demo (a private workspace per visitor)
 //   pnpm dev -- --port 9000
 //   pnpm dev -- --interactive-demo --base-path /demo   emulate hosting under a path prefix
+// See scripts/local/README.md for the test people and the URLs.
 import { startDevServer } from './local/dev-server';
 
 const args = process.argv.slice(2);

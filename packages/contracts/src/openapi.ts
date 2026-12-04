@@ -27,10 +27,10 @@ export function buildOpenApi(version: string): Record<string, unknown> {
     const op: Record<string, unknown> = {
       operationId: `${r.method.toLowerCase()}${r.path.replace(/[{}]/g, '').replace(/[^A-Za-z0-9]+(.)?/g, (_m, c: string | undefined) => (c ? c.toUpperCase() : ''))}`,
       summary: r.summary,
-      tags: ['human'],
+      tags: [r.scope],
       security: [{ cognitoJwt: [] }],
       parameters: params,
-      'x-acp-service': r.service,
+      'x-acp-scope': r.scope,
       'x-acp-permission': r.permission ?? null,
       responses: Object.fromEntries(
         r.responses.map((s) => [
@@ -57,7 +57,7 @@ export function buildOpenApi(version: string): Record<string, unknown> {
     info: {
       title: 'Agent Control Plane API',
       version,
-      description: 'Human API (/api/v1, Cognito JWT).',
+      description: 'API (/api/v1, Cognito JWT). Workspace routes take the workspace id in the x-acp-workspace header.',
       license: { name: 'Apache-2.0', identifier: 'Apache-2.0' },
     },
     components: {

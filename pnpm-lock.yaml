@@ -204,7 +204,7 @@ importers:
         specifier: 3.1183.0
         version: 3.1183.0
 
-  services/aggregates:
+  services/api:
     dependencies:
       '@acp/aws-adapters':
         specifier: workspace:*
@@ -215,29 +215,6 @@ importers:
       '@acp/core':
         specifier: workspace:*
         version: link:../../packages/core
-    devDependencies:
-      '@types/aws-lambda':
-        specifier: 8.10.164
-        version: 8.10.164
-
-  services/control-api:
-    dependencies:
-      '@acp/aws-adapters':
-        specifier: workspace:*
-        version: link:../../packages/aws-adapters
-      '@acp/config':
-        specifier: workspace:*
-        version: link:../../packages/config
-      '@acp/contracts':
-        specifier: workspace:*
-        version: link:../../packages/contracts
-      '@acp/core':
-        specifier: workspace:*
-        version: link:../../packages/core
-    devDependencies:
-      '@types/aws-lambda':
-        specifier: 8.10.164
-        version: 8.10.164
 
   services/demo-api:
     dependencies:
@@ -253,22 +230,6 @@ importers:
       '@acp/demo':
         specifier: workspace:*
         version: link:../../packages/demo
-    devDependencies:
-      '@types/aws-lambda':
-        specifier: 8.10.164
-        version: 8.10.164
-
-  services/reporting-api:
-    dependencies:
-      '@acp/aws-adapters':
-        specifier: workspace:*
-        version: link:../../packages/aws-adapters
-      '@acp/contracts':
-        specifier: workspace:*
-        version: link:../../packages/contracts
-      '@acp/core':
-        specifier: workspace:*
-        version: link:../../packages/core
     devDependencies:
       '@types/aws-lambda':
         specifier: 8.10.164

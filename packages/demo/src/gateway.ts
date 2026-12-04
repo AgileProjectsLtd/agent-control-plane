@@ -1,20 +1,35 @@
 // SPDX-License-Identifier: Apache-2.0
-// Demo entry point (separate from the production router and only deployed in an explicitly
-// enabled demo installation). Resolves the workspace and effective role from the session
-// cookie on EVERY request, then serves the real product API (`/api/v1`, same handlers, RBAC
-// and services) on a workspace-scoped context, plus `/demo/v1` session routes. Every
-// workspace starts as a copy of the same fictional baseline, fixed at one "as of" date.
-import { DEMO_BANNER, DEMO_COOKIE, DEMO_CSRF_HEADER, DEMO_LIMITS, DEMO_ROLES, DEMO_ROUTES, type DemoRole, type DemoSessionView } from '@acp/contracts';
-import { AcpError, asClientError, audit, createRouter, errorResponse, forbidden, handlers, invalid, matchRoute, notFound, type HttpResponse } from '@acp/core';
-import { buildBaseline, cloneBaseline, type Baseline, type DemoContent } from './baseline';
-import { scopePrefix } from './scope';
+// Demo entry point (separate from the production router and only deployed in an explicitly enabled demo
+// installation). The session cookie decides, on EVERY request, which visitor this is and which fictional person
+// they are acting as. Each visitor has a private slice of storage holding a copy of the same made-up workspace;
+// the real product API (`/api/v1`: same router, handlers, permissions and services) runs inside that slice.
+// `/demo/v1` holds the session routes. A few product routes make no sense for an anonymous visitor and are refused.
+import { DEMO_BANNER, DEMO_COOKIE, DEMO_CSRF_HEADER, DEMO_LIMITS, DEMO_ROLES, DEMO_ROUTES, ROLE_DEFINITIONS, WORKSPACE_HEADER, routeKey, type DemoRole, type DemoSessionView } from '@acp/contracts';
+import { AcpError, asClientError, audit, createRouter, errorResponse, forbidden, handlers, hostedTenancy, invalid, matchRoute, notFound, type AppContext, type HttpResponse } from '@acp/core';
+import { buildBaseline, cloneBaseline, type Baseline } from './baseline';
+import { personaId, type DemoContent } from './content';
 import { DemoSessions, type SessionRecord, type WorkspaceRecord } from './session';
 import type { DemoAppOptions, DemoHttpRequest, DemoHttpResponse } from './types';
-import { workspaceContext, type WorkspaceContext } from './workspace';
+import { claimsFor, visitorContext } from './workspace';
 
-const ROLE_LABEL: Record<DemoRole, string> = { ceo: 'CEO', cfo: 'CFO', cto: 'CTO', compliance: 'Compliance' };
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const BASE_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
+
+const PEOPLE_FIXED = 'Not available in the demo: its people are fixed, one for each role. Use the role switcher to act as someone else.';
+/**
+ * Product routes the demo refuses, with what a visitor is told. Everything else behaves as in the product,
+ * inside the visitor's own copy of the workspace.
+ */
+export const DEMO_REFUSED: Readonly<Record<string, string>> = {
+  'POST /api/v1/workspaces': 'Not available in the demo: a demo has one workspace. Sign up to create your own.',
+  'DELETE /api/v1/workspace': 'Not available in the demo. Use "Start fresh" to put the demo back as it was.',
+  'POST /api/v1/invitations': 'Not available in the demo: nobody can be invited to it. Sign up to invite your colleagues.',
+  'DELETE /api/v1/invitations/{id}': PEOPLE_FIXED,
+  'POST /api/v1/invitations/{id}/accept': PEOPLE_FIXED,
+  'POST /api/v1/invitations/{id}/decline': PEOPLE_FIXED,
+  'PUT /api/v1/members/{userId}': PEOPLE_FIXED,
+  'DELETE /api/v1/members/{userId}': PEOPLE_FIXED,
+};
 
 export interface DemoApp {
   handle(req: DemoHttpRequest): Promise<DemoHttpResponse>;
@@ -46,40 +61,54 @@ export function createDemoApp(opts: DemoAppOptions & { content: DemoContent }): 
   const limits = { ...DEMO_LIMITS, ...opts.limits };
   const now = opts.now ?? (() => new Date());
   const sessions = new DemoSessions(opts.store, limits, now);
-  let baselinePromise: Promise<Baseline> | undefined;
-  const baseline = () => (baselinePromise ??= buildBaseline(opts.content, opts.release));
   const people = opts.content.people;
   const cookiePath = normaliseCookiePath(opts.cookiePath);
+  const tenancy = hostedTenancy();
+
+  // The workspace every visitor starts from. Rebuilt when the UTC day changes, so its monthly figures always end
+  // in the current month and "days ago" stays true.
+  let built: { day: string; baseline: Promise<Baseline> } | undefined;
+  const baseline = (): Promise<Baseline> => {
+    const day = now().toISOString().slice(0, 10);
+    if (built?.day !== day) {
+      const fresh = { day, baseline: buildBaseline(opts.content, opts.release, now()) };
+      // A failed build is not kept: the next request tries again.
+      fresh.baseline.catch(() => {
+        if (built === fresh) built = undefined;
+      });
+      built = fresh;
+    }
+    return built.baseline;
+  };
 
   const cookie = (token: string, maxAgeSeconds: number) =>
     `${DEMO_COOKIE}=${token}; Path=${cookiePath}; HttpOnly; SameSite=Strict; Max-Age=${Math.max(0, Math.floor(maxAgeSeconds))}${opts.secureCookies ? '; Secure' : ''}`;
   const clearCookie = () => `${DEMO_COOKIE}=; Path=${cookiePath}; HttpOnly; SameSite=Strict; Max-Age=0${opts.secureCookies ? '; Secure' : ''}`;
 
-  const asOf = new Date(opts.content.seed.virtualEpoch);
-
-  /** The workspace clock is fixed at the baseline's "as of" date, so figures do not drift between visits. */
-  function wsContext(ws: WorkspaceRecord): WorkspaceContext {
-    const prefix = scopePrefix(ws.workspaceId, ws.generation);
+  /** The visitor's own slice of storage, seen as an installation of its own. Its contents expire with the workspace. */
+  function visitorRoot(ws: WorkspaceRecord): AppContext {
     const ttl = Math.floor(Date.parse(ws.absoluteExpiresAt) / 1000) + 86400;
-    return workspaceContext({ store: opts.store, blobs: opts.blobs, log: opts.log, prefix, ttlEpochSeconds: ttl, virtualNow: asOf, people, release: opts.release });
+    return visitorContext({ store: opts.store, blobs: opts.blobs, log: opts.log, workspaceId: ws.workspaceId, generation: ws.generation, ttlEpochSeconds: ttl, people, release: opts.release, now });
   }
+  const persona = (role: DemoRole) => people.find((p) => p.userId === personaId(role))!;
 
   async function newWorkspace(generation: number): Promise<WorkspaceRecord> {
+    const source = await baseline();
     const ws = await sessions.createWorkspace(generation);
-    const ctx = wsContext(ws);
-    await cloneBaseline(await baseline(), { store: ctx.store, blobs: ctx.blobs });
+    await cloneBaseline(source, visitorRoot(ws));
     return ws;
   }
 
   function view(session: SessionRecord, ws: WorkspaceRecord, csrf: string): DemoSessionView {
-    const actor = people.find((p) => p.userId === `demo-${session.role}`);
+    const actor = persona(session.role);
     const idle = new Date(Math.min(Date.parse(session.lastActiveAt) + limits.inactivityMinutes * 60_000, Date.parse(ws.absoluteExpiresAt))).toISOString();
     return {
       role: session.role,
-      roleLabel: ROLE_LABEL[session.role],
-      actor: { userId: `demo-${session.role}`, displayName: actor?.displayName ?? ROLE_LABEL[session.role] },
+      roleLabel: ROLE_DEFINITIONS[session.role].label,
+      actor: { userId: actor.userId, displayName: actor.displayName, title: actor.title, email: actor.email },
       workspace: { generation: ws.generation, createdAt: ws.createdAt, expiresAt: ws.absoluteExpiresAt, idleExpiresAt: idle },
-      asOf: asOf.toISOString(),
+      // The workspace is a copy of one built the same UTC day, so its figures end in this month.
+      asOf: ws.createdAt,
       csrfToken: csrf,
       release: opts.release,
       banner: DEMO_BANNER,
@@ -118,7 +147,6 @@ export function createDemoApp(opts: DemoAppOptions & { content: DemoContent }): 
     }
     if (!resolved) return noSession(requestId);
     if (route.csrf && !csrfOk(resolved, req)) return csrfRefused(requestId);
-    const ctx = wsContext(resolved.workspace);
     switch (`${req.method} ${req.path}`) {
       case 'GET /demo/v1/session':
         return json(200, { data: view(resolved.session, resolved.workspace, resolved.csrf) });
@@ -130,7 +158,9 @@ export function createDemoApp(opts: DemoAppOptions & { content: DemoContent }): 
         if (!(DEMO_ROLES as readonly string[]).includes(role)) return fail(invalid(`role must be one of ${DEMO_ROLES.join(', ')}`), requestId);
         const before = resolved.session.role;
         const next = await sessions.setRole(resolved.session, role);
-        await audit(ctx, { actor: { type: 'human', id: `demo-${role}` }, action: 'demo.role.switch', target: { type: 'demo-session', id: 'current' }, outcome: 'success', details: { from: before, to: role } });
+        // Recorded in the visitor's workspace, so its audit trail shows who was acting when.
+        const binding = await tenancy.resolve(visitorRoot(resolved.workspace), claimsFor(persona(next.role)), undefined);
+        if (binding) await audit(binding.ctx, { actor: { type: 'human', id: personaId(next.role) }, action: 'demo.role.switch', target: { type: 'demo-session', id: 'current' }, outcome: 'success', details: { from: before, to: role } });
         return json(200, { data: view(next, resolved.workspace, resolved.csrf) });
       }
       case 'POST /demo/v1/session/reset':
@@ -166,15 +196,17 @@ export function createDemoApp(opts: DemoAppOptions & { content: DemoContent }): 
         if (req.path.startsWith('/demo/v1/')) return await handleDemo({ ...req, method }, requestId, resolved);
         if (!req.path.startsWith('/api/v1/')) return fail(notFound('route'), requestId);
         const match = matchRoute(method, req.path);
-        if (!match || match === 'method_not_allowed' || match.route.auth !== 'jwt') return fail(notFound('route'), requestId);
+        if (!match || match === 'method_not_allowed') return fail(notFound('route'), requestId);
         if (!resolved) return noSession(requestId);
         if (MUTATING.has(method) && !csrfOk(resolved, req)) return csrfRefused(requestId);
+        const refusal = DEMO_REFUSED[routeKey(match.route)];
+        if (refusal) return fail(forbidden(refusal), requestId);
         await sessions.rateLimit(resolved.workspace.workspaceId);
-        const ctx = wsContext(resolved.workspace);
-        const router = createRouter(ctx, { handlers });
-        // The effective role is a fixed fictional user per role; never an administrator.
-        const claims = { sub: `demo-${resolved.session.role}`, username: `demo-${resolved.session.role}`, token_use: 'access', groups: [`acp-${resolved.session.role}`] };
-        const res = await router({ method, path: req.path, query: req.query, headers: {}, rawBody: req.rawBody, requestId, claims });
+        const router = createRouter(visitorRoot(resolved.workspace), { handlers, tenancy });
+        // Who the visitor is comes from the session alone: one fixed fictional person per role. Of the request's
+        // headers only the workspace choice is passed on; the membership records decide whether it is honoured.
+        const headers = req.headers[WORKSPACE_HEADER] ? { [WORKSPACE_HEADER]: req.headers[WORKSPACE_HEADER] } : {};
+        const res = await router({ method, path: req.path, query: req.query, headers, rawBody: req.rawBody, requestId, claims: claimsFor(persona(resolved.session.role)) });
         return fromCore(res);
       } catch (e) {
         const known = asClientError(e);

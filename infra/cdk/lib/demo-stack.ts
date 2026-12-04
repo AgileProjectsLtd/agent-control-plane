@@ -24,7 +24,7 @@ import * as s3deploy from 'aws-cdk-lib/aws-s3-deployment';
 import * as sns from 'aws-cdk-lib/aws-sns';
 import { Construct } from 'constructs';
 import { DEMO_LIMITS, TABLE_NAMES, physicalTableName } from '@acp/contracts';
-import { TABLE_INDEXES, type LogicalTable } from './foundation-stack';
+import { TABLE_INDEXES, addTableIndexes, type LogicalTable } from './foundation-stack';
 
 /** Actions the demo runtime must never be able to perform, even if a grant were added by mistake. */
 export const DEMO_DENIED_ACTIONS = [
@@ -126,7 +126,8 @@ export class DemoStack extends Stack {
     Tags.of(this).add('ManagedBy', 'AgentControlPlane');
     Tags.of(this).add('acp:demo', 'true');
 
-    // State: same logical tables as the product; every item carries `ttl` (workspace expiry).
+    // State: same logical tables as the product; every item carries `ttl` (workspace expiry), so nothing here
+    // erases a workspace and the `ws` index the hosted product keeps for that is left out.
     for (const t of TABLE_NAMES) {
       const table = new dynamodb.Table(this, `Table-${t}`, {
         tableName: physicalTableName(inst, t),
@@ -138,9 +139,7 @@ export class DemoStack extends Stack {
         timeToLiveAttribute: 'ttl',
         removalPolicy: RemovalPolicy.DESTROY, // synthetic, disposable data only
       });
-      for (const idx of TABLE_INDEXES[t]) {
-        table.addGlobalSecondaryIndex({ indexName: idx, partitionKey: { name: `${idx}pk`, type: dynamodb.AttributeType.STRING }, sortKey: { name: `${idx}sk`, type: dynamodb.AttributeType.STRING }, projectionType: dynamodb.ProjectionType.ALL });
-      }
+      addTableIndexes(table, TABLE_INDEXES[t].filter((idx) => idx !== 'ws'));
       this.tables[t] = table;
     }
 
@@ -182,7 +181,7 @@ export class DemoStack extends Stack {
       },
     });
     const tableArns = Object.values(this.tables).flatMap((t) => [t.tableArn, `${t.tableArn}/index/*`]);
-    this.fn.addToRolePolicy(new iam.PolicyStatement({ sid: 'DemoTables', actions: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:DeleteItem', 'dynamodb:Query', 'dynamodb:BatchWriteItem', 'dynamodb:ConditionCheckItem', 'dynamodb:UpdateItem'], resources: tableArns }));
+    this.fn.addToRolePolicy(new iam.PolicyStatement({ sid: 'DemoTables', actions: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:DeleteItem', 'dynamodb:Query', 'dynamodb:BatchWriteItem', 'dynamodb:ConditionCheckItem'], resources: tableArns }));
     // TransactWriteItems is authorised per item via PutItem/DeleteItem/ConditionCheckItem on these tables.
     this.fn.addToRolePolicy(new iam.PolicyStatement({ sid: 'DemoBlobs', actions: ['s3:GetObject', 's3:PutObject'], resources: [this.blobBucket.arnForObjects('workspaces/*')] }));
     this.fn.addToRolePolicy(new iam.PolicyStatement({ sid: 'DenyEverythingRisky', effect: iam.Effect.DENY, actions: DEMO_DENIED_ACTIONS, resources: ['*'] }));

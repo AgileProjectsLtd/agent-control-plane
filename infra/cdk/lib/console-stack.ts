@@ -23,8 +23,8 @@ export interface ConsoleStackProps extends StackProps {
   certificateArn?: string;
   /**
    * Adds an app client for scripted test users. It allows only
-   * ADMIN_USER_PASSWORD_AUTH, which needs AWS credentials with cognito-idp:AdminInitiateAuth on this pool; users
-   * still need TOTP MFA. No OAuth flows, no secret. Off by default.
+   * ADMIN_USER_PASSWORD_AUTH, which needs AWS credentials with cognito-idp:AdminInitiateAuth on this pool; where a
+   * second factor is required or turned on, these users still need it. No OAuth flows, no secret. Off by default.
    */
   automationClient?: boolean;
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Authentication. Production: Cognito Hosted UI, OAuth 2.0 authorization code + PKCE,
-// no client secret, access token kept in memory only. Local demo server: a labelled
-// identity switcher that sends `x-acp-dev-user` (not authentication).
+// Sign-in. Hosted service: the sign-in pages of Amazon Cognito (OAuth 2.0 authorization code + PKCE, no client
+// secret, access token kept in memory only); people create their own account there with an email address and a
+// password. Local server: a labelled identity switcher that sends `x-acp-dev-user` (not authentication).
 import { withBase } from './base';
 
 export interface RuntimeConfig {
@@ -12,16 +12,21 @@ export interface RuntimeConfig {
   clientId?: string;
   redirectUri?: string;
   localLabel?: string;
+  /** Local server only: the ready-made workspace for a made-up organisation, when the server was started with one. */
+  exampleWorkspaceId?: string;
   installUrl?: string;
   sourceUrl?: string;
   /** Demo only: the website the demo is part of; the console's logo leads back to it. */
   homeUrl?: string;
 }
 
+/** A made-up person offered by the local server's identity switcher. */
 export interface DemoUser {
   userId: string;
   label: string;
-  groups: string[];
+  /** What the local server says about them, e.g. their roles or that they have no workspace yet. */
+  note?: string;
+  email?: string;
 }
 
 let accessToken: string | null = null;
@@ -80,9 +85,9 @@ export async function loadRuntimeConfig(): Promise<RuntimeConfig> {
   try {
     const info = await fetch(withBase('/local/info'), { headers: { accept: 'application/json' } });
     if (info.ok && (info.headers.get('content-type') ?? '').includes('json')) {
-      const body = (await info.json()) as { data?: { local?: boolean; label?: string } };
+      const body = (await info.json()) as { data?: { local?: boolean; label?: string; demoWorkspaceId?: string | null } };
       if (body.data?.local) {
-        config = { mode: 'local', apiUrl: '', localLabel: body.data.label };
+        config = { mode: 'local', apiUrl: '', localLabel: body.data.label, exampleWorkspaceId: body.data.demoWorkspaceId ?? undefined };
         try {
           devUser = sessionStorage.getItem(DEV_USER_KEY);
         } catch {
@@ -112,7 +117,8 @@ export async function loadRuntimeConfig(): Promise<RuntimeConfig> {
   return config;
 }
 
-export async function signIn(): Promise<void> {
+/** Sends the browser to the sign-in page, or with `createAccount` to the page where a new account is made. */
+export async function signIn(opts: { createAccount?: boolean } = {}): Promise<void> {
   if (!config || config.mode !== 'cognito') return;
   const verifier = randomString(64);
   const state = randomString(24);
@@ -127,7 +133,7 @@ export async function signIn(): Promise<void> {
     code_challenge: await challenge(verifier),
     code_challenge_method: 'S256',
   });
-  window.location.assign(`https://${config.cognitoDomain}/oauth2/authorize?${params.toString()}`);
+  window.location.assign(`https://${config.cognitoDomain}/${opts.createAccount ? 'signup' : 'oauth2/authorize'}?${params.toString()}`);
 }
 
 /** Completes the redirect leg when ?code= is present. Returns true if signed in. */
@@ -170,5 +176,6 @@ export function signOut(): void {
 export async function listDemoUsers(): Promise<DemoUser[]> {
   const res = await fetch(withBase('/local/users'));
   if (!res.ok) return [];
-  return ((await res.json()) as { data: DemoUser[] }).data;
+  const users = ((await res.json()) as { data?: Array<{ userId: string; displayName?: string; label?: string; email?: string; note?: string }> }).data ?? [];
+  return users.map((u) => ({ userId: u.userId, label: u.displayName ?? u.label ?? u.userId, email: u.email, note: u.note }));
 }

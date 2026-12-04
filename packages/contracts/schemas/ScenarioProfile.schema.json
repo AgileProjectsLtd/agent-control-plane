@@ -15,7 +15,7 @@
       "type": "string",
       "pattern": "^[a-z][a-z0-9-]{0,62}$"
     },
-    "agentId": {
+    "useCaseId": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9-]{0,62}$"
     },
@@ -28,134 +28,56 @@
       "minimum": 1,
       "maximum": 2147483647
     },
-    "stage": {
-      "type": "string",
-      "enum": [
-        "sandbox",
-        "production"
-      ]
+    "months": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 24
     },
-    "model": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "primary": {
-          "type": "string",
-          "pattern": "^[a-z][a-z0-9-]{0,62}$"
-        }
-      },
-      "required": [
-        "primary"
-      ]
-    },
-    "modelCallsPerRun": {
+    "usesPerMonth": {
       "type": "array",
       "items": {
         "type": "integer",
         "minimum": 0,
-        "maximum": 10
+        "maximum": 1000000
       },
       "maxItems": 2,
       "minItems": 2
     },
-    "tokens": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "input": {
-          "type": "array",
-          "items": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 200000
-          },
-          "maxItems": 2,
-          "minItems": 2
-        },
-        "output": {
-          "type": "array",
-          "items": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 8192
-          },
-          "maxItems": 2,
-          "minItems": 2
-        }
+    "activeUsers": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 100000
       },
-      "required": [
-        "input",
-        "output"
-      ]
+      "maxItems": 2,
+      "minItems": 2
     },
-    "probabilities": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "technical": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 100
-        },
-        "functional": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 100
-        },
-        "business": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 100
-        },
-        "humanReview": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 100
-        }
+    "monthlyCostMicros": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 1000000000000
       },
-      "required": [
-        "technical",
-        "functional",
-        "business"
-      ]
+      "maxItems": 2,
+      "minItems": 2
     },
-    "history": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "days": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 90
-        },
-        "runsPerDay": {
-          "type": "array",
-          "items": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 2000
-          },
-          "maxItems": 2,
-          "minItems": 2
-        }
-      },
-      "required": [
-        "days",
-        "runsPerDay"
-      ]
+    "growthPercent": {
+      "type": "integer",
+      "minimum": -50,
+      "maximum": 100
     }
   },
   "required": [
     "kind",
     "schemaVersion",
     "id",
-    "agentId",
+    "useCaseId",
     "seed",
-    "stage",
-    "model",
-    "modelCallsPerRun",
-    "tokens",
-    "probabilities",
-    "history"
+    "months",
+    "usesPerMonth",
+    "activeUsers",
+    "monthlyCostMicros"
   ]
 }

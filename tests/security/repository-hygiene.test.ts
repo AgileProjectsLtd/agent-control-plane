@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Migration and supply-chain hygiene tests for the public repository.
 import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
@@ -10,7 +11,12 @@ const wfDir = join(REPO_ROOT, '.github/workflows');
 const workflows = readdirSync(wfDir).filter((f) => f.endsWith('.yml')).map((f) => ({ file: f, text: readFileSync(join(wfDir, f), 'utf8'), doc: parse(readFileSync(join(wfDir, f), 'utf8')) as any }));
 // YAML 1.1 parsers may read the `on:` key as boolean true.
 const triggers = (doc: any): Record<string, unknown> => doc.on ?? doc['true'] ?? {};
-const tracked = execFileSync('git', ['-C', REPO_ROOT, 'ls-files'], { encoding: 'utf8' }).split('\n').filter(Boolean);
+// The repository as it stands in the working tree: tracked files that still exist, and new files not yet added
+// (ignored files excluded). A file deleted but not yet staged is no longer part of it; a new one already is.
+const tracked = execFileSync('git', ['-C', REPO_ROOT, 'ls-files', '--cached', '--others', '--exclude-standard'], { encoding: 'utf8' })
+  .split('\n')
+  .filter(Boolean)
+  .filter((f, i, all) => all.indexOf(f) === i && existsSync(join(REPO_ROOT, f)));
 
 describe('public GitHub workflows', () => {
   it('never use pull_request_target and default to a read-only token', () => {
@@ -64,8 +70,10 @@ describe('public/private separation', () => {
 });
 
 describe('ACP remains a control plane, not a runner', () => {
-  it('core and services do not spawn processes, evaluate code or schedule agent work', () => {
-    const src = tracked.filter((f) => /^(packages\/(core|policy|config|contracts|metrics|iam-policy-compiler|aws-adapters)|services)\/.*\/src\/.*\.ts$/.test(f));
+  it('packages and services do not spawn processes, evaluate code or start work on anyone’s behalf', () => {
+    const src = tracked.filter((f) => /^(packages|services)\/[^/]+\/src\/.*\.tsx?$/.test(f));
+    expect(src.length).toBeGreaterThan(40);
+    for (const pkg of ['core', 'config', 'contracts', 'metrics', 'aws-adapters', 'demo']) expect(src.some((f) => f.startsWith(`packages/${pkg}/src/`)), pkg).toBe(true);
     const offenders = src.filter((f) => /child_process|new Function\(|\beval\(|vm\.runIn|worker_threads|StartExecution|RunTask|CreateFunction/.test(readFileSync(join(REPO_ROOT, f), 'utf8')));
     expect(offenders).toEqual([]);
   });

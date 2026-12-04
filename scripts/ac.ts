@@ -7,7 +7,7 @@ import { createAwsClients } from './lib/aws';
 import { CliError, consoleIo, warnIfCredentialError } from './lib/io';
 import { REPO_ROOT, type Deps } from './lib/context';
 import { runRelease, runVerifyRelease } from './release';
-import { runExport, runImport, runValidate } from './lib/config-commands';
+import { runValidate } from './lib/config-commands';
 
 export function defaultDeps(): Deps {
   return { io: consoleIo, aws: createAwsClients, now: () => new Date(), repoRoot: REPO_ROOT, nodeVersion: process.version };
@@ -32,12 +32,6 @@ export async function main(argv: string[], deps: Deps = defaultDeps()): Promise<
     switch (p.command) {
       case 'version':
         deps.io.log((JSON.parse(readFileSync(join(deps.repoRoot, 'package.json'), 'utf8')) as { version: string }).version);
-        return 0;
-      case 'export':
-        await runExport(deps, p);
-        return 0;
-      case 'import':
-        await runImport(deps, p);
         return 0;
       case 'validate':
         return (await runValidate(deps, p)) ? 0 : 1;

@@ -1,70 +1,110 @@
 // SPDX-License-Identifier: Apache-2.0
-// Lifecycle decisions: activate, suspend, resume and retire. These are recorded decisions. Until an entry is
-// connected to its provider, nothing here switches the underlying tool on or off.
+// Lifecycle steps: idea → assessed → approved → live ⇄ paused → retired. These are recorded decisions. Until an
+// entry is connected to its provider, nothing here switches the underlying tool on or off.
 import type { AppContext } from '../ports';
-import { conflict, invalid } from '../errors';
-import { audit } from './audit';
-import { listAgentItems, mutateAgent, requireAgent, type AgentItem } from './registry';
+import { conflict, invalid, ruleBlocked } from '../errors';
+import { audit, byHuman } from './audit';
+import { loadActiveConfig } from './config';
+import { listUseCaseItems, mutateUseCase, requireUseCase, type UseCaseItem } from './registry';
+import { enabledRules } from './rules';
 
-export const SUSPENSION_NOTICE =
-  'Recorded as suspended. Agent Control Plane is not connected to this tool, so it has not been switched off: do that with its provider or owner.';
+export const PAUSE_NOTICE = 'Recorded as paused. This register is not connected to the tool, so it has not been switched off: do that with its provider or owner.';
 
-/** Marks a draft entry as in use. */
-export async function activateAgent(ctx: AppContext, agentId: string, actor: string, requestId?: string): Promise<AgentItem> {
-  const current = await requireAgent(ctx, agentId);
-  if (current.state !== 'draft') throw conflict(`only a draft entry can be activated; this one is ${current.state}`);
-  if (!current.businessOwnerUserId) throw conflict('a business owner is required before activation');
-  const agent = await mutateAgent(ctx, agentId, (a) => (a.state === 'draft' ? { ...a, state: 'active' } : null));
-  await audit(ctx, { actor: { type: 'human', id: actor }, action: 'agent.activate', target: { type: 'agent', id: agentId }, outcome: 'success', agentId, requestId });
-  return agent;
+const rulesInForce = async (ctx: AppContext) => enabledRules((await loadActiveConfig(ctx)).rules);
+const record = (ctx: AppContext, action: string, useCaseId: string, actor: string, requestId?: string, reason?: string) =>
+  audit(ctx, { actor: byHuman(actor), action, target: { type: 'use_case', id: useCaseId }, outcome: 'success', useCaseId, requestId, reason });
+
+/** Records that someone has looked at an idea: what it is for, what it handles and how risky it is. */
+export async function assessUseCase(ctx: AppContext, useCaseId: string, actor: string, requestId?: string): Promise<UseCaseItem> {
+  const current = await requireUseCase(ctx, useCaseId);
+  if (current.state !== 'idea') throw conflict(`only an idea can be assessed; this use case is ${current.state}`);
+  if (!current.ownerEmail && (await rulesInForce(ctx)).has('owner_required')) throw ruleBlocked('owner_required', 'name an owner with an email address before this use case is assessed');
+  const useCase = await mutateUseCase(ctx, useCaseId, (a) => (a.state === 'idea' ? { ...a, state: 'assessed' } : null));
+  await record(ctx, 'useCase.assess', useCaseId, actor, requestId);
+  return useCase;
 }
 
-export async function suspendAgent(ctx: AppContext, agentId: string, reason: string, actor: string, requestId?: string): Promise<{ agent: AgentItem; notice: string }> {
-  if (typeof reason !== 'string' || reason.trim().length < 3 || reason.length > 500) throw invalid('a suspension reason (3-500 characters) is required');
-  const agent = await mutateAgent(ctx, agentId, (a) => {
-    if (a.state === 'retired') throw conflict('agent is retired');
-    if (a.state === 'suspended') return null;
-    return { ...a, previousState: a.state, state: 'suspended', suspendedReason: reason, suspendedAt: ctx.clock.now().toISOString() };
+/** Records that a use case is now in use. With the approval rule on, only an approved use case can go live. */
+export async function goLive(ctx: AppContext, useCaseId: string, actor: string, requestId?: string): Promise<UseCaseItem> {
+  const current = await requireUseCase(ctx, useCaseId);
+  if (current.state === 'live') return current;
+  if (current.state === 'paused') throw conflict('this use case is paused; resume it instead');
+  if (current.state === 'retired') throw conflict('this use case is retired');
+  if (current.state !== 'approved' && (await rulesInForce(ctx)).has('approval_before_live')) throw ruleBlocked('approval_before_live', 'this use case needs to be approved before it goes live');
+  const from = current.state;
+  const useCase = await mutateUseCase(ctx, useCaseId, (a) => (a.state === from ? { ...a, state: 'live' } : null));
+  await record(ctx, 'useCase.goLive', useCaseId, actor, requestId);
+  return useCase;
+}
+
+export async function pauseUseCase(ctx: AppContext, useCaseId: string, reason: unknown, actor: string, requestId?: string): Promise<{ useCase: UseCaseItem; notice: string }> {
+  if (typeof reason !== 'string' || reason.trim().length < 3 || reason.length > 500) throw invalid('give a reason for pausing (3-500 characters)');
+  let changed = false;
+  const useCase = await mutateUseCase(ctx, useCaseId, (a) => {
+    changed = false;
+    if (a.state === 'paused') return null;
+    if (a.state !== 'live') throw conflict(`only a live use case can be paused; this one is ${a.state}`);
+    changed = true;
+    return { ...a, state: 'paused', pausedReason: reason.trim(), pausedAt: ctx.clock.now().toISOString() };
   });
-  await audit(ctx, { actor: { type: 'human', id: actor }, action: 'agent.suspend', target: { type: 'agent', id: agentId }, outcome: 'success', reason, agentId, requestId });
-  return { agent, notice: SUSPENSION_NOTICE };
+  // Pausing what is already paused changes nothing, so the trail does not record a second pause.
+  if (changed) await record(ctx, 'useCase.pause', useCaseId, actor, requestId, reason.trim());
+  return { useCase, notice: PAUSE_NOTICE };
 }
 
-export async function resumeAgent(ctx: AppContext, agentId: string, actor: string, requestId?: string): Promise<AgentItem> {
-  const current = await requireAgent(ctx, agentId);
-  if (current.state !== 'suspended') throw conflict('agent is not suspended');
-  const agent = await mutateAgent(ctx, agentId, (a) => (a.state === 'suspended' ? { ...a, state: a.previousState ?? 'draft', previousState: undefined, suspendedReason: undefined, suspendedAt: undefined } : null));
-  await audit(ctx, { actor: { type: 'human', id: actor }, action: 'agent.resume', target: { type: 'agent', id: agentId }, outcome: 'success', agentId, requestId });
-  return agent;
+export async function resumeUseCase(ctx: AppContext, useCaseId: string, actor: string, requestId?: string): Promise<UseCaseItem> {
+  const current = await requireUseCase(ctx, useCaseId);
+  if (current.state !== 'paused') throw conflict('this use case is not paused');
+  const useCase = await mutateUseCase(ctx, useCaseId, (a) => (a.state === 'paused' ? { ...a, state: 'live', pausedReason: undefined, pausedAt: undefined } : null));
+  await record(ctx, 'useCase.resume', useCaseId, actor, requestId);
+  return useCase;
 }
 
-export async function retireAgent(ctx: AppContext, agentId: string, actor: string, requestId?: string): Promise<AgentItem> {
-  const agent = await mutateAgent(ctx, agentId, (a) => (a.state === 'retired' ? null : { ...a, state: 'retired', previousState: a.state }));
-  await audit(ctx, { actor: { type: 'human', id: actor }, action: 'agent.retire', target: { type: 'agent', id: agentId }, outcome: 'success', agentId, requestId });
-  return agent;
+/** Retires a use case. Its card, figures and history are kept. */
+export async function retireUseCase(ctx: AppContext, useCaseId: string, actor: string, requestId?: string): Promise<UseCaseItem> {
+  let changed = false;
+  const useCase = await mutateUseCase(ctx, useCaseId, (a) => {
+    changed = a.state !== 'retired';
+    return changed ? { ...a, state: 'retired', pausedReason: undefined, pausedAt: undefined } : null;
+  });
+  if (changed) await record(ctx, 'useCase.retire', useCaseId, actor, requestId);
+  return useCase;
 }
 
-/** Bulk suspension by business unit or model. Returns affected agents. */
-export async function bulkSuspend(
+/** The owner (or the register keeper) confirms the entry is still accurate. */
+export async function reviewUseCase(ctx: AppContext, useCaseId: string, actor: string, requestId?: string): Promise<UseCaseItem> {
+  const useCase = await mutateUseCase(ctx, useCaseId, (a) => {
+    if (a.state === 'retired') throw conflict('this use case is retired');
+    return { ...a, lastReviewedAt: ctx.clock.now().toISOString() };
+  });
+  await record(ctx, 'useCase.review', useCaseId, actor, requestId);
+  return useCase;
+}
+
+/** Pauses every live use case of one business unit or one provider that the caller may pause. */
+export async function bulkPause(
   ctx: AppContext,
-  selector: { businessUnitId?: string; modelRef?: string },
-  reason: string,
+  selector: { businessUnitId?: unknown; provider?: unknown },
+  reason: unknown,
   actor: string,
-  canSuspend: (a: AgentItem) => boolean,
-): Promise<{ suspended: string[]; skipped: string[]; notice: string }> {
-  const keys = Object.keys(selector ?? {}).filter((k) => (selector as Record<string, unknown>)[k] !== undefined);
-  if (keys.length !== 1) throw invalid('exactly one of businessUnitId or modelRef is required');
-  const agents = await listAgentItems(ctx);
-  const matches = agents.filter((a) => a.state !== 'retired' && ((selector.businessUnitId && a.businessUnitId === selector.businessUnitId) || (selector.modelRef && a.modelRefs.includes(selector.modelRef))));
-  const suspended: string[] = [];
+  canPause: (a: UseCaseItem) => boolean,
+  requestId?: string,
+): Promise<{ paused: string[]; skipped: string[]; notice: string }> {
+  const { businessUnitId, provider } = selector;
+  if ((businessUnitId === undefined) === (provider === undefined)) throw invalid('choose either a business unit or a provider');
+  if (typeof (businessUnitId ?? provider) !== 'string') throw invalid('businessUnitId or provider must be text');
+  if (typeof reason !== 'string' || reason.trim().length < 3 || reason.length > 500) throw invalid('give a reason for pausing (3-500 characters)');
+  const matches = (await listUseCaseItems(ctx)).filter((a) => (businessUnitId !== undefined ? a.businessUnitId === businessUnitId : a.provider.toLowerCase() === (provider as string).toLowerCase()));
+  const paused: string[] = [];
   const skipped: string[] = [];
   for (const a of matches) {
-    if (!canSuspend(a) || a.state === 'suspended') {
-      skipped.push(a.agentId);
+    if (a.state !== 'live') continue;
+    if (!canPause(a)) {
+      skipped.push(a.useCaseId);
       continue;
     }
-    await suspendAgent(ctx, a.agentId, reason, actor);
-    suspended.push(a.agentId);
+    await pauseUseCase(ctx, a.useCaseId, reason, actor, requestId);
+    paused.push(a.useCaseId);
   }
-  return { suspended, skipped, notice: SUSPENSION_NOTICE };
+  return { paused, skipped, notice: PAUSE_NOTICE };
 }

@@ -6,16 +6,15 @@ export interface LambdaEntry {
   name: string;
   entry: string;
   description: string;
-  embedDefaults?: boolean;
 }
 
-export const LAMBDA_ENTRIES: LambdaEntry[] = [
-  { name: 'control-api', entry: 'services/control-api/src/index.ts', description: 'Human management API: register, lifecycle decisions, settings and users' },
-  { name: 'ops', entry: 'services/control-api/src/ops.ts', description: 'Operator actions (seed, export/import, aggregate, first administrator)', embedDefaults: true },
-  { name: 'seed', entry: 'services/control-api/src/seed-resource.ts', description: 'Idempotent default seeding custom resource', embedDefaults: true },
-  { name: 'reporting-api', entry: 'services/reporting-api/src/index.ts', description: 'Dashboards, benefits and audit' },
-  { name: 'aggregates', entry: 'services/aggregates/src/index.ts', description: 'Daily rollup aggregation (scheduled)' },
-];
+export const LAMBDA_ENTRIES = [
+  { name: 'api', entry: 'services/api/src/index.ts', description: 'The API: account, workspaces, register, decisions, activity, reports and audit' },
+  { name: 'ops', entry: 'services/api/src/ops.ts', description: 'Operator actions on workspaces (list, suspend, restore, delete, purge); invoked with AWS credentials only' },
+  { name: 'housekeeping', entry: 'services/api/src/housekeeping.ts', description: 'Erases the contents of deleted workspaces (scheduled)' },
+] as const satisfies readonly LambdaEntry[];
+
+export type FunctionKey = (typeof LAMBDA_ENTRIES)[number]['name'];
 
 /**
  * Bundles for the OPT-IN interactive demo stack only (infra/cdk/bin/demo.ts). The customer

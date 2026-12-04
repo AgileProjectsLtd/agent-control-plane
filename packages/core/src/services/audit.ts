@@ -19,25 +19,28 @@ export async function audit(ctx: AppContext, input: AuditInput): Promise<AuditEv
     sk: `${at}#${event.eventId}`,
     ...event,
   };
-  if (event.agentId) {
-    item.gsi1pk = `AGENT#${event.agentId}`;
+  if (event.useCaseId) {
+    item.gsi1pk = `USECASE#${event.useCaseId}`;
     item.gsi1sk = `${at}#${event.eventId}`;
   }
   await ctx.store.put('audit', item as never, notExists);
   return event;
 }
 
+/** Audit event for something a signed-in person did. */
+export const byHuman = (userId: string): AuditEvent['actor'] => ({ type: 'human', id: userId });
+
 export interface AuditQuery {
   from: string; // YYYY-MM-DD
   to: string;
-  agentId?: string;
+  useCaseId?: string;
   action?: string;
   limit: number;
   cursor?: string;
 }
 
 /** Lists audit events newest first across bounded day partitions. */
-export async function listAudit(ctx: AppContext, q: AuditQuery, visible: (e: AuditEvent) => boolean): Promise<{ items: AuditEvent[]; cursor?: string }> {
+export async function listAudit(ctx: AppContext, q: AuditQuery): Promise<{ items: AuditEvent[]; cursor?: string }> {
   const days: string[] = [];
   const start = new Date(`${q.from}T00:00:00Z`);
   const end = new Date(`${q.to}T00:00:00Z`);
@@ -52,14 +55,13 @@ export async function listAudit(ctx: AppContext, q: AuditQuery, visible: (e: Aud
   const out: AuditEvent[] = [];
   for (const day of days) {
     if (cursorDay && day > cursorDay) continue;
-    const items = q.agentId
-      ? (await queryAll(ctx.store, 'audit', { index: 'gsi1', pk: `AGENT#${q.agentId}`, skFrom: `${day}T`, skTo: `${day}T￿`, descending: true }, 5000))
+    const items = q.useCaseId
+      ? await queryAll(ctx.store, 'audit', { index: 'gsi1', pk: `USECASE#${q.useCaseId}`, skFrom: `${day}T`, skTo: `${day}T￿`, descending: true }, 5000)
       : await queryAll(ctx.store, 'audit', { pk: `AUDIT#${day}`, descending: true }, 5000);
     for (const item of items) {
       if (cursorDay === day && cursorSk && (item.sk as string) >= cursorSk) continue;
       const e = stripKeys(item) as unknown as AuditEvent;
       if (q.action && e.action !== q.action) continue;
-      if (!visible(e)) continue;
       out.push(e);
       if (out.length >= q.limit) {
         return { items: out, cursor: Buffer.from(JSON.stringify({ day, sk: item.sk })).toString('base64url') };
@@ -69,7 +71,8 @@ export async function listAudit(ctx: AppContext, q: AuditQuery, visible: (e: Aud
   return { items: out };
 }
 
-export function stripKeys<T extends Record<string, unknown>>(item: T): Omit<T, 'pk' | 'sk' | 'gsi1pk' | 'gsi1sk' | 'gsi2pk' | 'gsi2sk' | 'ttl' | 'revision'> & { revision?: number } {
-  const { pk: _pk, sk: _sk, gsi1pk: _a, gsi1sk: _b, gsi2pk: _c, gsi2sk: _d, ttl: _t, ...rest } = item;
+/** Storage keys never leave the service layer. */
+export function stripKeys<T extends Record<string, unknown>>(item: T): Omit<T, 'pk' | 'sk' | 'gsi1pk' | 'gsi1sk' | 'wspk' | 'wssk' | 'ttl'> {
+  const { pk: _pk, sk: _sk, gsi1pk: _a, gsi1sk: _b, wspk: _c, wssk: _d, ttl: _t, ...rest } = item;
   return rest as never;
 }

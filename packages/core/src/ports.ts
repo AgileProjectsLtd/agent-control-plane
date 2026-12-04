@@ -8,21 +8,21 @@ export interface BlobStore {
   /** Writes an immutable object. Implementations must refuse to overwrite. */
   putImmutable(key: string, body: string, contentType: string): Promise<void>;
   get(key: string): Promise<string | undefined>;
+  /** Deletes every object whose key starts with `prefix`, all versions included (workspace deletion). Returns the count. */
+  deletePrefix(prefix: string): Promise<number>;
 }
 
 export interface DirectoryUser {
   userId: string;
   email: string;
+  /** True when the sign-in service has verified the person controls this address. */
+  emailVerified: boolean;
   enabled: boolean;
-  status: string;
-  groups: string[];
 }
+/** The sign-in service's record of a person. Read-only: people sign themselves up. */
 export interface IdentityDirectory {
   readonly simulated: boolean;
   getUser(userId: string): Promise<DirectoryUser | undefined>;
-  listUsers(): Promise<DirectoryUser[]>;
-  invite(email: string, groups: string[]): Promise<DirectoryUser>;
-  setGroups(userId: string, groups: string[]): Promise<DirectoryUser>;
 }
 
 export interface Logger {
@@ -38,14 +38,18 @@ export interface InstallationInfo {
   partition: string;
   tablePrefix: string;
   version: string;
-  /** True only for the local demo server; never true in AWS. */
+  /** True only for the local server; never true in AWS. */
   local: boolean;
-  /** True only for an explicitly enabled synthetic demo installation (never a customer installation). */
+  /** True only for the synthetic demo (never the hosted service). */
   demo?: boolean;
   /** Exact source commit of this build, when known (ACP_SOURCE_COMMIT). */
   sourceCommit?: string;
 }
 
+/**
+ * What a unit of work runs against. The root context sees shared storage; a workspace context is the same thing
+ * with storage narrowed to one workspace (`workspace` set), which is all a workspace route handler ever receives.
+ */
 export interface AppContext {
   store: TableStore;
   blobs: BlobStore;
@@ -53,6 +57,7 @@ export interface AppContext {
   log: Logger;
   installation: InstallationInfo;
   directory?: IdentityDirectory;
+  workspace?: { workspaceId: string; name: string };
 }
 
 export const consoleLogger: Logger = {

@@ -11,104 +11,49 @@
     "schemaVersion": {
       "const": 1
     },
-    "organisationMonthlyLimitMicroUsd": {
+    "organisationMonthlyLimitMicros": {
       "type": "integer",
       "minimum": 0,
       "maximum": 1000000000000000
     },
-    "defaults": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "production": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "monthlyLimitMicroUsd": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 1000000000000000
-            }
-          },
-          "required": [
-            "monthlyLimitMicroUsd"
-          ]
-        },
-        "sandbox": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "monthlyLimitMicroUsd": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 1000000000000000
-            }
-          },
-          "required": [
-            "monthlyLimitMicroUsd"
-          ]
-        }
-      },
-      "required": [
-        "production",
-        "sandbox"
-      ]
+    "defaultUseCaseMonthlyLimitMicros": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000000000000000
     },
-    "dailyAlertThresholdPercent": {
+    "alertThresholdPercent": {
       "type": "integer",
       "minimum": 1,
       "maximum": 100
     },
-    "budgets": {
+    "useCases": {
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "id": {
+          "useCaseId": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{0,62}$"
           },
-          "production": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "monthlyLimitMicroUsd": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 1000000000000000
-              }
-            },
-            "required": [
-              "monthlyLimitMicroUsd"
-            ]
-          },
-          "sandbox": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "monthlyLimitMicroUsd": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 1000000000000000
-              }
-            },
-            "required": [
-              "monthlyLimitMicroUsd"
-            ]
+          "monthlyLimitMicros": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000000000
           }
         },
         "required": [
-          "id"
+          "useCaseId",
+          "monthlyLimitMicros"
         ]
       },
-      "maxItems": 200
+      "maxItems": 1000
     }
   },
   "required": [
     "kind",
     "schemaVersion",
-    "organisationMonthlyLimitMicroUsd",
-    "defaults"
+    "organisationMonthlyLimitMicros",
+    "defaultUseCaseMonthlyLimitMicros"
   ]
 }

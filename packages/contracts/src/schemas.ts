@@ -2,30 +2,14 @@
 // JSON Schema (draft 2020-12) definitions for every Markdown front-matter document.
 // Source of truth: this file. `pnpm generate` emits schemas/*.schema.json and
 // src/generated/config-types.ts. A unit test verifies the emitted files are current.
-import {
-  BUILTIN_ROLES,
-  DASHBOARD_ROLES,
-  DATE_PRESETS,
-  GROUP_BY,
-  ID_PATTERN,
-  MODEL_PROVIDERS,
-  PERMISSIONS,
-  RISK_LEVELS,
-  STAGES,
-  WEIGHT_AVAILABILITY,
-  WIDGET_TYPES,
-  BENEFIT_TYPES,
-} from './vocabulary';
+import { BENEFIT_TYPES, CURRENCIES, DATA_CATEGORIES, EMAIL_PATTERN, ID_PATTERN, RISK_LEVELS, RULE_IDS, USE_CASE_TYPES } from './vocabulary';
 
 type Schema = Record<string, unknown>;
 
 const id: Schema = { type: 'string', pattern: ID_PATTERN };
 const name: Schema = { type: 'string', minLength: 1, maxLength: 200 };
 const text: Schema = { type: 'string', maxLength: 2000 };
-const microUsd: Schema = { type: 'integer', minimum: 0, maximum: 1_000_000_000_000_000 };
-const nullableMicroUsd: Schema = { type: ['integer', 'null'], minimum: 0, maximum: 1_000_000_000_000 };
-const jurisdiction: Schema = { type: 'string', pattern: '^([A-Z]{2}|EU|unknown)$' };
-const isoDate: Schema = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' };
+const micros: Schema = { type: 'integer', minimum: 0, maximum: 1_000_000_000_000_000 };
 const enumOf = (values: readonly string[]): Schema => ({ type: 'string', enum: [...values] });
 const arrayOf = (items: Schema, maxItems = 200, extra: Schema = {}): Schema => ({
   type: 'array',
@@ -33,6 +17,7 @@ const arrayOf = (items: Schema, maxItems = 200, extra: Schema = {}): Schema => (
   maxItems,
   ...extra,
 });
+const range = (minimum: number, maximum: number): Schema => arrayOf({ type: 'integer', minimum, maximum }, 2, { minItems: 2 });
 const obj = (properties: Record<string, Schema>, required: string[], extra: Schema = {}): Schema => ({
   type: 'object',
   additionalProperties: false,
@@ -49,201 +34,60 @@ export const schemas: Record<string, Schema> = {
   Organisation: obj(
     {
       ...header('Organisation'),
-      id: { const: 'default' },
       name,
-      currency: { const: 'USD' },
-      timezone: { type: 'string', pattern: '^[A-Za-z_]+(/[A-Za-z0-9_+-]+){0,2}$|^UTC$' },
+      currency: enumOf(CURRENCIES),
       businessUnits: arrayOf(obj({ id, name }, ['id', 'name']), 100, { minItems: 1 }),
-      requireIndependentConfigApprover: { type: 'boolean' },
-      requireIndependentBenefitValidator: { type: 'boolean' },
     },
-    ['kind', 'schemaVersion', 'id', 'name', 'currency', 'timezone', 'businessUnits'],
+    ['kind', 'schemaVersion', 'name', 'currency', 'businessUnits'],
   ),
 
-  AgentCard: obj(
+  /** One AI use case: a licence, a tool, a feature inside an application, an agent or something built in-house. */
+  UseCaseCard: obj(
     {
-      ...header('AgentCard'),
+      ...header('UseCaseCard'),
       id,
       name,
+      type: enumOf(USE_CASE_TYPES),
+      /** The company the AI comes from, e.g. "Microsoft", or "Built in-house". */
+      provider: { type: 'string', minLength: 1, maxLength: 100 },
+      /** The product or application it is part of, e.g. "Microsoft 365 Copilot". */
+      product: { type: 'string', maxLength: 200 },
       businessUnitId: id,
-      businessOwnerUserId: { type: 'string', minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9@._+-]+$' },
-      technicalOwnerUserId: { type: 'string', minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9@._+-]+$' },
+      ownerName: { type: 'string', maxLength: 200 },
+      ownerEmail: { type: 'string', maxLength: 320, pattern: EMAIL_PATTERN },
+      technicalContact: { type: 'string', maxLength: 200 },
       risk: enumOf(RISK_LEVELS),
       purpose: text,
-      modelRefs: arrayOf(id, 20, { uniqueItems: true }),
-      budgetRef: id,
-      successMetric: { type: 'string', pattern: '^[a-z][a-z0-9_]{0,62}$' },
+      /** Who uses it, in the organisation's own words, e.g. "Ward nurses on night shift". */
+      usedBy: { type: 'string', maxLength: 200 },
+      dataCategories: arrayOf(enumOf(DATA_CATEGORIES), DATA_CATEGORIES.length, { uniqueItems: true }),
+      limitations: text,
       benefitMethod: enumOf(BENEFIT_TYPES),
+      /** Link to this use case's record in a technical registry or the provider's admin console. */
+      recordUrl: { type: 'string', maxLength: 500, pattern: '^https://' },
       tags: arrayOf({ type: 'string', pattern: '^[a-z0-9][a-z0-9:_-]{0,62}$' }, 20),
     },
-    [
-      'kind',
-      'schemaVersion',
-      'id',
-      'name',
-      'businessUnitId',
-      'risk',
-      'purpose',
-      'modelRefs',
-    ],
-  ),
-
-  ModelCatalogue: obj(
-    {
-      ...header('ModelCatalogue'),
-      models: arrayOf(
-        obj(
-          {
-            id,
-            displayName: name,
-            provider: enumOf(MODEL_PROVIDERS),
-            modelId: { type: 'string', minLength: 1, maxLength: 256, pattern: '^[A-Za-z0-9._:/-]+$' },
-            inferenceProfileArn: { type: ['string', 'null'] },
-            inferenceRegion: { type: 'string', pattern: '^[a-z]{2}(-[a-z]+)+-\\d$' },
-            crossRegionInference: { type: 'boolean' },
-            crossRegionDestinations: arrayOf({ type: 'string', pattern: '^[a-z]{2}(-[a-z]+)+-\\d$' }, 20),
-            developer: { type: 'string', maxLength: 100 },
-            originJurisdiction: jurisdiction,
-            hostingJurisdictions: arrayOf(jurisdiction, 20),
-            weightAvailability: enumOf(WEIGHT_AVAILABILITY),
-            enabled: { type: 'boolean' },
-            maxInputTokens: { type: 'integer', minimum: 1, maximum: 10_000_000 },
-            maxOutputTokens: { type: 'integer', minimum: 1, maximum: 1_000_000 },
-            pricing: obj(
-              {
-                currency: { const: 'USD' },
-                inputMicroUsdPerMillionTokens: nullableMicroUsd,
-                outputMicroUsdPerMillionTokens: nullableMicroUsd,
-                cacheReadMicroUsdPerMillionTokens: nullableMicroUsd,
-                cacheWriteMicroUsdPerMillionTokens: nullableMicroUsd,
-                sourceUrl: { type: ['string', 'null'], maxLength: 500, pattern: '^https://' },
-                effectiveDate: { oneOf: [isoDate, { type: 'null' }] },
-              },
-              ['currency', 'inputMicroUsdPerMillionTokens', 'outputMicroUsdPerMillionTokens', 'sourceUrl', 'effectiveDate'],
-            ),
-          },
-          [
-            'id',
-            'provider',
-            'modelId',
-            'inferenceRegion',
-            'originJurisdiction',
-            'hostingJurisdictions',
-            'weightAvailability',
-            'enabled',
-            'pricing',
-          ],
-        ),
-        100,
-      ),
-    },
-    ['kind', 'schemaVersion', 'models'],
+    ['kind', 'schemaVersion', 'id', 'name', 'type', 'provider', 'businessUnitId', 'risk', 'purpose', 'dataCategories'],
   ),
 
   Budgets: obj(
     {
       ...header('Budgets'),
-      organisationMonthlyLimitMicroUsd: microUsd,
-      defaults: obj(
-        {
-          production: obj({ monthlyLimitMicroUsd: microUsd }, ['monthlyLimitMicroUsd']),
-          sandbox: obj({ monthlyLimitMicroUsd: microUsd }, ['monthlyLimitMicroUsd']),
-        },
-        ['production', 'sandbox'],
-      ),
-      dailyAlertThresholdPercent: { type: 'integer', minimum: 1, maximum: 100 },
-      budgets: arrayOf(
-        obj(
-          {
-            id,
-            production: obj({ monthlyLimitMicroUsd: microUsd }, ['monthlyLimitMicroUsd']),
-            sandbox: obj({ monthlyLimitMicroUsd: microUsd }, ['monthlyLimitMicroUsd']),
-          },
-          ['id'],
-        ),
-        200,
-      ),
+      organisationMonthlyLimitMicros: micros,
+      defaultUseCaseMonthlyLimitMicros: micros,
+      alertThresholdPercent: { type: 'integer', minimum: 1, maximum: 100 },
+      useCases: arrayOf(obj({ useCaseId: id, monthlyLimitMicros: micros }, ['useCaseId', 'monthlyLimitMicros']), 1000),
     },
-    ['kind', 'schemaVersion', 'organisationMonthlyLimitMicroUsd', 'defaults'],
+    ['kind', 'schemaVersion', 'organisationMonthlyLimitMicros', 'defaultUseCaseMonthlyLimitMicros'],
   ),
 
-  Roles: obj(
+  /** Which rules are switched on. A rule not listed keeps its default. */
+  Rules: obj(
     {
-      ...header('Roles'),
-      roles: arrayOf(
-        obj(
-          {
-            id: enumOf(BUILTIN_ROLES),
-            description: text,
-            permissions: arrayOf(enumOf(PERMISSIONS), PERMISSIONS.length, { uniqueItems: true }),
-            ownedAgentsOnly: { type: 'boolean' },
-          },
-          ['id', 'permissions'],
-        ),
-        BUILTIN_ROLES.length,
-      ),
-      groupBindings: arrayOf(
-        obj(
-          {
-            group: { type: 'string', pattern: '^[A-Za-z0-9_.-]{1,128}$' },
-            roles: arrayOf(enumOf(BUILTIN_ROLES), BUILTIN_ROLES.length, { minItems: 1, uniqueItems: true }),
-            businessUnits: arrayOf({ type: 'string', pattern: '^([a-z][a-z0-9-]{0,62}|\\*)$' }, 100, {
-              minItems: 1,
-            }),
-          },
-          ['group', 'roles', 'businessUnits'],
-        ),
-        100,
-      ),
+      ...header('Rules'),
+      rules: arrayOf(obj({ id: enumOf(RULE_IDS), enabled: { type: 'boolean' } }, ['id', 'enabled']), RULE_IDS.length),
     },
-    ['kind', 'schemaVersion', 'roles', 'groupBindings'],
-  ),
-
-  Dashboard: obj(
-    {
-      ...header('Dashboard'),
-      id: enumOf(DASHBOARD_ROLES),
-      requiredRole: enumOf(DASHBOARD_ROLES),
-      title: name,
-      period: enumOf(DATE_PRESETS),
-      stage: enumOf(['production', 'sandbox', 'combined']),
-      widgets: arrayOf(
-        obj(
-          {
-            type: enumOf(WIDGET_TYPES),
-            metric: { type: 'string', pattern: '^[a-z][a-z0-9_]{0,62}$' },
-            metrics: arrayOf({ type: 'string', pattern: '^[a-z][a-z0-9_]{0,62}$' }, 10, { minItems: 1 }),
-            title: name,
-            groupBy: enumOf(GROUP_BY),
-            limit: { type: 'integer', minimum: 1, maximum: 50 },
-          },
-          ['type'],
-        ),
-        30,
-        { minItems: 1 },
-      ),
-    },
-    ['kind', 'schemaVersion', 'id', 'requiredRole', 'period', 'stage', 'widgets'],
-  ),
-
-  DeploymentSettings: obj(
-    {
-      ...header('DeploymentSettings'),
-      installationName: { type: 'string', pattern: '^[a-z][a-z0-9-]{1,30}$' },
-      region: { type: 'string', pattern: '^[a-z]{2}(-[a-z]+)+-\\d$' },
-      stageLabel: enumOf(['dev', 'uat', 'prod']),
-      demoMode: { type: 'boolean' },
-      logRetentionDays: { type: 'integer', enum: [7, 14, 30, 60, 90, 180, 365] },
-      retention: obj(
-        {
-          runSummaryDays: { type: 'integer', minimum: 90, maximum: 3650 },
-          auditDays: { type: 'integer', minimum: 365, maximum: 3650 },
-        },
-        ['runSummaryDays', 'auditDays'],
-      ),
-      aggregationIntervalMinutes: { type: 'integer', minimum: 1, maximum: 60 },
-    },
-    ['kind', 'schemaVersion', 'installationName', 'region', 'stageLabel', 'demoMode', 'retention'],
+    ['kind', 'schemaVersion', 'rules'],
   ),
 
   /** Synthetic activity profile for one demo use case: it shapes the fictional history a demo workspace starts with. */
@@ -251,37 +95,18 @@ export const schemas: Record<string, Schema> = {
     {
       ...header('ScenarioProfile'),
       id,
-      agentId: id,
+      useCaseId: id,
       description: text,
       seed: { type: 'integer', minimum: 1, maximum: 2147483647 },
-      stage: enumOf(STAGES),
-      model: obj({ primary: id }, ['primary']),
-      modelCallsPerRun: arrayOf({ type: 'integer', minimum: 0, maximum: 10 }, 2, { minItems: 2 }),
-      tokens: obj(
-        {
-          input: arrayOf({ type: 'integer', minimum: 1, maximum: 200000 }, 2, { minItems: 2 }),
-          output: arrayOf({ type: 'integer', minimum: 1, maximum: 8192 }, 2, { minItems: 2 }),
-        },
-        ['input', 'output'],
-      ),
-      probabilities: obj(
-        {
-          technical: { type: 'integer', minimum: 0, maximum: 100 },
-          functional: { type: 'integer', minimum: 0, maximum: 100 },
-          business: { type: 'integer', minimum: 0, maximum: 100 },
-          humanReview: { type: 'integer', minimum: 0, maximum: 100 },
-        },
-        ['technical', 'functional', 'business'],
-      ),
-      history: obj(
-        {
-          days: { type: 'integer', minimum: 0, maximum: 90 },
-          runsPerDay: arrayOf({ type: 'integer', minimum: 0, maximum: 2000 }, 2, { minItems: 2 }),
-        },
-        ['days', 'runsPerDay'],
-      ),
+      /** Months of history, ending with the demo's "as of" month. */
+      months: { type: 'integer', minimum: 1, maximum: 24 },
+      usesPerMonth: range(0, 1_000_000),
+      activeUsers: range(0, 100_000),
+      monthlyCostMicros: range(0, 1_000_000_000_000),
+      /** Month-on-month growth in uses, for a believable trend. */
+      growthPercent: { type: 'integer', minimum: -50, maximum: 100 },
     },
-    ['kind', 'schemaVersion', 'id', 'agentId', 'seed', 'stage', 'model', 'modelCallsPerRun', 'tokens', 'probabilities', 'history'],
+    ['kind', 'schemaVersion', 'id', 'useCaseId', 'seed', 'months', 'usesPerMonth', 'activeUsers', 'monthlyCostMicros'],
   ),
 };
 

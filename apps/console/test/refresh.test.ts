@@ -70,16 +70,24 @@ function scripted(page: ReturnType<typeof fakePage>, outcomes: RefreshOutcome[] 
 
 describe('refresh cadence per screen', () => {
   it('matches how soon someone has to act on each screen', () => {
-    expect(refreshSeconds('/agents/invoice-processing')).toBe(30);
-    expect(refreshSeconds('/agents')).toBe(60);
-    expect(refreshSeconds('/agents/')).toBe(60);
+    expect(refreshSeconds('/use-cases/invoice-processing')).toBe(30);
+    expect(refreshSeconds('/approvals')).toBe(30);
+    expect(refreshSeconds('/use-cases')).toBe(60);
+    expect(refreshSeconds('/use-cases/')).toBe(60);
     expect(refreshSeconds('/audit')).toBe(60);
     expect(refreshSeconds('/overview')).toBe(60);
-    expect(refreshSeconds('/finance')).toBe(60);
+    expect(refreshSeconds('/cost-and-value')).toBe(60);
   });
 
-  it('leaves settings and unknown screens to refresh only when the tab is returned to', () => {
-    for (const path of ['/settings', '/', '/agentsx', '/auditors', '/nowhere']) expect(refreshSeconds(path)).toBeNull();
+  it('never refreshes a form someone is filling in', () => {
+    expect(refreshSeconds('/use-cases/new')).toBeNull();
+    expect(refreshSeconds('/use-cases/invoice-processing/edit')).toBeNull();
+    // A use case that happens to be called "new-starter-guide" is still a use case page.
+    expect(refreshSeconds('/use-cases/new-starter-guide')).toBe(30);
+  });
+
+  it('leaves rules, people, settings and unknown screens to refresh only when the tab is returned to', () => {
+    for (const path of ['/rules', '/people', '/settings', '/', '/use-casesx', '/auditors', '/nowhere']) expect(refreshSeconds(path)).toBeNull();
   });
 });
 

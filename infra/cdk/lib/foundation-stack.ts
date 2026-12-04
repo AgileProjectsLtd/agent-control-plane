@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Foundation: state, configuration storage and human identity. All state resources are
+// Foundation: state, document storage and sign-in. All state resources are
 // RETAINED on stack deletion (uninstall keeps data unless explicitly purged).
 import { Aws, CfnOutput, Duration, RemovalPolicy, Stack, type StackProps } from 'aws-cdk-lib';
 import * as cognito from 'aws-cdk-lib/aws-cognito';
@@ -7,29 +7,52 @@ import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import type { Construct } from 'constructs';
-import { OUTPUTS, TABLE_NAMES, physicalTableName } from '@acp/contracts';
+import { INDEX_NAMES, OUTPUTS, TABLE_NAMES, physicalTableName } from '@acp/contracts';
 
 export type LogicalTable = (typeof TABLE_NAMES)[number];
+export type TableIndex = keyof typeof INDEX_NAMES;
 
-/** Global secondary indexes used by the core services, per table. */
-export const TABLE_INDEXES: Record<LogicalTable, Array<'gsi1' | 'gsi2'>> = {
-  registry: ['gsi1'],
-  config: ['gsi1'],
-  runs: ['gsi1', 'gsi2'],
-  ledger: ['gsi1'],
-  audit: ['gsi1'],
-  aggregates: [],
+/**
+ * Global secondary indexes per table, by the name the core uses. `gsi1` exists only where the core queries it.
+ * `ws` (keys `wspk`/`wssk`) lists everything one workspace holds; only the erasing of a deleted workspace reads it.
+ * Deployed names come from INDEX_NAMES: DynamoDB needs three characters, so `ws` is the index `workspace`.
+ */
+export const TABLE_INDEXES: Record<LogicalTable, TableIndex[]> = {
+  registry: ['gsi1', 'ws'],
+  config: ['ws'],
+  ledger: ['gsi1', 'ws'],
+  audit: ['gsi1', 'ws'],
 };
-/** Tables with TTL on the `ttl` attribute (explicitly ephemeral records only). */
-export const TTL_TABLES: LogicalTable[] = ['runs'];
-/** Derived data that can be recomputed: no PITR. */
-export const NO_PITR: LogicalTable[] = ['aggregates'];
 
-/** Cognito groups mapped by config/defaults/roles.md. */
-export const COGNITO_GROUPS = ['acp-administrators', 'acp-ceo', 'acp-cfo', 'acp-cto', 'acp-compliance', 'acp-agent-owners'];
+/** Erasing a workspace needs only the keys of its items, so `ws` projects nothing else. */
+const PROJECTION: Record<TableIndex, dynamodb.ProjectionType> = { gsi1: dynamodb.ProjectionType.ALL, ws: dynamodb.ProjectionType.KEYS_ONLY };
+
+/** Adds the indexes of one logical table (shared with the demo stack). */
+export function addTableIndexes(table: dynamodb.Table, indexes: TableIndex[]): void {
+  for (const idx of indexes) {
+    table.addGlobalSecondaryIndex({
+      indexName: INDEX_NAMES[idx],
+      partitionKey: { name: `${idx}pk`, type: dynamodb.AttributeType.STRING },
+      sortKey: { name: `${idx}sk`, type: dynamodb.AttributeType.STRING },
+      projectionType: PROJECTION[idx],
+    });
+  }
+}
+
+export type MfaMode = 'optional' | 'required';
+export const MFA_MODES: MfaMode[] = ['optional', 'required'];
 
 export interface FoundationStackProps extends StackProps {
   installationName: string;
+  /** Second factor (authenticator app only, never SMS). `optional`: each person may turn it on. Default `optional`. */
+  mfa?: MfaMode;
+  /**
+   * Send sign-up and recovery emails from this address through Amazon SES instead of the Cognito built-in sender.
+   * The address (or its domain) must already be a verified SES identity in `sesRegion`, out of the SES sandbox.
+   */
+  sesFromEmail?: string;
+  /** Region of the SES identity; needed when the stack's own region is not known at synthesis. */
+  sesRegion?: string;
 }
 
 export class FoundationStack extends Stack {
@@ -50,22 +73,14 @@ export class FoundationStack extends Stack {
         sortKey: { name: 'sk', type: dynamodb.AttributeType.STRING },
         billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
         encryption: dynamodb.TableEncryption.AWS_MANAGED,
-        pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: !NO_PITR.includes(t) },
-        timeToLiveAttribute: TTL_TABLES.includes(t) ? 'ttl' : undefined,
+        pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
         removalPolicy: RemovalPolicy.RETAIN,
       });
-      for (const idx of TABLE_INDEXES[t]) {
-        table.addGlobalSecondaryIndex({
-          indexName: idx,
-          partitionKey: { name: `${idx}pk`, type: dynamodb.AttributeType.STRING },
-          sortKey: { name: `${idx}sk`, type: dynamodb.AttributeType.STRING },
-          projectionType: dynamodb.ProjectionType.ALL,
-        });
-      }
+      addTableIndexes(table, TABLE_INDEXES[t]);
       this.tables[t] = table;
     }
 
-    // Immutable, versioned configuration revisions.
+    // Immutable, versioned document revisions, one key prefix per workspace (workspaces/...).
     this.configBucket = new s3.Bucket(this, 'ConfigBucket', {
       bucketName: `acp-${name}-config-${Aws.ACCOUNT_ID}-${Aws.REGION}`,
       versioned: true,
@@ -87,26 +102,33 @@ export class FoundationStack extends Stack {
       }),
     );
 
+    // Anyone may sign up with an email address; Cognito proves the address with a code. The pool holds sign-in
+    // only: who belongs to which workspace, and in which role, is the product's own data (no groups here).
+    // Sign-up is open to the internet and nothing that costs money (such as a web application firewall) stands
+    // in front of it; add one in the operator's own account if abuse appears.
     this.userPool = new cognito.UserPool(this, 'UserPool', {
       userPoolName: `acp-${name}`,
-      selfSignUpEnabled: false,
+      selfSignUpEnabled: true,
       signInAliases: { email: true },
       autoVerify: { email: true },
       standardAttributes: { email: { required: true, mutable: true } },
-      mfa: cognito.Mfa.REQUIRED,
+      userVerification: {
+        emailStyle: cognito.VerificationEmailStyle.CODE,
+        emailSubject: 'Your Agent Control Plane verification code',
+        emailBody: 'Your Agent Control Plane verification code is {####}',
+      },
+      mfa: props.mfa === 'required' ? cognito.Mfa.REQUIRED : cognito.Mfa.OPTIONAL,
       mfaSecondFactor: { otp: true, sms: false },
       accountRecovery: cognito.AccountRecovery.EMAIL_ONLY,
-      passwordPolicy: { minLength: 12, requireLowercase: true, requireUppercase: true, requireDigits: true, requireSymbols: true, tempPasswordValidity: Duration.days(3) },
-      userInvitation: {
-        emailSubject: 'Your Agent Control Plane account',
-        emailBody: 'An administrator invited you to Agent Control Plane. Username: {username} Temporary password: {####}',
-      },
+      passwordPolicy: { minLength: 12, requireLowercase: true, requireUppercase: true, requireDigits: true, requireSymbols: false, tempPasswordValidity: Duration.days(3) },
+      // Default: the Cognito built-in sender, which costs nothing but sends only a small number of emails a day
+      // for the whole pool (about 50; see the Cognito quotas). That is enough to try the product, not to run a
+      // public service: set `sesFromEmail` before sign-ups matter.
+      email: props.sesFromEmail ? cognito.UserPoolEmail.withSES({ fromEmail: props.sesFromEmail, sesRegion: props.sesRegion }) : undefined,
       deletionProtection: true,
       removalPolicy: RemovalPolicy.RETAIN,
     });
-    for (const g of COGNITO_GROUPS) {
-      new cognito.CfnUserPoolGroup(this, `Group-${g}`, { userPoolId: this.userPool.userPoolId, groupName: g, description: `Agent Control Plane role group ${g}` });
-    }
+    // Hosted sign-in pages; with self sign-up on, the same domain serves the sign-up page (/signup).
     this.userPoolDomain = this.userPool.addDomain('HostedUi', { cognitoDomain: { domainPrefix: `acp-${name}-${Aws.ACCOUNT_ID}` } });
 
     new CfnOutput(this, OUTPUTS.userPoolId, { value: this.userPool.userPoolId });

@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-// Application: HTTP API (Cognito JWT), one Lambda per service with least-privilege grants,
-// the aggregation schedule, the ops function and default seeding.
-// No agent runtime, workflow engine, queue or code deployment capability exists here.
-import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+// Application: the HTTP API (Cognito JWT) served by one function, the operator function and
+// daily housekeeping, each with least-privilege grants.
+// No use case runtime, workflow engine, queue or code deployment capability exists here.
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { Aws, CfnOutput, CustomResource, Duration, Stack, Tags, type StackProps } from 'aws-cdk-lib';
+import { Aws, CfnOutput, Duration, Stack, Tags, type StackProps } from 'aws-cdk-lib';
 import * as apigw from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpJwtAuthorizer } from 'aws-cdk-lib/aws-apigatewayv2-authorizers';
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
@@ -20,10 +19,9 @@ import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import type * as s3 from 'aws-cdk-lib/aws-s3';
 import * as s3deploy from 'aws-cdk-lib/aws-s3-deployment';
-import * as cr from 'aws-cdk-lib/custom-resources';
 import type { Construct } from 'constructs';
-import { LAMBDA_ENV, OUTPUTS, ROUTES, opsFunctionName, tablePrefix, type ServiceName } from '@acp/contracts';
-import { LAMBDA_ENTRIES } from './lambda-entries';
+import { LAMBDA_ENV, OUTPUTS, ROUTES, WORKSPACE_HEADER, opsFunctionName, tablePrefix } from '@acp/contracts';
+import { LAMBDA_ENTRIES, type FunctionKey } from './lambda-entries';
 import type { LogicalTable } from './foundation-stack';
 
 export interface ApplicationStackProps extends StackProps {
@@ -31,7 +29,6 @@ export interface ApplicationStackProps extends StackProps {
   stageLabel: string;
   version: string;
   logRetentionDays: number;
-  adminEmail?: string;
   tables: Record<LogicalTable, dynamodb.ITable>;
   configBucket: s3.IBucket;
   userPool: cognito.IUserPool;
@@ -46,41 +43,46 @@ export interface ApplicationStackProps extends StackProps {
   lambdaDir: string;
 }
 
-type Access = 'r' | 'rw';
-const READ = ['dynamodb:GetItem', 'dynamodb:Query', 'dynamodb:BatchGetItem', 'dynamodb:ConditionCheckItem', 'dynamodb:DescribeTable'];
-const WRITE = ['dynamodb:PutItem', 'dynamodb:DeleteItem', 'dynamodb:UpdateItem'];
+/** Physical function name. The ops name is part of the deployment contract (operators invoke it by name). */
+export const functionName = (installationName: string, key: FunctionKey) => (key === 'ops' ? opsFunctionName(installationName) : `acp-${installationName}-${key}`);
 
-/** Table access per function. Audit is append-only: writers receive PutItem only. */
-export const TABLE_ACCESS: Record<string, Partial<Record<LogicalTable, Access | 'append' | 'append+r'>>> = {
-  'control-api': { registry: 'rw', config: 'rw', ledger: 'r', aggregates: 'r', audit: 'append+r' },
-  ops: { registry: 'rw', config: 'rw', runs: 'rw', ledger: 'rw', aggregates: 'rw', audit: 'append+r' },
-  seed: { registry: 'r', config: 'rw', audit: 'append' },
-  'reporting-api': { registry: 'rw', config: 'r', runs: 'r', ledger: 'r', aggregates: 'r', audit: 'append+r' },
-  aggregates: { registry: 'r', runs: 'r', ledger: 'r', aggregates: 'rw' },
+/** Every object the product stores belongs to one workspace and lives under this key prefix. */
+export const OBJECT_PREFIX = 'workspaces/';
+
+// The DynamoDB actions the store uses. Transactions are authorised item by item through PutItem, DeleteItem and
+// ConditionCheckItem. Nothing uses UpdateItem or Scan, so nobody is granted them.
+const READ = ['dynamodb:GetItem', 'dynamodb:Query', 'dynamodb:ConditionCheckItem'];
+const PUT = ['dynamodb:PutItem'];
+/** Bulk removal goes through BatchWriteItem, which can also write: it is granted only together with PutItem or to the erasing functions. */
+const REMOVE = ['dynamodb:DeleteItem', 'dynamodb:BatchWriteItem'];
+/** Finding what a deleted workspace holds (index `ws`) and removing it. */
+const ERASE = ['dynamodb:Query', ...REMOVE];
+
+/**
+ * Table actions per function.
+ * - api: reads and writes; removes items only in `registry` (members, invitations, pending-request locks). The audit
+ *   table is append-only for it: PutItem, never update or delete.
+ * - housekeeping: erases what deleted workspaces hold, in all four tables, and records the outcome in `registry`.
+ * - ops: the same erasing (action `purge`), workspace status changes in `registry`, and an audit entry for each.
+ */
+export const TABLE_ACCESS: Record<FunctionKey, Record<LogicalTable, string[]>> = {
+  api: { registry: [...READ, ...PUT, ...REMOVE], config: [...READ, ...PUT], ledger: [...READ, ...PUT], audit: ['dynamodb:GetItem', 'dynamodb:Query', ...PUT] },
+  ops: { registry: [...READ, ...PUT, ...REMOVE], config: ERASE, ledger: ERASE, audit: [...ERASE, ...PUT] },
+  housekeeping: { registry: [...READ, ...PUT, ...REMOVE], config: ERASE, ledger: ERASE, audit: ERASE },
 };
 
-/** Config bucket access per function (writes are create-only, enforced by bucket policy). */
-const BUCKET_ACCESS: Record<string, 'r' | 'rw'> = {
-  'control-api': 'rw',
-  ops: 'rw',
-  seed: 'rw',
-  'reporting-api': 'r',
-  aggregates: 'r',
-};
+/** Functions that erase deleted workspaces: the only ones allowed to delete objects. */
+const ERASERS: FunctionKey[] = ['ops', 'housekeeping'];
 
-const SERVICE_FUNCTION: Record<ServiceName, string> = {
-  'control-api': 'control-api',
-  'reporting-api': 'reporting-api',
-};
+const TIMEOUT_SECONDS: Record<FunctionKey, number> = { api: 29, ops: 900, housekeeping: 900 };
 
 export class ApplicationStack extends Stack {
   readonly api: apigw.HttpApi;
-  readonly functions: Record<string, lambda.Function> = {};
+  readonly functions = {} as Record<FunctionKey, lambda.Function>;
 
   constructor(scope: Construct, id: string, props: ApplicationStackProps) {
     super(scope, id, props);
     const name = props.installationName;
-    const prefix = tablePrefix(name);
     const retention = (Object.values(logs.RetentionDays) as number[]).includes(props.logRetentionDays) ? (props.logRetentionDays as logs.RetentionDays) : logs.RetentionDays.ONE_MONTH;
 
     // ---------------- API ----------------
@@ -90,7 +92,7 @@ export class ApplicationStack extends Stack {
       corsPreflight: {
         allowOrigins: [props.consoleUrl],
         allowMethods: [apigw.CorsHttpMethod.GET, apigw.CorsHttpMethod.POST, apigw.CorsHttpMethod.PATCH, apigw.CorsHttpMethod.PUT, apigw.CorsHttpMethod.DELETE],
-        allowHeaders: ['authorization', 'content-type'],
+        allowHeaders: ['authorization', 'content-type', WORKSPACE_HEADER],
         exposeHeaders: ['x-request-id', 'content-disposition'],
         maxAge: Duration.hours(1),
       },
@@ -105,106 +107,87 @@ export class ApplicationStack extends Stack {
     };
 
     // ---------------- functions ----------------
-    const baseEnv: Record<string, string> = {
+    const issuer = `https://cognito-idp.${Aws.REGION}.amazonaws.com/${props.userPool.userPoolId}`;
+    // Every function needs to know the installation and where its state is. Only the API function verifies
+    // sign-in tokens and looks people up, so only it is told about the user pool.
+    const stateEnv: Record<string, string> = {
       [LAMBDA_ENV.installationName]: name,
-      [LAMBDA_ENV.tablePrefix]: prefix,
+      [LAMBDA_ENV.tablePrefix]: tablePrefix(name),
       [LAMBDA_ENV.configBucket]: props.configBucket.bucketName,
-      [LAMBDA_ENV.userPoolId]: props.userPool.userPoolId,
-      [LAMBDA_ENV.userPoolClientId]: props.userPoolClient.userPoolClientId,
-      ...(props.automationClient ? { [LAMBDA_ENV.automationClientId]: props.automationClient.userPoolClientId } : {}),
-      [LAMBDA_ENV.issuer]: `https://cognito-idp.${Aws.REGION}.amazonaws.com/${props.userPool.userPoolId}`,
       [LAMBDA_ENV.version]: props.version,
       NODE_OPTIONS: '--enable-source-maps',
     };
-    const timeouts: Record<string, number> = { ops: 300, seed: 300, aggregates: 300 };
-    const memory: Record<string, number> = { aggregates: 1024, ops: 1024, 'reporting-api': 1024 };
+    const signInEnv: Record<string, string> = {
+      [LAMBDA_ENV.userPoolId]: props.userPool.userPoolId,
+      [LAMBDA_ENV.userPoolClientId]: props.userPoolClient.userPoolClientId,
+      ...(props.automationClient ? { [LAMBDA_ENV.automationClientId]: props.automationClient.userPoolClientId } : {}),
+      [LAMBDA_ENV.issuer]: issuer,
+    };
+    const objects = props.configBucket.arnForObjects(`${OBJECT_PREFIX}*`);
     for (const e of LAMBDA_ENTRIES) {
       const dir = join(props.lambdaDir, e.name);
       if (!existsSync(join(dir, 'index.mjs'))) throw new Error(`missing Lambda bundle ${dir}; run pnpm build:lambdas`);
-      const logGroup = new logs.LogGroup(this, `Logs-${e.name}`, { logGroupName: `/aws/lambda/acp-${name}-${e.name}`, retention });
+      const physicalName = functionName(name, e.name);
+      const logGroup = new logs.LogGroup(this, `Logs-${e.name}`, { logGroupName: `/aws/lambda/${physicalName}`, retention });
       const fn = new lambda.Function(this, `Fn-${e.name}`, {
-        functionName: e.name === 'ops' ? opsFunctionName(name) : `acp-${name}-${e.name}`,
+        functionName: physicalName,
         description: e.description,
         runtime: lambda.Runtime.NODEJS_24_X,
         architecture: lambda.Architecture.ARM_64,
         handler: 'index.handler',
         code: lambda.Code.fromAsset(dir),
-        memorySize: memory[e.name] ?? 512,
-        timeout: Duration.seconds(timeouts[e.name] ?? 29),
+        memorySize: 1024,
+        timeout: Duration.seconds(TIMEOUT_SECONDS[e.name]),
         logGroup,
-        environment: baseEnv,
+        environment: e.name === 'api' ? { ...stateEnv, ...signInEnv } : stateEnv,
         tracing: lambda.Tracing.ACTIVE,
       });
       this.functions[e.name] = fn;
-      const access = TABLE_ACCESS[e.name] ?? {};
-      for (const [t, mode] of Object.entries(access) as Array<[LogicalTable, string]>) {
+      for (const [t, actions] of Object.entries(TABLE_ACCESS[e.name]) as Array<[LogicalTable, string[]]>) {
         const table = props.tables[t];
-        const resources = [table.tableArn, `${table.tableArn}/index/*`];
-        const actions = mode === 'rw' ? [...READ, ...WRITE] : mode === 'r' ? READ : mode === 'append' ? ['dynamodb:PutItem'] : ['dynamodb:PutItem', 'dynamodb:Query', 'dynamodb:GetItem'];
-        fn.addToRolePolicy(new iam.PolicyStatement({ sid: `Table${t.replace(/^\w/, (c) => c.toUpperCase())}`, actions, resources }));
+        fn.addToRolePolicy(new iam.PolicyStatement({ sid: `Table${t.replace(/^\w/, (c) => c.toUpperCase())}`, actions, resources: [table.tableArn, `${table.tableArn}/index/*`] }));
       }
-      const b = BUCKET_ACCESS[e.name];
-      if (b) {
-        fn.addToRolePolicy(new iam.PolicyStatement({ sid: 'ConfigRead', actions: ['s3:GetObject', 's3:GetObjectVersion'], resources: [props.configBucket.arnForObjects('config/*')] }));
-        if (b === 'rw') fn.addToRolePolicy(new iam.PolicyStatement({ sid: 'ConfigCreateOnly', actions: ['s3:PutObject'], resources: [props.configBucket.arnForObjects('config/*')] }));
+      if (ERASERS.includes(e.name)) {
+        // A deleted workspace's objects are removed with every stored version. These functions never read or write objects.
+        fn.addToRolePolicy(new iam.PolicyStatement({ sid: 'ObjectsFind', actions: ['s3:ListBucketVersions'], resources: [props.configBucket.bucketArn], conditions: { StringLike: { 's3:prefix': `${OBJECT_PREFIX}*` } } }));
+        fn.addToRolePolicy(new iam.PolicyStatement({ sid: 'ObjectsErase', actions: ['s3:DeleteObject', 's3:DeleteObjectVersion'], resources: [objects] }));
+      } else {
+        // Writes are create-only (enforced by the bucket policy); the API function can never delete an object.
+        fn.addToRolePolicy(new iam.PolicyStatement({ sid: 'ObjectsReadWrite', actions: ['s3:GetObject', 's3:PutObject'], resources: [objects] }));
       }
     }
     const f = this.functions;
 
-    // Cognito administration (admin invitation only).
-    for (const fnName of ['control-api', 'ops', 'seed']) {
-      f[fnName]!.addToRolePolicy(
-        new iam.PolicyStatement({
-          sid: 'UserAdministration',
-          actions: ['cognito-idp:AdminGetUser', 'cognito-idp:ListUsers', 'cognito-idp:AdminCreateUser', 'cognito-idp:AdminAddUserToGroup', 'cognito-idp:AdminRemoveUserFromGroup', 'cognito-idp:AdminListGroupsForUser'],
-          resources: [props.userPool.userPoolArn],
-        }),
-      );
-    }
-    // Schedules (ACP control transactions only; never agent work).
-    const schedule = (id: string, fn: lambda.IFunction, rate: Duration, input?: Record<string, unknown>) =>
-      new events.Rule(this, id, {
-        ruleName: `acp-${name}-${id.toLowerCase()}`,
-        schedule: events.Schedule.rate(rate),
-        targets: [new targets.LambdaFunction(fn, { event: input ? events.RuleTargetInput.fromObject(input) : undefined, retryAttempts: 2 })],
-      });
-    schedule('Aggregation', f.aggregates!, Duration.minutes(5), { days: 2 });
+    // People sign themselves up. The API only looks a person up (name and email of a member); it cannot create,
+    // change, disable or delete anyone in the user pool.
+    f.api.addToRolePolicy(new iam.PolicyStatement({ sid: 'UserLookup', actions: ['cognito-idp:AdminGetUser'], resources: [props.userPool.userPoolArn] }));
 
-    // Function error alarms for the human API.
-    for (const fnName of ['control-api', 'reporting-api']) {
-      new cloudwatch.Alarm(this, `Errors-${fnName}`, {
-        alarmName: `acp-${name}-${fnName}-errors`,
-        metric: f[fnName]!.metricErrors({ period: Duration.minutes(5) }),
-        threshold: 5,
+    // The only schedule: once a day, erase what deleted workspaces held (never use case work).
+    new events.Rule(this, 'Housekeeping', {
+      ruleName: `acp-${name}-housekeeping`,
+      description: 'Daily: erase the contents of deleted workspaces',
+      schedule: events.Schedule.rate(Duration.days(1)),
+      targets: [new targets.LambdaFunction(f.housekeeping, { retryAttempts: 2 })],
+    });
+
+    // Error alarms: the API people use, and the job nobody watches.
+    for (const key of ['api', 'housekeeping'] as const) {
+      new cloudwatch.Alarm(this, `Errors-${key}`, {
+        alarmName: `${functionName(name, key)}-errors`,
+        metric: f[key].metricErrors({ period: key === 'api' ? Duration.minutes(5) : Duration.days(1) }),
+        threshold: key === 'api' ? 5 : 1,
         evaluationPeriods: 1,
         treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
       });
     }
 
     // ---------------- routes ----------------
-    const jwt = new HttpJwtAuthorizer('CognitoJwt', `https://cognito-idp.${Aws.REGION}.amazonaws.com/${props.userPool.userPoolId}`, {
+    const jwt = new HttpJwtAuthorizer('CognitoJwt', issuer, {
       jwtAudience: [props.userPoolClient.userPoolClientId, ...(props.automationClient ? [props.automationClient.userPoolClientId] : [])],
       identitySource: ['$request.header.Authorization'],
     });
-    const integrations: Partial<Record<ServiceName, HttpLambdaIntegration>> = {};
-    for (const r of ROUTES) {
-      const fnName = SERVICE_FUNCTION[r.service];
-      integrations[r.service] ??= new HttpLambdaIntegration(`Integration-${r.service}`, f[fnName]!, { payloadFormatVersion: apigw.PayloadFormatVersion.VERSION_2_0 });
-      this.api.addRoutes({
-        path: r.path,
-        methods: [r.method as apigw.HttpMethod],
-        integration: integrations[r.service]!,
-        authorizer: jwt,
-      });
-    }
-
-    // ---------------- seeding ----------------
-    const provider = new cr.Provider(this, 'SeedProvider', { onEventHandler: f.seed!, logGroup: new logs.LogGroup(this, 'SeedProviderLogs', { retention }) });
-    const defaultsHash = createHash('sha256').update(readFileSync(join(props.lambdaDir, 'seed', 'defaults.json'))).digest('hex');
-    new CustomResource(this, 'SeedDefaults', {
-      serviceToken: provider.serviceToken,
-      properties: { Version: props.version, DefaultsSha256: defaultsHash, ...(props.adminEmail ? { AdminEmail: props.adminEmail } : {}) },
-    });
+    const integration = new HttpLambdaIntegration('Integration-api', f.api, { payloadFormatVersion: apigw.PayloadFormatVersion.VERSION_2_0 });
+    for (const r of ROUTES) this.api.addRoutes({ path: r.path, methods: [r.method as apigw.HttpMethod], integration, authorizer: jwt });
 
     // ---------------- console runtime config ----------------
     new s3deploy.BucketDeployment(this, 'ConsoleRuntimeConfig', {
@@ -228,7 +211,7 @@ export class ApplicationStack extends Stack {
 
     Tags.of(this).add('acp:component', 'application');
     new CfnOutput(this, OUTPUTS.apiUrl, { value: this.api.apiEndpoint });
-    new CfnOutput(this, OUTPUTS.opsFunction, { value: f.ops!.functionName });
+    new CfnOutput(this, OUTPUTS.opsFunction, { value: f.ops.functionName });
     new CfnOutput(this, OUTPUTS.version, { value: props.version });
   }
 }

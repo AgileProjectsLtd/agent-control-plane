@@ -1,6 +1,8 @@
 // Strict in-process emulator of the DynamoDB DocumentClient commands that DynamoDbTableStore
 // emits. It parses only the expression subset the store generates and throws on anything
 // else, so it validates expression generation while letting core flows run transactionally.
+import { INDEX_NAMES } from '@acp/contracts';
+
 type Item = Record<string, unknown>;
 
 export class FakeDocumentClient {
@@ -49,10 +51,16 @@ export class FakeDocumentClient {
     switch (name) {
       case 'BatchWriteCommand': {
         const out: Record<string, Array<Record<string, any>>> = {};
-        for (const [table, reqs] of Object.entries(i.RequestItems as Record<string, Array<{ PutRequest: { Item: Item } }>>)) {
+        for (const [table, reqs] of Object.entries(i.RequestItems as Record<string, Array<{ PutRequest?: { Item: Item }; DeleteRequest?: { Key: Item } }>>)) {
           if (reqs.length > 25) throw new Error('BatchWriteItem accepts at most 25 requests');
+          const keys = reqs.map((r) => FakeDocumentClient.key(r.PutRequest ? r.PutRequest.Item : r.DeleteRequest!.Key));
+          if (new Set(keys).size !== keys.length) throw Object.assign(new Error('Provided list of item keys contains duplicates'), { name: 'ValidationException' });
           const process = this.unprocessedRounds > 0 ? reqs.slice(0, -1) : reqs;
-          for (const r of process) this.table(table).set(FakeDocumentClient.key(r.PutRequest.Item), structuredClone(r.PutRequest.Item));
+          for (const r of process) {
+            if (r.PutRequest) this.table(table).set(FakeDocumentClient.key(r.PutRequest.Item), structuredClone(r.PutRequest.Item));
+            else if (r.DeleteRequest && Object.keys(r.DeleteRequest.Key).sort().join() === 'pk,sk') this.table(table).delete(FakeDocumentClient.key(r.DeleteRequest.Key));
+            else throw new Error('unsupported batch request');
+          }
           if (this.unprocessedRounds > 0) {
             this.unprocessedRounds--;
             out[table] = reqs.slice(-1);
@@ -117,7 +125,10 @@ export class FakeDocumentClient {
     const m = /^#pk = :pk(?: AND (?:begins_with\(#sk, :pre\)|#sk BETWEEN :from AND :to|#sk >= :from|#sk <= :to))?$/.exec(i.KeyConditionExpression);
     if (!m) throw new Error(`unsupported key condition ${i.KeyConditionExpression}`);
     const pkAttr = names['#pk']!;
-    const skAttr = names['#sk'] ?? (i.IndexName ? `${i.IndexName}sk` : 'sk');
+    // Key attributes are named after the index as the core knows it (gsi1, ws), not after its deployed name.
+    const index = i.IndexName ? Object.entries(INDEX_NAMES).find(([, physical]) => physical === i.IndexName)?.[0] : undefined;
+    if (i.IndexName && !index) throw Object.assign(new Error(`no index ${i.IndexName}`), { name: 'ValidationException' });
+    const skAttr = names['#sk'] ?? (index ? `${index}sk` : 'sk');
     let items = [...this.table(i.TableName).values()].filter((it) => it[pkAttr] === values[':pk'] && typeof it[skAttr] === 'string');
     const kc = i.KeyConditionExpression as string;
     items = items.filter((it) => {
@@ -135,7 +146,7 @@ export class FakeDocumentClient {
     }
     const page = items.slice(0, i.Limit ?? 1000);
     const last = page[page.length - 1];
-    const lek = items.length > page.length && last ? Object.fromEntries(['pk', 'sk', ...(i.IndexName ? [`${i.IndexName}pk`, `${i.IndexName}sk`] : [])].map((k) => [k, last[k]])) : undefined;
+    const lek = items.length > page.length && last ? Object.fromEntries(['pk', 'sk', ...(index ? [`${index}pk`, `${index}sk`] : [])].map((k) => [k, last[k]])) : undefined;
     return { Items: page.map((x) => structuredClone(x)), LastEvaluatedKey: lek };
   }
 }

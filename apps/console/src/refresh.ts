@@ -8,12 +8,14 @@ import { dataRefresh } from '@acp/ui';
 import { ApiError } from './api';
 
 /** Seconds between refreshes of each screen; the first match wins. No match: refresh only on return to the tab. */
-const CADENCE: ReadonlyArray<readonly [screen: RegExp, seconds: number]> = [
-  [/^\/agents\/[^/]/, 30], // one agent's status: a suspension should be seen soon
-  [/^\/agents\/?$/, 60],
+const CADENCE: ReadonlyArray<readonly [screen: RegExp, seconds: number | null]> = [
+  [/^\/use-cases\/(new|[^/]+\/edit)\/?$/, null], // a form someone is filling in is never refreshed under them
+  [/^\/use-cases\/[^/]/, 30], // one use case: a pause or a sign-off should be seen soon
+  [/^\/use-cases\/?$/, 60],
+  [/^\/approvals(\/|$)/, 30], // a request waiting for this person
   [/^\/audit(\/|$)/, 60],
-  [/^\/(overview|finance)(\/|$)/, 60], // the figures behind these are recomputed every few minutes
-  // Settings change only when someone edits them.
+  [/^\/(overview|cost-and-value)(\/|$)/, 60],
+  // Rules, People and Settings change only when someone edits them.
 ];
 
 export function refreshSeconds(pathname: string): number | null {

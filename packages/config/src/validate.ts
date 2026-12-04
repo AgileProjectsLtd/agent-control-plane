@@ -3,18 +3,14 @@ import { Ajv2020, type ErrorObject, type ValidateFunction } from 'ajv/dist/2020.
 import {
   CONFIG_KINDS,
   KIND_DOC_PREFIX,
-  METRIC_IDS,
   SINGLETON_KINDS,
-  metricDefinition,
   schemas,
   type ConfigKind,
   type ValidationIssue,
-  type AgentCardDocument,
-  type ModelCatalogueDocument,
+  type UseCaseCardDocument,
   type OrganisationDocument,
   type BudgetsDocument,
-  type RolesDocument,
-  type DashboardDocument,
+  type RulesDocument,
 } from '@acp/contracts';
 import { parseMarkdownDocument, ConfigParseError, type ParsedMarkdown } from './markdown';
 
@@ -51,7 +47,11 @@ export function kindForDocId(docId: string): ConfigKind | undefined {
 function ajvIssues(errors: ErrorObject[] | null | undefined): ValidationIssue[] {
   return (errors ?? []).map((e) => {
     let message = e.message ?? 'invalid';
-    if (e.keyword === 'additionalProperties') message = `unknown field "${(e.params as { additionalProperty: string }).additionalProperty}"`;
+    if (e.keyword === 'additionalProperties') {
+      // The name is the sender's own text: it is repeated only when it looks like a field name.
+      const name = String((e.params as { additionalProperty: string }).additionalProperty);
+      message = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(name) ? `unknown field "${name}"` : 'unknown field';
+    }
     if (e.keyword === 'enum') message = `must be one of: ${((e.params as { allowedValues: unknown[] }).allowedValues ?? []).join(', ')}`;
     if (e.keyword === 'const') message = `must equal ${JSON.stringify((e.params as { allowedValue: unknown }).allowedValue)}`;
     return { path: e.instancePath || '/', message, severity: 'error' as const };
@@ -87,60 +87,26 @@ export function validateFrontMatter(frontMatter: Record<string, unknown>): { kin
 function semanticIssues(kind: ConfigKind, fm: Record<string, unknown>): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const err = (path: string, message: string) => issues.push({ path, message, severity: 'error' });
-  const warn = (path: string, message: string) => issues.push({ path, message, severity: 'warning' });
   switch (kind) {
     case 'Organisation': {
       const d = fm as unknown as OrganisationDocument;
       for (const dup of duplicates(d.businessUnits.map((b) => b.id))) err('/businessUnits', `duplicate business unit id "${dup}"`);
       break;
     }
-    case 'ModelCatalogue': {
-      const d = fm as unknown as ModelCatalogueDocument;
-      for (const dup of duplicates(d.models.map((m) => m.id))) err('/models', `duplicate model id "${dup}"`);
-      d.models.forEach((m, i) => {
-        if (m.enabled && m.provider === 'aws-bedrock' && m.modelId.startsWith('REPLACE_')) err(`/models/${i}/modelId`, 'enabled model must reference a verified model ID');
-        if (m.enabled && m.provider === 'aws-bedrock' && (m.pricing.inputMicroUsdPerMillionTokens === null || m.pricing.outputMicroUsdPerMillionTokens === null)) {
-          warn(`/models/${i}/pricing`, 'pricing unknown: cost cannot be estimated for this model');
-        }
-        if (m.crossRegionInference && !(m.crossRegionDestinations?.length)) err(`/models/${i}/crossRegionDestinations`, 'cross-region inference requires disclosed destination regions');
-        if (m.crossRegionInference && !m.inferenceProfileArn) err(`/models/${i}/inferenceProfileArn`, 'cross-region inference requires an explicitly approved inference profile');
-      });
-      break;
-    }
-    case 'Roles': {
-      const d = fm as unknown as RolesDocument;
-      for (const dup of duplicates(d.roles.map((r) => r.id))) err('/roles', `duplicate role "${dup}"`);
-      for (const dup of duplicates(d.groupBindings.map((g) => g.group))) err('/groupBindings', `duplicate group "${dup}"`);
-      d.roles.forEach((r, i) => {
-        if (r.id === 'administrator' && r.permissions.includes('benefits.validate')) warn(`/roles/${i}/permissions`, 'administrator role should not validate benefits');
-      });
-      break;
-    }
     case 'Budgets': {
       const d = fm as unknown as BudgetsDocument;
-      for (const dup of duplicates((d.budgets ?? []).map((b) => b.id))) err('/budgets', `duplicate budget id "${dup}"`);
+      for (const dup of duplicates((d.useCases ?? []).map((b) => b.useCaseId))) err('/useCases', `more than one limit for use case "${dup}"`);
       break;
     }
-    case 'Dashboard': {
-      const d = fm as unknown as DashboardDocument;
-      if (d.id !== d.requiredRole) err('/requiredRole', 'requiredRole must match dashboard id in V1');
-      d.widgets.forEach((w, i) => {
-        const ids = [...(w.metric ? [w.metric] : []), ...(w.metrics ?? [])];
-        if (ids.length === 0) err(`/widgets/${i}`, 'widget requires metric or metrics');
-        if (w.type === 'kpi' && !w.metric) err(`/widgets/${i}/metric`, 'kpi widget requires a single metric');
-        if ((w.type === 'line' || w.type === 'bar' || w.type === 'table') && !w.groupBy) err(`/widgets/${i}/groupBy`, `${w.type} widget requires groupBy`);
-        for (const id of ids) {
-          if (!METRIC_IDS.includes(id)) err(`/widgets/${i}`, `unknown metric "${id}"`);
-          const def = metricDefinition(id);
-          if (def && w.groupBy && !def.groupable.includes(w.groupBy)) err(`/widgets/${i}/groupBy`, `metric ${id} cannot be grouped by ${w.groupBy}`);
-        }
-      });
+    case 'Rules': {
+      const d = fm as unknown as RulesDocument;
+      for (const dup of duplicates(d.rules.map((r) => r.id))) err('/rules', `rule "${dup}" is listed twice`);
       break;
     }
     case 'ScenarioProfile': {
-      const d = fm as unknown as { id: string; agentId: string; tokens: { input: number[]; output: number[] }; modelCallsPerRun: number[]; history: { runsPerDay: number[] } };
-      if (d.id !== d.agentId) err('/id', 'scenario profile id must equal agentId');
-      for (const [path, pair] of [['/tokens/input', d.tokens.input], ['/tokens/output', d.tokens.output], ['/modelCallsPerRun', d.modelCallsPerRun], ['/history/runsPerDay', d.history.runsPerDay]] as const) {
+      const d = fm as unknown as { id: string; useCaseId: string; usesPerMonth: number[]; activeUsers: number[]; monthlyCostMicros: number[] };
+      if (d.id !== d.useCaseId) err('/id', 'scenario profile id must equal useCaseId');
+      for (const [path, pair] of [['/usesPerMonth', d.usesPerMonth], ['/activeUsers', d.activeUsers], ['/monthlyCostMicros', d.monthlyCostMicros]] as const) {
         if (pair[0]! > pair[1]!) err(path, 'range minimum exceeds maximum');
       }
       break;
@@ -179,47 +145,26 @@ export function validateMarkdown<T = Record<string, unknown>>(source: string | U
   };
 }
 
-export interface Snapshot {
-  documents: Map<string, ValidatedDocument>;
-}
+/** The singleton documents every workspace must have. */
+export const REQUIRED_DOCUMENTS = ['organisation', 'budgets', 'rules'] as const;
 
 /**
  * Validates referential integrity across a candidate snapshot of documents (by docId).
- * Agent Cards supplied in `agentCards` are checked against the snapshot catalogues.
+ * Use-case cards supplied in `useCaseCards` are checked against the snapshot.
  */
-export function validateSnapshot(documents: Map<string, ValidatedDocument>, agentCards: AgentCardDocument[] = []): ValidationIssue[] {
+export function validateSnapshot(documents: Map<string, ValidatedDocument>, useCaseCards: UseCaseCardDocument[] = []): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const err = (path: string, message: string) => issues.push({ path, message, severity: 'error' });
   const get = <T>(docId: string) => documents.get(docId)?.data as T | undefined;
-  const org = get<OrganisationDocument>('organisation');
-  const models = get<ModelCatalogueDocument>('models');
-  const budgets = get<BudgetsDocument>('budgets');
-  for (const required of ['organisation', 'models', 'budgets', 'roles', 'deployment']) {
+  for (const required of REQUIRED_DOCUMENTS) {
     if (!documents.has(required)) err(`${required}`, `required document "${required}" is missing`);
   }
-  const unitIds = new Set(org?.businessUnits.map((b) => b.id) ?? []);
-  const modelIds = new Set(models?.models.map((m) => m.id) ?? []);
-  const budgetIds = new Set(budgets?.budgets?.map((b) => b.id) ?? []);
-
   for (const [docId, doc] of documents) {
-    if (doc.kind === 'Roles') {
-      const r = doc.data as unknown as RolesDocument;
-      r.groupBindings.forEach((g, i) => g.businessUnits.forEach((u) => u !== '*' && !unitIds.has(u) && err(`${docId}/groupBindings/${i}`, `unknown business unit "${u}"`)));
-    }
+    if (doc.kind === 'ScenarioProfile') err(docId, 'scenario profiles belong to demo content files, not to a workspace');
   }
-  const demoMode = (documents.get('deployment')?.data as { demoMode?: boolean } | undefined)?.demoMode === true;
-  for (const [docId, doc] of documents) {
-    if (doc.kind === 'ScenarioProfile') {
-      if (!demoMode) err(docId, 'scenario profiles are only allowed in demo installations (deployment.demoMode: true)');
-      const sp = doc.data as unknown as { model: { primary: string } };
-      if (!modelIds.has(sp.model.primary)) err(`${docId}/model`, `dangling model reference "${sp.model.primary}"`);
-    }
-  }
-  for (const card of agentCards) {
-    const p = `agent-card.${card.id}`;
-    if (!unitIds.has(card.businessUnitId)) err(`${p}/businessUnitId`, `unknown business unit "${card.businessUnitId}"`);
-    card.modelRefs.forEach((m, i) => !modelIds.has(m) && err(`${p}/modelRefs/${i}`, `dangling model reference "${m}"`));
-    if (card.budgetRef && !budgetIds.has(card.budgetRef)) err(`${p}/budgetRef`, `dangling budget reference "${card.budgetRef}"`);
+  const unitIds = new Set(get<OrganisationDocument>('organisation')?.businessUnits.map((b) => b.id) ?? []);
+  for (const card of useCaseCards) {
+    if (!unitIds.has(card.businessUnitId)) err(`use-case-card.${card.id}/businessUnitId`, `unknown business unit "${card.businessUnitId}"`);
   }
   return issues;
 }

@@ -11,28 +11,36 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/AgileProjectsLtd/agent-control-plane/badge)](https://scorecard.dev/viewer/?uri=github.com/AgileProjectsLtd/agent-control-plane)
 [![Licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue.svg)](LICENSE)
 
-**A register and control desk for the AI your organisation uses.** One place to list every AI tool, agent and use
-case, name who owns it, record whether it is in use, set a budget for it, and give the CEO, CFO, CTO and Compliance
+**A register and control desk for the AI your organisation uses.** One place to list every AI use case (a licence, a
+feature inside an application, a public tool, an agent, something built for you), name who owns it, approve it,
+record whether it is in use, set a budget for it, and give the Chief executive, Finance lead, IT lead and Compliance
 lead a view of what it costs and what it delivers.
+
+It is built for organisations of one to three thousand people without an AI team: hospitals, schools, aged care,
+growers. You sign up, name your organisation and start listing what you use.
 
 Agent Control Plane (ACP) **records and reports. It never runs an AI tool**, and today it is not connected to any
 provider: everything in it is declared by the people who own each entry.
 
 ## What it does today
 
-- **Register:** every AI tool, agent or use case as one entry with a business owner, a technical owner, a purpose,
-  a risk level, the models it uses and a budget.
-- **In use or not:** each entry is a draft, active, suspended or retired. Changing that is a recorded, audited
-  decision by a named person.
-- **Budgets:** a monthly limit per entry and for the organisation, compared with recorded spend.
-- **Benefits:** owners enter evidence of value; Finance validates it independently before it counts.
-- **Four views:** CEO, CFO, CTO and Compliance dashboards, each built from the same records.
-- **Roles:** who may register, switch off, set budgets, validate benefits and read the audit trail.
+- **Register:** one card per AI use case: what kind it is, who provides it, who owns it, who uses it, what it is for,
+  the kinds of information it handles and how risky it is. Register an idea, or something you already use.
+- **Lifecycle:** idea → assessed → approved → live ⇄ paused → retired. Each step is a recorded decision by a named
+  person.
+- **Approvals:** ask for a use case to be approved, or for an exception to a rule. The rules decide who signs.
+- **Rules:** a short list of plain rules you switch on or off: every use case has an owner; approval before going
+  live; nobody approves their own request; Compliance signs off high-risk use cases and information about people.
+- **Cost and usage:** one figure per use case per month, typed in or taken from a bill, against a monthly budget.
+- **Benefits:** owners enter evidence of value; Finance validates it before it counts.
+- **Four views:** Chief executive, Finance, IT and Compliance, each built from the same records.
+- **Your organisation's own workspace:** sign up with an email address, invite colleagues, give them roles, export
+  everything, delete everything.
 - **Audit:** an append-only record of every change, with who made it and when.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/whats-inside-dark.svg">
-  <img alt="Inside Agent Control Plane: a console and an API in front of eight services (register, lifecycle, settings, budgets, activity, benefits, reporting and audit), stored in DynamoDB and S3. Nothing in it calls, hosts or switches off an AI tool." src="docs/images/whats-inside.svg" width="100%">
+  <img alt="Inside Agent Control Plane: a console and an API in front of the register, approvals, rules, cost and usage, benefits, reporting and audit, each organisation in its own workspace, stored in DynamoDB and S3. Nothing in it calls, hosts or switches off an AI tool." src="docs/images/whats-inside.svg" width="100%">
 </picture>
 
 ## What it does not do
@@ -47,42 +55,42 @@ ACP labels how far it reaches into each entry, and never claims more than it can
 
 So, today:
 
-- **Suspending an entry does not switch anything off.** It records the decision and tells you to switch the tool off
+- **Pausing a use case does not switch anything off.** It records the decision and tells you to switch the tool off
   with its provider or owner.
-- **A budget is a threshold on a report, not a spending cap.** ACP is not in the path of any AI tool and cannot stop
-  a provider charging.
-- **Cost and activity are whatever has been recorded.** They come from daily activity summaries, which only the
-  demo and the test harness write today; there is no screen or API route for entering them yet.
-- There are no approvals, no rules engine, no discovery of unregistered tools, and no connection to Microsoft 365,
-  AWS or any other provider.
+- **A rule applies inside the register.** It can stop a step here or send an approval to the right person. It cannot
+  stop someone using a tool. Rules that describe behaviour outside the register are labelled "declared policy".
+- **A budget is a threshold on a report, not a spending cap.**
+- **Cost and usage are what people have recorded.** Nothing is read from a provider or reconciled to a bill.
+- **The register holds what people put in it.** ACP does not discover AI nobody has registered.
+- There are no connections to Microsoft 365, AWS or any other provider, no Microsoft sign-in yet, and no email
+  notifications: an invitation is shown to a colleague when they sign in, not emailed.
 
 ## Try it locally
 
 ```bash
 corepack enable && pnpm install --frozen-lockfile
 pnpm --filter @acp/console build
-pnpm dev -- --demo                # http://localhost:8787, in-memory, simulated identities, fictional data
-pnpm dev -- --interactive-demo    # the anonymous demo: a fictional company with 16 entries and 30 days of history
+pnpm dev                          # see scripts/local/README.md for the local sign-in and the demo
 ```
 
-The hosted demo at [agentcontrolplane.app/demo](https://agentcontrolplane.app/demo/) still runs the earlier design of
-this project (model permits, policy and approvals), not this code.
+The hosted demo at [agentcontrolplane.app/demo](https://agentcontrolplane.app/demo/) still runs the first design of
+this project (model permits, policy and approvals for self-built agents), not this code.
 
 ## Status
 
-Pre-release (0.1.0), part-way through a redesign. The first version was a self-hosted control plane that sat in the
-path of each agent's model calls. This version removes that and keeps the register, budgets, benefits, role views and
-audit. The source builds and its tests pass; the stacks synthesise but **nothing in this version has been deployed to
-or verified on AWS**, and there is no supported way to install it yet. Use it to evaluate the idea, not to hold real
-records.
+Pre-release (0.1.0). The first version was a self-hosted control plane in the path of each agent's model calls. That
+was removed; this version is the register described above, reshaped for many organisations on one hosted service. The
+source builds and its tests pass, and the stacks synthesise, but **nothing in this version has been deployed to or
+verified on AWS**: there is no hosted service to sign up to yet, and no supported way to install it yourself. Use it
+to evaluate the idea, not to hold real records.
 
-Planned next, in order, and not yet built: a hosted, multi-tenant service with a simple sign-up and email sign-in
-(Microsoft sign-in optional); use-case approval and plain rule settings; a way to record activity; then connections to
-providers, which is when entries can become connected or enforced.
+Planned next, in order, and not yet built: the hosted service and a new public demo; a spreadsheet import and an
+intake form for staff to propose use cases; Microsoft sign-in as an option; then connections to providers, one at a
+time, which is when an entry can become connected or enforced.
 
 ## Documentation
 
-[Overview](docs/overview.md) · [Configuration](docs/configuration.md) · [Operations](docs/operations.md) ·
+[Overview](docs/overview.md) · [Reference](docs/reference.md) · [Operations](docs/operations.md) ·
 [Security](docs/security.md) · [Demo](docs/demo.md) · [Design decisions](docs/decisions.md)
 
 ## Contributing, security and licence

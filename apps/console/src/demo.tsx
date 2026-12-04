@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// Interactive demo controls. Only rendered when /config.json declares `mode: "demo"` (an
-// explicitly enabled demo installation). Everything else in the console is the same product
-// UI: pages, dashboards and Agent Cards are not reimplemented here. The demo company and its
-// figures are fictional and fixed as of one date; only the visitor's own changes move anything.
+// The public demo's controls. Only rendered when /config.json declares `mode: "demo"` (an explicitly
+// enabled demo installation). Everything else in the console is the same product: no page is reimplemented
+// here. The demo organisation and its figures are made up and fixed as of one date; only the visitor's own
+// changes move anything, and the session is temporary.
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { DEMO_BANNER, DEMO_ROLES, type DemoRole, type DemoSessionView } from '@acp/contracts';
@@ -11,8 +11,7 @@ import { ApiError, credentialsMode, forgetInFlight } from './api';
 import { authHeaders, getConfig, setDemoCsrf } from './auth';
 import { websiteUrl } from './base';
 import { THROTTLED_RETRYING, THROTTLED_STUCK, startFailure, type StartFailure, type StartStep } from './demoStart';
-
-const ROLE_LABEL: Record<DemoRole, string> = { ceo: 'CEO', cfo: 'CFO', cto: 'CTO', compliance: 'Compliance' };
+import { roleLabel } from './words';
 
 async function demoCall<T>(method: string, path: string, body?: unknown): Promise<T> {
   const base = getConfig()?.apiUrl ?? '';
@@ -97,7 +96,7 @@ export function DemoGate({ children, onSession }: { children: ReactNode; onSessi
           <img src="logo-mark.svg" alt="" width={44} height={44} /> Agent Control Plane
         </h1>
         <p className="acp-muted">{DEMO_BANNER}</p>
-        <Spinner label="Preparing your demo workspace" />
+        <Spinner label="Preparing your demo" />
       </main>
     );
   if (phase.kind === 'throttled' && phase.retryInMs !== undefined)
@@ -121,7 +120,7 @@ export function DemoGate({ children, onSession }: { children: ReactNode; onSessi
           : phase.kind === 'unavailable'
             ? `The interactive demo is temporarily unavailable. ${phase.message}`
             : phase.kind === 'expired'
-              ? 'Your demo session has ended (sessions expire after inactivity or two hours). Start a new one to continue; the old workspace has been discarded.'
+              ? 'Your demo session has ended (sessions end after a while without use, or after two hours). Start a new one to carry on; what you changed has been discarded.'
               : `The demo could not start: ${phase.message}`;
     return (
       <main className="signin acp-card" id="main">
@@ -218,7 +217,7 @@ export function DemoBar({ onTour }: { onTour: () => void }) {
             className="acp-select"
             value={session.role}
             disabled={demo.busy}
-            title="Switch role. In a real installation people sign in and an administrator assigns their roles."
+            title="Choose whose eyes to look through. In your own workspace people sign in and an administrator gives them their roles."
             data-testid="demo-role"
             onChange={(e) =>
               run(
@@ -230,13 +229,13 @@ export function DemoBar({ onTour }: { onTour: () => void }) {
           >
             {DEMO_ROLES.map((r) => (
               <option key={r} value={r}>
-                {ROLE_LABEL[r]}
+                {roleLabel(r)}
               </option>
             ))}
           </select>
         </div>
         <div className="app__top-group">
-          <span className="demo-asof" data-testid="demo-as-of" title="The demo company is fictional. Its figures are fixed as of this date and do not move on their own.">
+          <span className="demo-asof" data-testid="demo-as-of" title="The demo organisation is made up. Its figures are fixed as of this date and do not move by themselves.">
             <Icon name="clock" size={15} />
             Figures as of <strong>{asOfText(session.asOf)}</strong>
           </span>
@@ -250,8 +249,9 @@ export function DemoBar({ onTour }: { onTour: () => void }) {
           </Button>
         </div>
       </header>
-      <div className="app__banner" role="status" data-testid="interactive-demo-banner">
-        {session.banner}
+      <div className="app__banner" role="status">
+        <span data-testid="interactive-demo-banner">{session.banner}</span>{' '}
+        <span data-testid="demo-temporary">Your visit is temporary: what you change is seen only by you and is discarded when the visit ends.</span>
       </div>
       {error ? (
         <div className="acp-alert acp-alert--danger demo-error" role="alert">
@@ -282,7 +282,7 @@ export function DemoBar({ onTour }: { onTour: () => void }) {
           </>
         }
       >
-        <p>This discards every change you made and starts again from the original company. Your role is kept.</p>
+        <p>This discards every change you made and starts again from the original example. The person you are viewing as is kept.</p>
       </Dialog>
     </>
   );
@@ -297,14 +297,15 @@ interface TourStep {
 }
 
 const TOUR: TourStep[] = [
-  { title: 'One place for every AI tool (CEO)', role: 'ceo', go: '/overview', goLabel: 'View as CEO', body: 'The CEO view shows how many AI tools are registered, how many are in use and what benefit Finance has validated. The company and every figure here are fictional.' },
-  { title: 'What an entry holds (CTO)', role: 'cto', go: '/agents', goLabel: 'View as CTO and open Agents', body: 'Each entry names its owners, its purpose, its risk and the models it uses. “Declared” means the details are as entered by the owner: the register is not connected to the tool.' },
-  { title: 'Record a suspension (CTO)', role: 'cto', go: '/agents/sales-proposal-assistant', goLabel: 'View as CTO and open the Sales Proposal Assistant', body: 'Use “Suspend” on the agent page. The decision and its reason are recorded and audited, and you are told plainly that the tool itself still has to be switched off with its provider or owner.' },
-  { title: 'Count only validated benefit (CFO)', role: 'cfo', go: '/finance', goLabel: 'View as CFO and open Finance', body: 'Owners claim benefits. A claim counts towards validated benefit and ROI only after Finance has reviewed it.' },
-  { title: 'Start fresh whenever you like', body: 'Start fresh restores the original company. Nothing you do here affects anyone else: every visitor has a private workspace.' },
+  { title: 'One place for every use of AI', role: 'ceo', go: '/overview', goLabel: 'Look as the Chief executive', body: 'The Chief executive’s view answers one question: what AI do we use, who owns it, and is it paying its way? The organisation and every figure here are made up.' },
+  { title: 'The register', role: 'cto', go: '/use-cases', goLabel: 'Look as the IT lead and open Use cases', body: 'Each use case names its owner, what it is for, the information it handles and its risk. Everything is “declared”: recorded by its owner, not checked against the tool.' },
+  { title: 'Approvals follow your rules', role: 'compliance', go: '/approvals', goLabel: 'Look as the Compliance lead and open Approvals', body: 'Who has to sign off is worked out from the risk and the information a use case handles. Nobody can sign off their own request. Rules are switched on and off on the Rules page.' },
+  { title: 'Cost, and benefit Finance has checked', role: 'cfo', go: '/cost-and-value', goLabel: 'Look as the Finance lead and open Cost and value', body: 'Cost and usage are typed in month by month from invoices. Owners enter benefits; they count only once Finance has validated them.' },
+  { title: 'Pausing is a record, not a switch', role: 'cto', go: '/use-cases?state=live', goLabel: 'Look as the IT lead and open the live use cases', body: 'Open a live use case and choose Pause. The decision and its reason are kept in the history, and you are told plainly that the tool itself still has to be switched off with its provider.' },
+  { title: 'Start fresh whenever you like', body: 'Start fresh puts the original example back. Nothing you do here affects anyone else, and the session is temporary: it ends after a while without use.' },
 ];
 
-/** Optional, skippable guided tour. It navigates and switches the viewing role only when you click; it never changes data. */
+/** Optional, skippable guided tour. It navigates and switches the person viewed as only when you click; it never changes data. */
 export function Tour({ open, onClose }: { open: boolean; onClose: () => void }) {
   const demo = useDemo()!;
   const navigate = useNavigate();

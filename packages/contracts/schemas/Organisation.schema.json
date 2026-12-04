@@ -11,20 +11,21 @@
     "schemaVersion": {
       "const": 1
     },
-    "id": {
-      "const": "default"
-    },
     "name": {
       "type": "string",
       "minLength": 1,
       "maxLength": 200
     },
     "currency": {
-      "const": "USD"
-    },
-    "timezone": {
       "type": "string",
-      "pattern": "^[A-Za-z_]+(/[A-Za-z0-9_+-]+){0,2}$|^UTC$"
+      "enum": [
+        "USD",
+        "AUD",
+        "NZD",
+        "GBP",
+        "EUR",
+        "CAD"
+      ]
     },
     "businessUnits": {
       "type": "array",
@@ -49,21 +50,13 @@
       },
       "maxItems": 100,
       "minItems": 1
-    },
-    "requireIndependentConfigApprover": {
-      "type": "boolean"
-    },
-    "requireIndependentBenefitValidator": {
-      "type": "boolean"
     }
   },
   "required": [
     "kind",
     "schemaVersion",
-    "id",
     "name",
     "currency",
-    "timezone",
     "businessUnits"
   ]
 }

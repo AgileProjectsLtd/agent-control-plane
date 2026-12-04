@@ -8,7 +8,7 @@ import { S3BlobStore } from './s3-blob-store';
 import { CognitoDirectory } from './cognito';
 
 export interface AwsContextOptions {
-  /** Cognito user directory (user administration and first-administrator creation). */
+  /** Cognito lookups of a person's verified email address (needed wherever workspaces are created or joined). */
   directory?: boolean;
 }
 
@@ -37,6 +37,7 @@ export function installationFromEnv(env: Env, invokedFunctionArn?: string): Inst
     tablePrefix: required(env, LAMBDA_ENV.tablePrefix),
     version: env[LAMBDA_ENV.version] ?? '0.0.0',
     local: false,
+    ...(/^[0-9a-f]{40}$/.test(env.ACP_SOURCE_COMMIT ?? '') ? { sourceCommit: env.ACP_SOURCE_COMMIT } : {}),
   };
 }
 

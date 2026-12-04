@@ -12,32 +12,25 @@ export class InMemoryBlobStore implements BlobStore {
   async get(key: string): Promise<string | undefined> {
     return this.objects.get(key);
   }
+  async deletePrefix(prefix: string): Promise<number> {
+    if (prefix.length === 0) throw new Error('refusing to delete with an empty prefix');
+    let n = 0;
+    for (const key of [...this.objects.keys()]) if (key.startsWith(prefix) && this.objects.delete(key)) n++;
+    return n;
+  }
 }
 
+/** A stand-in for the sign-in service: the people it knows and whether their address is verified. */
 export class InMemoryDirectory implements IdentityDirectory {
   readonly simulated = true;
   readonly users = new Map<string, DirectoryUser>();
-  add(userId: string, email: string, groups: string[]) {
-    const u = { userId, email, enabled: true, status: 'CONFIRMED', groups };
+  add(userId: string, email: string, emailVerified = true): DirectoryUser {
+    const u: DirectoryUser = { userId, email, emailVerified, enabled: true };
     this.users.set(userId, u);
     return u;
   }
   async getUser(userId: string) {
-    return this.users.get(userId);
-  }
-  async listUsers() {
-    return [...this.users.values()];
-  }
-  async invite(email: string, groups: string[]) {
-    const userId = `user-${this.users.size + 1}`;
-    const u = { userId, email, enabled: true, status: 'FORCE_CHANGE_PASSWORD', groups };
-    this.users.set(userId, u);
-    return u;
-  }
-  async setGroups(userId: string, groups: string[]) {
     const u = this.users.get(userId);
-    if (!u) throw new Error('user not found');
-    u.groups = [...groups];
-    return u;
+    return u ? { ...u } : undefined;
   }
 }

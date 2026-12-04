@@ -1,29 +1,36 @@
 // SPDX-License-Identifier: Apache-2.0
-// LOCAL DEMO / TEST HARNESS ONLY. Simulates human sign-in (JWT claims) in-process. Never
-// deployed; AWS Lambdas take identity exclusively from API Gateway authorizer context.
+// LOCAL DEVELOPMENT AND TEST HARNESS ONLY. Runs the real router and handlers in-process on in-memory storage, with
+// the hosted tenancy (many workspaces, membership records decide who sees what). Sign-in is simulated: a request
+// is made "as" one of a few test people. This is not authentication and is never deployed; in AWS identity comes
+// only from the API Gateway authoriser.
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createLocalContext, createRouter, handlers, seedFromDirectory, type HttpRequest, type HttpResponse, type LocalContext, type Clock } from '@acp/core';
+import { WORKSPACE_HEADER } from '@acp/contracts';
+import { createLocalContext, createRouter, handlers, hostedTenancy, type Clock, type HttpRequest, type HttpResponse, type LocalContext, type VerifiedClaims } from '@acp/core';
 
 export const REPO_ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..', '..');
-export const DEFAULTS_DIR = join(REPO_ROOT, 'config', 'defaults');
+/** The made-up organisation used by the interactive demo and by `--demo` (see config/demo/README.md). */
+export const DEMO_CONTENT_DIR = join(REPO_ROOT, 'config', 'demo');
 
-export const DEMO_USERS: Array<{ userId: string; email: string; groups: string[]; label: string }> = [
-  { userId: 'admin', email: 'admin@example.org', groups: ['acp-administrators'], label: 'Administrator' },
-  { userId: 'ceo', email: 'ceo@example.org', groups: ['acp-ceo'], label: 'CEO' },
-  { userId: 'cfo', email: 'cfo@example.org', groups: ['acp-cfo'], label: 'CFO' },
-  { userId: 'cto', email: 'cto@example.org', groups: ['acp-cto'], label: 'CTO' },
-  { userId: 'compliance', email: 'compliance@example.org', groups: ['acp-compliance'], label: 'Compliance' },
-  { userId: 'owner', email: 'owner@example.org', groups: ['acp-agent-owners'], label: 'Owner (business)' },
-  { userId: 'techowner', email: 'techowner@example.org', groups: ['acp-agent-owners'], label: 'Owner (technical)' },
-];
-
-export interface Harness {
-  ctx: LocalContext;
-  handle: (req: HttpRequest) => Promise<HttpResponse>;
-  /** Calls a human API route as a seeded user. */
-  as: (userId: string) => Api;
+/** Someone who can sign in to the local server. */
+export interface LocalPerson {
+  userId: string;
+  displayName: string;
+  email: string;
+  /** False stands for someone who signed up and has not confirmed their address yet. */
+  emailVerified: boolean;
+  title?: string;
+  /** What this person is useful for when trying things out. */
+  note?: string;
 }
+
+/** The test people a fresh local server starts with. None of them belongs to a workspace yet. */
+export const LOCAL_PEOPLE: LocalPerson[] = [
+  { userId: 'alex', displayName: 'Alex Morgan', email: 'alex@example.org', emailVerified: true, note: 'No workspace yet: can create one.' },
+  { userId: 'sam', displayName: 'Sam Rivera', email: 'sam@example.org', emailVerified: true, note: 'No workspace yet: invite sam@example.org, then accept as Sam.' },
+  { userId: 'jordan', displayName: 'Jordan Lee', email: 'jordan@example.org', emailVerified: true, note: 'No workspace yet.' },
+  { userId: 'casey', displayName: 'Casey Wright', email: 'casey@example.org', emailVerified: false, note: 'Address not confirmed: cannot create a workspace or accept an invitation.' },
+];
 
 export interface ApiResult<T = any> {
   status: number;
@@ -35,18 +42,49 @@ export interface Api {
   post<T = any>(path: string, body?: unknown): Promise<ApiResult<T>>;
   patch<T = any>(path: string, body?: unknown): Promise<ApiResult<T>>;
   put<T = any>(path: string, body?: unknown): Promise<ApiResult<T>>;
-  del<T = any>(path: string): Promise<ApiResult<T>>;
+  del<T = any>(path: string, body?: unknown): Promise<ApiResult<T>>;
 }
 
-export async function createHarness(opts: { clock?: Clock; seed?: boolean } = {}): Promise<Harness> {
-  const ctx = createLocalContext({ clock: opts.clock });
-  for (const u of DEMO_USERS) ctx.directory.add(u.userId, u.email, u.groups);
-  if (opts.seed !== false) await seedFromDirectory(ctx, DEFAULTS_DIR);
-  const handle = createRouter(ctx, { handlers });
-  const call = (base: Partial<HttpRequest>) => async (method: string, path: string, body?: unknown): Promise<ApiResult> => {
-    const [p, qs] = path.split('?');
-    const query = Object.fromEntries(new URLSearchParams(qs ?? ''));
-    const res = await handle({ method, path: p!, query, headers: {}, rawBody: body === undefined ? undefined : JSON.stringify(body), ...base });
+export interface Harness {
+  /** The shared (unscoped) context: every workspace lives inside its storage. */
+  root: LocalContext;
+  handle: (req: HttpRequest) => Promise<HttpResponse>;
+  /** Everyone who can sign in, in the order they were added. */
+  people: LocalPerson[];
+  /** Adds someone who can sign in, or changes them (for example to confirm their address). */
+  addPerson(p: LocalPerson): LocalPerson;
+  /** The sign-in details the router sees for a person, or undefined for a stranger. */
+  claimsFor(userId: string): VerifiedClaims | undefined;
+  /** Calls the API as a person, optionally naming the workspace the request is for. */
+  as(userId: string, workspaceId?: string): Api;
+}
+
+export function createHarness(opts: { clock?: Clock; people?: LocalPerson[] } = {}): Harness {
+  const root = createLocalContext({ clock: opts.clock });
+  const handle = createRouter(root, { handlers, tenancy: hostedTenancy() });
+  const people = new Map<string, LocalPerson>();
+  const addPerson = (p: LocalPerson): LocalPerson => {
+    const person = { ...p, email: p.email.trim().toLowerCase() };
+    people.set(person.userId, person);
+    // The directory stands in for the sign-in service: it is the only source of a verified address.
+    root.directory.add(person.userId, person.email, person.emailVerified);
+    return person;
+  };
+  for (const p of opts.people ?? LOCAL_PEOPLE) addPerson(p);
+  const claimsFor = (userId: string): VerifiedClaims | undefined => {
+    const p = people.get(userId);
+    return p ? { sub: p.userId, username: p.userId, email: p.email, token_use: 'access' } : undefined;
+  };
+  const call = async (userId: string, workspaceId: string | undefined, method: string, url: string, body?: unknown): Promise<ApiResult> => {
+    const [path, qs] = url.split('?');
+    const res = await handle({
+      method,
+      path: path!,
+      query: Object.fromEntries(new URLSearchParams(qs ?? '')),
+      headers: workspaceId === undefined ? {} : { [WORKSPACE_HEADER]: workspaceId },
+      rawBody: body === undefined ? undefined : JSON.stringify(body),
+      claims: claimsFor(userId),
+    });
     let parsed: unknown;
     try {
       parsed = JSON.parse(res.body);
@@ -55,18 +93,20 @@ export async function createHarness(opts: { clock?: Clock; seed?: boolean } = {}
     }
     return { status: res.status, body: parsed, text: res.body };
   };
-  const api = (base: () => Partial<HttpRequest>): Api => {
-    const c = (m: string) => (path: string, body?: unknown) => call(base())(m, path, body);
-    return { get: (p) => c('GET')(p), post: c('POST'), patch: c('PATCH'), put: c('PUT'), del: (p) => c('DELETE')(p) } as Api;
-  };
   return {
-    ctx,
+    root,
     handle,
-    as: (userId) =>
-      api(() => {
-        const u = ctx.directory.users.get(userId);
-        if (!u) throw new Error(`unknown demo user ${userId}`);
-        return { claims: { sub: userId, username: userId, email: u.email, token_use: 'access', groups: u.groups } };
-      }),
+    get people() {
+      return [...people.values()];
+    },
+    addPerson,
+    claimsFor,
+    as: (userId, workspaceId) => ({
+      get: (p) => call(userId, workspaceId, 'GET', p),
+      post: (p, b) => call(userId, workspaceId, 'POST', p, b),
+      patch: (p, b) => call(userId, workspaceId, 'PATCH', p, b),
+      put: (p, b) => call(userId, workspaceId, 'PUT', p, b),
+      del: (p, b) => call(userId, workspaceId, 'DELETE', p, b),
+    }),
   };
 }

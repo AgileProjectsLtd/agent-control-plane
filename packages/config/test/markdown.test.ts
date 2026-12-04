@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseMarkdownDocument, ConfigParseError, toMarkdown, validateMarkdown, validateSnapshot, loadConfigDirectory, canonicalJson } from '../src/index';
 
@@ -70,30 +71,34 @@ describe('schema validation', () => {
     expect(validateMarkdown(ok('kind: Script\nschemaVersion: 1')).issues[0]!.path).toBe('/kind');
   });
   it('rejects document kinds that are no longer part of the product', () => {
-    for (const kind of ['PolicySet', 'ToolCatalogue', 'EvaluationTemplate', 'AgentPermissions', 'PermissionsBoundary', 'Release']) {
+    for (const kind of ['PolicySet', 'ToolCatalogue', 'EvaluationTemplate', 'UseCasePermissions', 'PermissionsBoundary', 'Release']) {
       expect(validateMarkdown(ok(`kind: ${kind}\nschemaVersion: 1`)).issues[0]!.path).toBe('/kind');
     }
   });
 });
 
-describe('shipped defaults', () => {
-  const dir = join(__dirname, '../../../config/defaults');
-  const loaded = loadConfigDirectory(dir);
-  it('all default documents validate', () => {
+describe('shipped demo content', () => {
+  const loaded = loadConfigDirectory(join(__dirname, '../../../config/demo'));
+  const workspace = new Map([...loaded.documents].filter(([, d]) => d.kind !== 'ScenarioProfile'));
+  it('every document validates', () => {
     expect(loaded.errors).toEqual([]);
-    expect([...loaded.documents.keys()].sort()).toEqual(['budgets', 'dashboard.ceo', 'dashboard.cfo', 'dashboard.compliance', 'dashboard.cto', 'deployment', 'models', 'organisation', 'roles']);
+    expect([...workspace.keys()].sort()).toEqual(['budgets', 'organisation', 'rules']);
+    expect([...loaded.documents.keys()].filter((id) => !workspace.has(id)).every((id) => id.startsWith('scenario.'))).toBe(true);
+    expect([...loaded.templates.keys()].every((id) => id.startsWith('use-case-card.'))).toBe(true);
   });
-  it('default snapshot has referential integrity including the agent card template', () => {
-    const card = loaded.templates.get('agent-card.invoice-review')!;
-    expect(validateSnapshot(loaded.documents, [card.data as never])).toEqual([]);
+  it('keeps the text of each file exactly as written', () => {
+    expect(loaded.sources.get('organisation')).toBe(readFileSync(join(__dirname, '../../../config/demo/organisation.md'), 'utf8'));
+    expect(loaded.sources.size).toBe(loaded.documents.size + loaded.templates.size);
   });
-  it('detects dangling references', () => {
-    const card = { ...(loaded.templates.get('agent-card.invoice-review')!.data as Record<string, unknown>), budgetRef: 'nope', modelRefs: ['ghost'] };
-    const issues = validateSnapshot(loaded.documents, [card as never]);
-    expect(issues.map((i) => i.message)).toEqual(expect.arrayContaining(['dangling budget reference "nope"', 'dangling model reference "ghost"']));
+  it('the organisation, limits, rules and cards agree with each other', () => {
+    expect(validateSnapshot(workspace, [...loaded.templates.values()].map((d) => d.data as never))).toEqual([]);
+  });
+  it('detects a card for a business unit that does not exist', () => {
+    const card = { ...(loaded.templates.get('use-case-card.invoice-matching')!.data as Record<string, unknown>), businessUnitId: 'nope' };
+    expect(validateSnapshot(workspace, [card as never]).map((i) => i.message)).toEqual(['unknown business unit "nope"']);
   });
   it('detects missing required documents', () => {
-    const docs = new Map(loaded.documents);
+    const docs = new Map(workspace);
     docs.delete('budgets');
     expect(validateSnapshot(docs).map((i) => i.message)).toContain('required document "budgets" is missing');
   });

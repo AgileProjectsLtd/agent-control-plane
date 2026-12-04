@@ -1,24 +1,31 @@
 # Interactive demo
 
-The opt-in interactive demo lets anonymous visitors use the **real** ACP console and API against a fictional company
-with 16 register entries and 30 days of history, each visitor in a private, short-lived workspace. Nothing in a normal
-installation enables it.
+The opt-in interactive demo lets anonymous visitors use the **real** console and API as the people of a made-up
+organisation, each visitor in a private, short-lived copy. Nothing in a normal installation enables it.
 
-Everything in it is fictional: the company, the people, the entries, the models and their prices, the activity and
-cost figures and the benefits. The history is generated once from seeded `ScenarioProfile` documents and written as
-daily activity summaries labelled `synthetic-demo`. There is no model, no real inference, no email, no external call
-and no customer data.
+The organisation is **Riverbend Health**, a regional hospital and aged-care provider with about 2,000 staff. Its
+register holds 15 AI use cases of the kinds such an organisation meets: an office assistant, features inside clinical
+and rostering systems, things built in-house, a retired pilot, and public tools staff use without approval. They are
+at every stage from idea to retired, with approvals signed and waiting, monthly budgets, up to two years of monthly
+usage and cost, and benefits claimed and validated.
 
-**The demo is a fixed picture, not a simulation.** Its clock stands at one date (`virtualEpoch` in
-[`config/demo/seed.json`](../config/demo/seed.json)), shown as "as of" in the console. A visitor can switch between
-the four views, register and activate an entry, suspend one and validate a benefit, and see the register, audit
-trail and figures respond, but no new activity arrives. A live simulation is planned and not built.
+Everything in it is made up: the organisation, the people, the suppliers other than the two widely known products it
+names, the figures and the benefits. Nothing in it describes how any real product performs or what it costs. Monthly
+figures are generated from seeded `ScenarioProfile` documents and stored with the source `synthetic-demo`, which the
+views label. There is no model, no real inference, no email, no external call and no customer data.
+
+**The demo is a fixed picture, not a simulation.** It is built as of the moment the function starts, shown as "as of"
+in the console, and no new figures arrive. A visitor can act as six people (chief executive, finance lead, IT lead,
+compliance lead, the owner of a use case, and the workspace administrator) and do what each may do in the product:
+register and assess a use case, ask for and sign an approval, pause one, switch a rule, change a budget, record a
+month's figures, validate a benefit. The register, flags, views and audit trail respond. Creating or deleting
+workspaces, invitations and changing members are switched off in the demo.
 
 The hosted demo at agentcontrolplane.app/demo still runs the earlier design of the project, not this code. This
 version of the demo has been run locally only and **has not been deployed or load-tested on AWS**.
 
-The console header shows a persistent "Demo" marker (the full notice is its tooltip and accessible text), the role
-selector (CEO by default), the date the figures are as of, a short tour and "Start fresh", which resets the workspace.
+The console header shows a persistent "Demo" marker (the full notice is its tooltip and accessible text), who the
+visitor is acting as, the date the figures are as of, and "Start fresh", which gives the visitor a new copy.
 
 ## Run it locally
 
@@ -28,29 +35,32 @@ pnpm dev -- --interactive-demo
 ```
 
 The server listens on `http://127.0.0.1:8787/` (`--port` to change). `pnpm dev -- --interactive-demo --base-path /demo`
-emulates [path-prefix hosting](#serve-under-a-path-of-an-existing-site).
+emulates [path-prefix hosting](#serve-under-a-path-of-an-existing-site). `pnpm dev -- --demo` instead runs the product
+as a customer meets it, with Riverbend Health as a ready-made workspace beside sign-up, invitations and a second
+workspace; see [`scripts/local/README.md`](../scripts/local/README.md).
 
 ## How it works
 
 The demo code is [`packages/demo`](../packages/demo/src) (the same handlers, role checks and services as the product),
-the fictional company is [`config/demo`](../config/demo) (`ScenarioProfile` documents are rejected outside demo
-installations), and one `services/demo-api` Lambda serves all visitors with that content embedded at build time. The
-stack is a separate CDK app (`infra/cdk/bin/demo.ts`, `infra/cdk/lib/demo-stack.ts`) that the product app never
-references.
+the organisation is [`config/demo`](../config/demo) (`ScenarioProfile` documents and the `synthetic-demo` source are
+refused everywhere else), and one `services/demo-api` Lambda serves all visitors with that content embedded at build
+time. The stack is a separate CDK app (`infra/cdk/bin/demo.ts`, `infra/cdk/lib/demo-stack.ts`) that the product app
+never references.
 
 ![A visitor's browser reaches CloudFront, which serves the console build from a private S3 bucket and sends /api/* and /demo/* to an HTTP API with no authorizer; one demo-api Lambda serves every visitor and keeps each visitor's workspace in DynamoDB and S3.](images/demo-architecture.svg)
 
-- **Baseline.** The fictional company is built once per function instance, through the product's own services, and
-  copied into each new visitor's workspace.
-- **Isolation.** One shared installation, no per-visitor stacks, roles or processes. The storage layer prefixes every
-  key, index and pagination cursor with the visitor's workspace scope, so every data path is scoped.
+- **Baseline.** Riverbend Health is built once per function instance by calling the product's own services in the
+  order the events would have happened (register, assess, request, sign, go live, review), so approvals, flags and
+  the audit trail are in the state a real workspace would reach. It is then copied into each new visitor's copy.
+- **Isolation.** One shared installation, no per-visitor stacks, roles or processes. Each visitor's copy is a
+  workspace inside the visitor's own storage scope: every key, index and pagination cursor carries that scope, so
+  every data path is scoped.
 - **Sessions.** An opaque high-entropy token in an `HttpOnly; Secure; SameSite=Strict` cookie; only its SHA-256 is
-  stored, and workspace and role are resolved server-side per request. Mutations need a CSRF header token and an
+  stored, and the copy and the person are resolved server-side per request. Changes need a CSRF header token and an
   allowed `Origin`. Sessions end after 30 minutes idle or 2 hours in total; DynamoDB TTL and an S3 lifecycle rule
   then delete the data.
-- **Roles.** Visitors switch between four fictional users (CEO, CFO, CTO, Compliance); switches are audited and no one
-  can become an administrator. Product installations have no role switching or anonymous endpoints: demo routes are
-  not in the product route table.
+- **People.** Visitors switch between six made-up members of the workspace, one for each role; switches are audited.
+  The product has no switching of people and no anonymous endpoints: demo routes are not in the product route table.
 
 ## Deploy a demo installation
 
@@ -111,9 +121,9 @@ relying on these.
 
 | Operation | Storage operations |
 |---|---|
-| New workspace (copy of the baseline) | ~2,150 writes (2,147 items) + 41 S3 objects |
-| Register list | ~6 reads |
-| CEO dashboard view | ~40 reads |
+| New visitor (a copy of the baseline) | ~460 (450 items and 21 objects written) |
+| Register list | ~10 reads |
+| Chief executive's view | ~12 reads |
 
 DynamoDB on-demand requests dominate, then Lambda duration, API Gateway requests and CloudFront transfer. There are no
 idle processes and no model charges. Use current regional prices; this page quotes none.

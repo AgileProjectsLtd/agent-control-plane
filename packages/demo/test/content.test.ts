@@ -1,103 +1,144 @@
-// Validates the fictional interactive-demo content in config/demo.
-import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+// SPDX-License-Identifier: Apache-2.0
+// The demo content files: each one is valid, they fit together, and nothing in them could be taken for real data.
+import { mkdtempSync, cpSync, writeFileSync, rmSync, readFileSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadConfigDirectory, validateSnapshot } from '@acp/config';
-import type { AgentCardDocument, BudgetsDocument, ModelCatalogueDocument, ScenarioProfileDocument } from '@acp/contracts';
+import { afterAll, describe, expect, it } from 'vitest';
+import { validateMarkdown } from '@acp/config';
+import { BUILTIN_ROLES, DEMO_ROLES, USE_CASE_TYPES } from '@acp/contracts';
+import { checkDemoContent, loadDemoContent, personaId, type DemoContent } from '../src/index';
+import { CONTENT_DIR, content } from './helpers';
 
-const ROOT = join(__dirname, '../../..');
-const DEMO = join(ROOT, 'config/demo');
-const loaded = loadConfigDirectory(DEMO);
-const cards = [...loaded.templates.values()].map((d) => d.data as unknown as AgentCardDocument);
-const profiles = [...loaded.documents.values()].filter((d) => d.kind === 'ScenarioProfile').map((d) => d.data as unknown as ScenarioProfileDocument);
-const people = JSON.parse(readFileSync(join(DEMO, 'people.json'), 'utf8')) as Array<{ userId: string; groups: string[]; demoActor: boolean }>;
-const seed = JSON.parse(readFileSync(join(DEMO, 'seed.json'), 'utf8'));
-const models = loaded.documents.get('models')!.data as unknown as ModelCatalogueDocument;
-const budgets = loaded.documents.get('budgets')!.data as unknown as BudgetsDocument;
-const ACTORS = ['demo-ceo', 'demo-cfo', 'demo-cto', 'demo-compliance'];
+const copy = (): DemoContent => structuredClone(content());
+const problemsAfter = (change: (c: DemoContent) => void) => {
+  const c = copy();
+  change(c);
+  return checkDemoContent(c).join('\n');
+};
 
-describe('interactive demo content', () => {
-  it('every document validates and the snapshot has referential integrity', () => {
-    expect(loaded.errors).toEqual([]);
-    expect(validateSnapshot(loaded.documents, cards).filter((i) => i.severity === 'error')).toEqual([]);
-    expect((loaded.documents.get('deployment')!.data as { demoMode: boolean }).demoMode).toBe(true);
-  });
-
-  it('has exactly 16 agents with matching scenario profiles', () => {
-    expect(cards).toHaveLength(16);
-    expect(profiles).toHaveLength(16);
-    expect(new Set(cards.map((c) => c.id)).size).toBe(16);
-    expect(profiles.map((p) => p.agentId).sort()).toEqual(cards.map((c) => c.id).sort());
-  });
-
-  it('profiles only use a model that is on the Agent Card and in the model list', () => {
-    const modelIds = new Set(models.models.map((m) => m.id));
-    for (const p of profiles) {
-      const card = cards.find((c) => c.id === p.agentId)!;
-      expect(modelIds.has(p.model.primary), `${p.agentId}: ${p.model.primary}`).toBe(true);
-      expect(card.modelRefs, `${p.agentId}: ${p.model.primary}`).toContain(p.model.primary);
-      expect(p.history.days, p.agentId).toBe(30);
-    }
-  });
-
-  it('models are fictional', () => {
-    for (const m of models.models) {
-      expect(m.provider).toBe('synthetic-demo');
-      expect(m.modelId).toMatch(/^fictional\./);
-      expect(m.originJurisdiction).toMatch(/^(X[A-Z]|unknown)$/);
-    }
-    expect(models.models.some((m) => m.originJurisdiction === 'unknown')).toBe(true);
-    expect(new Set(models.models.map((m) => m.weightAvailability))).toEqual(new Set(['open', 'closed', 'unknown']));
-  });
-
-  it('owners exist and are never one of the four demo actors', () => {
-    const ids = new Set(people.map((p) => p.userId));
-    for (const a of ACTORS) expect(ids.has(a)).toBe(true);
-    for (const c of cards) {
-      for (const o of [c.businessOwnerUserId, c.technicalOwnerUserId]) {
-        expect(ids.has(o!), `${c.id}: ${o}`).toBe(true);
-        expect(ACTORS).not.toContain(o);
+describe('demo content files', () => {
+  it('every Markdown file is a valid document of the kind its directory holds', () => {
+    for (const [dir, kind] of [['use-cases', 'UseCaseCard'], ['scenarios', 'ScenarioProfile']] as const) {
+      const files = readdirSync(join(CONTENT_DIR, dir)).filter((f) => f.endsWith('.md'));
+      expect(files.length).toBeGreaterThan(5);
+      for (const f of files) {
+        const r = validateMarkdown(readFileSync(join(CONTENT_DIR, dir, f), 'utf8'));
+        expect(r.issues.filter((i) => i.severity === 'error'), `${dir}/${f}`).toEqual([]);
+        expect(r.document!.kind, `${dir}/${f}`).toBe(kind);
+        expect(`${(r.document!.data as { id: string }).id}.md`, `${dir}/${f} is named after its id`).toBe(f);
       }
-      expect(c.businessOwnerUserId).not.toBe(c.technicalOwnerUserId);
     }
-    for (const p of people.filter((x) => ACTORS.includes(x.userId))) expect(p.groups).toEqual([`acp-${p.userId.slice(5)}`]);
-  });
-
-  it('demo roles are byte-for-byte the product default roles', () => {
-    expect(readFileSync(join(DEMO, 'config/roles.md'), 'utf8')).toBe(readFileSync(join(ROOT, 'config/defaults/roles.md'), 'utf8'));
-  });
-
-  it('includes the degraded agent and entries whose work is reviewed by a person', () => {
-    expect(profiles.filter((p) => p.probabilities.technical < 80).map((p) => p.agentId)).toEqual(['it-service-desk']);
-    const reviewed = profiles.filter((p) => (p.probabilities.humanReview ?? 0) > 0).map((p) => p.agentId);
-    expect(reviewed).toEqual(expect.arrayContaining(['sales-proposal-assistant', 'accounts-receivable']));
-    expect(reviewed.length).toBeLessThan(profiles.length);
-  });
-
-  it('every card references an existing budget', () => {
-    const ids = new Set((budgets.budgets ?? []).map((b) => b.id));
-    for (const c of cards) expect(ids.has(c.budgetRef!), c.id).toBe(true);
-  });
-
-  it('seed plan references real agents, owners and valid benefit states', () => {
-    const agentIds = new Set(cards.map((c) => c.id));
-    expect(seed.virtualEpoch).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
-    expect(Object.keys(seed).sort()).toEqual(['benefits', 'notes', 'virtualEpoch']);
-    const owners = new Set(people.filter((p) => !p.demoActor).map((p) => p.userId));
-    for (const b of seed.benefits) {
-      expect(agentIds.has(b.agentId)).toBe(true);
-      expect(owners.has(b.createdBy)).toBe(true);
-      expect(['claimed', 'validated', 'realised', 'correction_requested']).toContain(b.state);
-      if (b.type === 'revenue_uplift' && b.unitValueMicroUsd !== null) expect(b.marginPercent).toBeGreaterThan(0);
-      if (b.validatedBy) expect(b.validatedBy).not.toBe(b.createdBy);
+    for (const [f, kind] of [['organisation.md', 'Organisation'], ['rules.md', 'Rules'], ['budgets.md', 'Budgets']] as const) {
+      expect(validateMarkdown(readFileSync(join(CONTENT_DIR, f), 'utf8')).document!.kind).toBe(kind);
     }
-    expect(seed.benefits.some((b: { state: string }) => b.state === 'correction_requested')).toBe(true);
-    expect(seed.benefits.some((b: { type: string }) => b.type === 'capacity_released')).toBe(true);
   });
 
-  it('contains no real-looking email addresses', () => {
-    const all = [...loaded.documents.values(), ...loaded.templates.values()].map((d) => JSON.stringify(d.data)).join('\n') + JSON.stringify(people) + JSON.stringify(seed);
-    const emails = all.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) ?? [];
-    expect(emails.filter((e) => !/@example\.(org|com)$/.test(e))).toEqual([]);
+  it('loads as a made-up Australian health provider and fits together', () => {
+    const c = content();
+    expect(checkDemoContent(c)).toEqual([]);
+    expect(c.organisation).toMatchObject({ name: 'Riverbend Health', currency: 'AUD' });
+    expect(c.organisation.businessUnits.map((b) => b.name)).toEqual(['Hospital services', 'Aged care', 'Pathology', 'Corporate services']);
+    expect(c.cards.length).toBeGreaterThanOrEqual(12);
+  });
+
+  it('has unique ids, a card for every scenario and steps for every card', () => {
+    const c = content();
+    const ids = c.cards.map((x) => x.card.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const p of c.profiles) {
+      expect(ids, `scenario ${p.id}`).toContain(p.useCaseId);
+      expect(p.id).toBe(p.useCaseId);
+    }
+    expect(new Set(c.profiles.map((p) => p.useCaseId)).size).toBe(c.profiles.length);
+    expect(c.seed.useCases.map((u) => u.id).sort()).toEqual([...ids].sort());
+    expect(new Set(c.seed.benefits.map((b) => b.attributionRef)).size).toBe(c.seed.benefits.length);
+  });
+
+  it('covers every kind of use case and uses real product names only where they are household names', () => {
+    const c = content();
+    expect(new Set(c.cards.map((x) => x.card.type))).toEqual(new Set(USE_CASE_TYPES));
+    const real = c.cards.filter((x) => ['Microsoft', 'OpenAI'].includes(x.card.provider)).map((x) => x.card.product);
+    expect(real.sort()).toEqual(['ChatGPT', 'Microsoft 365 Copilot']);
+    for (const { card } of c.cards) expect(card.tags, card.id).toEqual(expect.arrayContaining(['demo', 'fictional']));
+  });
+
+  it('has one fictional person to act as for each role, and only reserved example addresses', () => {
+    const c = content();
+    expect(DEMO_ROLES).toEqual(BUILTIN_ROLES);
+    for (const role of DEMO_ROLES) expect(c.people.find((p) => p.userId === personaId(role))?.roles, role).toEqual([role]);
+    for (const p of c.people) expect(p.email, p.userId).toMatch(/@riverbend\.example$/);
+    const text = JSON.stringify(c);
+    expect(text.match(/[A-Za-z0-9._-]+@[A-Za-z0-9.-]+/g)!.every((e) => e.endsWith('@riverbend.example'))).toBe(true);
+    // Card owners are members of the workspace, and the "Use-case owner" persona owns some of them.
+    const owned = c.cards.filter((x) => x.card.ownerEmail === c.people.find((p) => p.userId === 'demo-owner')!.email);
+    expect(owned.length).toBeGreaterThanOrEqual(2);
+    expect(c.cards.filter((x) => !x.card.ownerEmail).map((x) => x.card.id)).toEqual(['online-translation']);
+  });
+
+  it('is plain data, so the Lambda bundle can embed it as JSON', () => {
+    expect(JSON.parse(JSON.stringify(content()))).toEqual(content());
+  });
+});
+
+describe('checkDemoContent', () => {
+  it.each([
+    ['a scenario without a card', (c: DemoContent) => void (c.profiles[0]!.useCaseId = 'no-such-thing'), 'no use case called no-such-thing'],
+    ['two scenarios for one card', (c: DemoContent) => void c.profiles.push({ ...c.profiles[0]! }), 'more than one profile'],
+    ['a scenario reaching too far back', (c: DemoContent) => void (c.profiles[0]!.months = 24, (c.seed.activity = { [c.profiles[0]!.useCaseId]: { endsMonthsAgo: 2 } })), 'reach further back'],
+    ['activity for a use case with no scenario', (c: DemoContent) => void (c.seed.activity = { 'staff-policy-assistant': { endsMonthsAgo: 1 } }), 'has no scenario profile'],
+    ['a card in an unknown business unit', (c: DemoContent) => void (c.cards[0]!.card.businessUnitId = 'marketing'), 'unknown business unit marketing'],
+    ['a card owned by a stranger', (c: DemoContent) => void (c.cards[0]!.card.ownerEmail = 'someone@riverbend.example'), 'is not in people.json'],
+    ['a budget for an unknown use case', (c: DemoContent) => void c.budgets.useCases!.push({ useCaseId: 'ghost', monthlyLimitMicros: 1 }), 'budgets.md: no use case called ghost'],
+    ['a missing persona', (c: DemoContent) => void (c.people = c.people.filter((p) => p.userId !== 'demo-cfo')), 'demo-cfo is missing'],
+    ['a persona with a second role', (c: DemoContent) => void c.people.find((p) => p.userId === 'demo-ceo')!.roles.push('administrator'), 'must hold the role ceo and no other'],
+    ['a real-looking address', (c: DemoContent) => void (c.people[0]!.email = 'helen@riverbend.invalid'), 'ending in .example'],
+    ['a duplicated person', (c: DemoContent) => void c.people.push({ ...c.people[0]! }), 'appears twice'],
+    ['an unknown role', (c: DemoContent) => void (c.people[6]!.roles = ['auditor' as never]), 'needs roles from'],
+    ['a founder who is not an administrator', (c: DemoContent) => void (c.seed.workspace.founder = 'demo-ceo'), 'must be a person who is an administrator'],
+    ['a card with no steps', (c: DemoContent) => void c.seed.useCases.pop(), 'no steps for'],
+    ['steps for an unknown card', (c: DemoContent) => void c.seed.useCases.push({ id: 'ghost', steps: [{ do: 'register', daysAgo: 5, by: 'demo-cto' }] }), 'seed.json: no use case called ghost'],
+    ['a timeline that does not start with registration', (c: DemoContent) => void c.seed.useCases[0]!.steps.shift(), 'must start with exactly one register step'],
+    ['steps out of order', (c: DemoContent) => void (c.seed.useCases[0]!.steps[1]!.daysAgo = 9999), 'happens before the step in front of it'],
+    ['a step before the workspace exists', (c: DemoContent) => void (c.seed.useCases[0]!.steps[0]!.daysAgo = 5000), 'happens before the workspace exists'],
+    ['a step by a stranger', (c: DemoContent) => void (c.seed.useCases[0]!.steps[0]!.by = 'nobody'), 'who is not in people.json'],
+    ['a step in the future', (c: DemoContent) => void (c.seed.useCases[0]!.steps.at(-1)!.daysAgo = 0), 'needs daysAgo of 1 or more'],
+    ['a benefit validated by its author', (c: DemoContent) => void (c.seed.benefits.find((b) => b.state === 'validated')!.decidedBy = c.seed.benefits.find((b) => b.state === 'validated')!.createdBy), 'decided by a Finance lead other than'],
+    ['a benefit decided before it was entered', (c: DemoContent) => void (c.seed.benefits.find((b) => b.state === 'validated')!.decidedDaysAgo = 400), 'decided after it is entered'],
+    ['a benefit realised before it was validated', (c: DemoContent) => void (c.seed.benefits.find((b) => b.state === 'realised')!.realisedDaysAgo = 400), 'confirmed as realised after'],
+    ['a benefit entered before its use case exists', (c: DemoContent) => void (c.seed.benefits[0]!.createdDaysAgo = 5000), 'entered after its use case is registered'],
+    ['a benefit sent back without a reason', (c: DemoContent) => void delete c.seed.benefits.find((b) => b.state === 'correction_requested')!.comment, 'say why it was sent back'],
+    ['a reused benefit reference', (c: DemoContent) => void (c.seed.benefits[1]!.attributionRef = c.seed.benefits[0]!.attributionRef), 'appears twice'],
+    ['a budget set before its use case exists', (c: DemoContent) => void (c.seed.workspace.budgetsDaysAgo = 600), 'registered after the budgets are set'],
+  ])('reports %s', (_name, change, expected) => {
+    expect(problemsAfter(change)).toContain(expected);
+  });
+});
+
+describe('loadDemoContent', () => {
+  const dirs: string[] = [];
+  const scratch = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'acp-demo-content-'));
+    dirs.push(dir);
+    cpSync(CONTENT_DIR, dir, { recursive: true });
+    return dir;
+  };
+  afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
+
+  it('names the file and the problem when a document is invalid', () => {
+    const dir = scratch();
+    writeFileSync(join(dir, 'use-cases', 'broken.md'), '---\nkind: UseCaseCard\nschemaVersion: 1\nid: broken\n---\n');
+    expect(() => loadDemoContent(dir)).toThrow(/invalid demo content: use-cases\/broken\.md/);
+  });
+
+  it('refuses a directory with a settings document missing', () => {
+    const dir = scratch();
+    rmSync(join(dir, 'rules.md'));
+    expect(() => loadDemoContent(dir)).toThrow('invalid demo content: rules.md is missing');
+  });
+
+  it('refuses content whose parts do not fit together', () => {
+    const dir = scratch();
+    rmSync(join(dir, 'use-cases', 'website-chatbot-pilot.md'));
+    expect(() => loadDemoContent(dir)).toThrow(/no use case called website-chatbot-pilot/);
   });
 });

@@ -6,7 +6,7 @@ export interface DemoHttpRequest {
   method: string;
   path: string;
   query: Record<string, string | undefined>;
-  /** Lower-case header names. `cookie` and `origin` are used; identity headers are ignored. */
+  /** Lower-case header names. `cookie`, `origin`, the CSRF header and the workspace header are used; identity headers are ignored. */
   headers: Record<string, string | undefined>;
   rawBody?: string;
   requestId?: string;
@@ -21,7 +21,7 @@ export interface DemoHttpResponse {
 }
 
 export interface DemoAppOptions {
-  /** Shared (unscoped) storage. All workspace data is scoped inside it. */
+  /** Shared storage. Each visitor's data lives in its own scope inside it. */
   store: TableStore;
   blobs: BlobStore;
   log: Logger;
@@ -35,6 +35,6 @@ export interface DemoAppOptions {
   /** Operator kill switch: when true, no new sessions and no requests beyond reading the session. */
   killSwitch?: () => Promise<boolean> | boolean;
   limits?: Partial<typeof import('@acp/contracts').DEMO_LIMITS>;
-  /** Real clock (sessions, expiry, rate limits). Workspace figures use the fixed baseline date. */
+  /** The clock (sessions, expiry, rate limits and the visitor's workspace). Defaults to the real time. */
   now?: () => Date;
 }

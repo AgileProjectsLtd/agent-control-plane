@@ -7,28 +7,20 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadConfigDirectory } from '@acp/config';
 import { DEMO_LAMBDA_ENTRIES, LAMBDA_ENTRIES } from '../infra/cdk/lib/lambda-entries';
-import { loadDemoContent } from '@acp/demo';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const outRoot = join(root, 'dist', 'lambdas');
-
-export function bundledDefaults(): { documents: Array<{ docId: string; markdown: string }> } {
-  const loaded = loadConfigDirectory(join(root, 'config', 'defaults'));
-  if (loaded.errors.length) throw new Error(`invalid default configuration: ${JSON.stringify(loaded.errors)}`);
-  return { documents: [...loaded.documents.values()].map((d) => ({ docId: d.docId, markdown: loaded.sources.get(d.docId)! })).sort((a, b) => a.docId.localeCompare(b.docId)) };
-}
 
 async function main() {
   const only = process.argv.slice(2);
   rmSync(outRoot, { recursive: true, force: true });
   const manifest: Record<string, { sha256: string; bytes: number }> = {};
-  const defaults = JSON.stringify(bundledDefaults(), null, 2);
-  // Demo content (config/demo) is validated and embedded only into the demo bundle.
-  const demoContent = JSON.stringify(loadDemoContent(join(root, 'config', 'demo')));
-  for (const e of [...LAMBDA_ENTRIES, ...DEMO_LAMBDA_ENTRIES]) {
-    if (only.length && !only.includes(e.name)) continue;
+  const wanted = [...LAMBDA_ENTRIES, ...DEMO_LAMBDA_ENTRIES].filter((e) => !only.length || only.includes(e.name));
+  // Demo content (config/demo) is validated and embedded only into the demo bundle; the demo package is not even
+  // loaded when only the product's own functions are built (`tsx scripts/build-lambdas.ts api ops housekeeping`).
+  const demoContent = wanted.some((e) => 'embedDemoContent' in e) ? JSON.stringify((await import('@acp/demo')).loadDemoContent(join(root, 'config', 'demo'))) : '';
+  for (const e of wanted) {
     const outdir = join(outRoot, e.name);
     mkdirSync(outdir, { recursive: true });
     await build({
@@ -44,7 +36,6 @@ async function main() {
       logLevel: 'warning',
       banner: { js: "import { createRequire as __acpCreateRequire } from 'node:module';\nconst require = __acpCreateRequire(import.meta.url);" },
     });
-    if (e.embedDefaults) writeFileSync(join(outdir, 'defaults.json'), defaults);
     if ('embedDemoContent' in e && e.embedDemoContent) writeFileSync(join(outdir, 'demo-content.json'), demoContent);
     const code = readFileSync(join(outdir, 'index.mjs'));
     manifest[e.name] = { sha256: createHash('sha256').update(code).digest('hex'), bytes: code.length };

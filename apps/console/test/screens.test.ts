@@ -1,0 +1,249 @@
+// SPDX-License-Identifier: Apache-2.0
+// The decisions screens make before they draw anything: what the next step is, whose turn it is, and what a
+// typed figure becomes when it is sent.
+import { describe, expect, it } from 'vitest';
+import type { ApprovalRecord, BenefitRecord } from '@acp/contracts';
+import { ApiError } from '../src/api';
+import { budgetTone, figuresOf, monthBody } from '../src/components/ActivityPanel';
+import { waitingForMe, requestTitle } from '../src/components/ApprovalCard';
+import { benefitBody, benefitFormFrom, benefitWorth, emptyBenefit, newReference } from '../src/components/BenefitPanel';
+import { problemText } from '../src/errors';
+import { groupApprovals } from '../src/pages/Approvals';
+import { reasonText } from '../src/pages/Audit';
+import { limitFrom } from '../src/pages/CostValue';
+import { wideWidgets } from '../src/pages/Overview';
+import { organisationBody, unitReference } from '../src/pages/Settings';
+import { nextAction, stepIndex } from '../src/pages/UseCaseDetail';
+import { attention } from '../src/pages/UseCases';
+
+describe('the next sensible step for a use case', () => {
+  const at = (state: string, approval = 'none', extra: object = {}) => nextAction({ state, approval, reviewDue: false, ...extra } as never);
+
+  it('walks idea → assessed → approved → live', () => {
+    expect(at('idea')).toBe('assess');
+    expect(at('assessed')).toBe('ask-approval');
+    expect(at('assessed', 'rejected')).toBe('ask-approval');
+    expect(at('assessed', 'pending')).toBeNull();
+    expect(at('approved', 'approved')).toBe('go-live');
+    expect(at('live', 'approved')).toBeNull();
+  });
+
+  it('asks for approval of something already in use, or changed to something riskier since it was approved', () => {
+    expect(at('live', 'none')).toBe('ask-approval');
+    expect(at('live', 'lapsed', { approvalCurrent: false })).toBe('ask-approval');
+    expect(at('assessed', 'lapsed', { approvalCurrent: false })).toBe('ask-approval');
+    // A change that did not make it riskier leaves the approval standing.
+    expect(at('live', 'approved', { approvalCurrent: false })).toBeNull();
+    expect(at('approved', 'approved', { approvalCurrent: false })).toBe('go-live');
+    expect(at('live', 'pending')).toBeNull();
+  });
+
+  it('resumes a paused use case and leaves a retired one alone', () => {
+    expect(at('paused', 'approved')).toBe('resume');
+    expect(at('retired', 'approved', { reviewDue: true })).toBeNull();
+  });
+
+  it('puts confirming an entry first when it is due for review', () => {
+    expect(at('live', 'approved', { reviewDue: true })).toBe('review');
+    expect(at('idea', 'none', { reviewDue: true })).toBe('review');
+  });
+
+  it('places paused and retired after live on the path', () => {
+    expect(['idea', 'assessed', 'approved', 'live', 'paused', 'retired'].map((s) => stepIndex(s as never))).toEqual([0, 1, 2, 3, 3, 3]);
+  });
+
+  it('lists what needs attention in the register', () => {
+    const flag = (exception: boolean) => ({ ruleId: 'owner_required' as const, message: 'x', exception });
+    expect(attention({ flags: [flag(false), flag(false)], reviewDue: true, approval: 'pending', state: 'live' })).toEqual(['Flagged by 2 rules', 'Awaiting approval', 'Due for review']);
+    expect(attention({ flags: [flag(true)], reviewDue: false, approval: 'lapsed', approvalCurrent: false, state: 'live' })).toEqual(['Needs approving again']);
+    expect(attention({ flags: [], reviewDue: false, approval: 'approved', approvalCurrent: false, state: 'live' })).toEqual([]);
+    expect(attention({ flags: [], reviewDue: false, approval: 'approved', approvalCurrent: true, state: 'live' })).toEqual([]);
+  });
+});
+
+describe('whose turn an approval request is', () => {
+  const request = (over: Partial<ApprovalRecord>): ApprovalRecord => ({ approvalId: 'apr_1', useCaseId: 'u', useCaseName: 'Triage notes', kind: 'use_case', state: 'pending', requestedBy: 'u-owner', requestedAt: '2026-11-02T10:00:00Z', signoffs: [{ role: 'cto' }, { role: 'compliance' }], cardHash: 'h', ...over });
+
+  it('is mine only while a role I hold has not signed', () => {
+    expect(waitingForMe(request({}), ['compliance'], true)).toBe(true);
+    expect(waitingForMe(request({ signoffs: [{ role: 'cto' }, { role: 'compliance', decision: 'approve' }] }), ['compliance'], true)).toBe(false);
+    expect(waitingForMe(request({}), ['cfo'], true)).toBe(false);
+    expect(waitingForMe(request({ state: 'approved' }), ['cto'], true)).toBe(false);
+    // A role that does not sign off anything is never asked.
+    expect(waitingForMe(request({}), ['cto'], false)).toBe(false);
+  });
+
+  it('shows what is waiting for me first, then the rest, then what was decided, newest first', () => {
+    const all = [
+      request({ approvalId: 'old-mine', requestedAt: '2026-10-01T00:00:00Z' }),
+      request({ approvalId: 'theirs', signoffs: [{ role: 'cfo' }] }),
+      request({ approvalId: 'done', state: 'rejected' }),
+      request({ approvalId: 'new-mine', requestedAt: '2026-11-20T00:00:00Z' }),
+      request({ approvalId: 'gone', state: 'withdrawn', requestedAt: '2026-11-25T00:00:00Z' }),
+    ];
+    const g = groupApprovals(all, { userId: 'u-it', roles: ['cto'], canDecide: true });
+    expect(g.mine.map((a) => a.approvalId)).toEqual(['new-mine', 'old-mine']);
+    expect(g.others.map((a) => a.approvalId)).toEqual(['theirs']);
+    expect(g.decided.map((a) => a.approvalId)).toEqual(['gone', 'done']);
+  });
+
+  it('names an exception by the rule it asks to be excused from', () => {
+    expect(requestTitle({ kind: 'use_case' })).toBe('Approval to use');
+    expect(requestTitle({ kind: 'exception', ruleId: 'no_sensitive_data_in_public_tools' })).toBe('Exception to the rule “No information about people in public AI tools”');
+  });
+});
+
+describe('a month’s usage and cost', () => {
+  it('becomes whole numbers and millionths of the currency', () => {
+    expect(monthBody({ uses: '1,200', activeUsers: '40', cost: '1050.50', note: ' Microsoft invoice 1042 ' })).toEqual({ body: { uses: 1200, activeUsers: 40, costMicros: 1_050_500_000, note: 'Microsoft invoice 1042', source: 'manual' } });
+  });
+
+  it('treats empty boxes as nothing recorded, and people as unknown rather than zero', () => {
+    expect(monthBody({ uses: '', activeUsers: '', cost: '', note: '' })).toEqual({ body: { uses: 0, activeUsers: null, costMicros: 0, source: 'manual' } });
+  });
+
+  it('refuses figures that are not numbers, in plain words', () => {
+    expect(monthBody({ uses: 'lots', activeUsers: '', cost: '', note: '' })).toEqual({ problem: expect.stringMatching(/^Times used/) });
+    expect(monthBody({ uses: '10', activeUsers: '4.5', cost: '', note: '' })).toEqual({ problem: expect.stringMatching(/^People using it/) });
+    expect(monthBody({ uses: '10', activeUsers: '4', cost: '-20', note: '' })).toEqual({ problem: expect.stringMatching(/^Cost/) });
+  });
+
+  it('shows a recorded month back in the boxes', () => {
+    expect(figuresOf({ useCaseId: 'u', month: '2026-11', uses: 1200, activeUsers: null, costMicros: 1_050_500_000, source: 'manual', note: 'Invoice 1042', recordedBy: 'x', recordedAt: '', version: 1 })).toEqual({ uses: '1200', activeUsers: '', cost: '1050.5', note: 'Invoice 1042' });
+    expect(figuresOf(undefined)).toEqual({ uses: '', activeUsers: '', cost: '', note: '' });
+  });
+
+  it('warns near a limit, says over only when over, and never without a limit', () => {
+    expect(budgetTone(50, 100)).toBe('neutral');
+    expect(budgetTone(80, 100)).toBe('warn');
+    expect(budgetTone(100, 100)).toBe('warn');
+    expect(budgetTone(101, 100)).toBe('danger');
+    expect(budgetTone(60, 100, 50)).toBe('warn');
+    expect(budgetTone(1_000_000, 0)).toBe('neutral');
+  });
+
+  it('reads an empty limit as no limit', () => {
+    expect(limitFrom('')).toBe(0);
+    expect(limitFrom('5,000')).toBe(5_000_000_000);
+    expect(limitFrom('about five')).toBeNull();
+  });
+});
+
+describe('a benefit entry', () => {
+  const base = { ...emptyBenefit('realised_cost_saving', new Date('2026-12-04T00:00:00Z')), evidence: 'Supplier invoices before and after.', assumptions: 'None.' };
+  const opts = { reference: 'ref-1' };
+
+  it('covers last month unless told otherwise', () => {
+    expect(base.periodStart).toBe('2026-11-01');
+    expect(base.periodEnd).toBe('2026-11-30');
+  });
+
+  it('sends money saved as one amount', () => {
+    expect(benefitBody({ ...base, amount: '12,500' }, opts)).toEqual({ body: { type: 'realised_cost_saving', periodStart: '2026-11-01', periodEnd: '2026-11-30', quantity: 1, unit: 'total', unitValueMicros: 12_500_000_000, evidence: 'Supplier invoices before and after.', assumptions: 'None.', attributionRef: 'ref-1' } });
+  });
+
+  it('asks for the margin on extra income, because only the profit counts', () => {
+    expect(benefitBody({ ...base, type: 'revenue_uplift', amount: '10000', margin: '' }, opts)).toEqual({ problem: expect.stringMatching(/margin/) });
+    expect(benefitBody({ ...base, type: 'revenue_uplift', amount: '10000', margin: '35' }, opts)).toMatchObject({ body: { unitValueMicros: 10_000_000_000, marginPercent: 35 } });
+  });
+
+  it('sends time freed up in its own unit, with no money value put on it', () => {
+    expect(benefitBody({ ...base, type: 'capacity_released', quantity: '120', unit: 'hours' }, opts)).toMatchObject({ body: { quantity: 120, unit: 'hours', unitValueMicros: null } });
+    expect(benefitBody({ ...base, type: 'capacity_released', quantity: '', unit: 'hours' }, opts)).toEqual({ problem: expect.stringMatching(/how much/) });
+  });
+
+  it('needs evidence, assumptions, an amount and dates in order', () => {
+    expect(benefitBody({ ...base, amount: '5', evidence: '' }, opts)).toEqual({ problem: expect.stringMatching(/how you know/) });
+    expect(benefitBody({ ...base, amount: '5', assumptions: ' ' }, opts)).toEqual({ problem: expect.stringMatching(/assumed/) });
+    expect(benefitBody({ ...base, amount: '' }, opts)).toEqual({ problem: expect.stringMatching(/amount/) });
+    expect(benefitBody({ ...base, amount: '5', periodEnd: '2026-10-01' }, opts)).toEqual({ problem: expect.stringMatching(/before the start/) });
+  });
+
+  it('replaces the entry Finance sent back, keeping its reference', () => {
+    const sentBack = { benefitId: 'ben_9', attributionRef: 'original-ref' };
+    expect(benefitBody({ ...base, amount: '900' }, { reference: 'ref-2', correcting: sentBack })).toMatchObject({ body: { supersedes: 'ben_9', attributionRef: 'original-ref' } });
+  });
+
+  it('makes a reference the register accepts, so nobody has to invent one', () => {
+    const ref = newReference('copilot-finance', new Date('2026-12-04T09:00:00Z'), () => 0.5);
+    expect(ref).toMatch(/^[A-Za-z0-9._:-]{3,100}$/);
+    expect(ref.startsWith('copilot-finance.2026-12-04.')).toBe(true);
+    expect(newReference('x'.repeat(63), new Date('2026-12-04T09:00:00Z'))).toMatch(/^[A-Za-z0-9._:-]{3,100}$/);
+  });
+
+  it('shows what an entry is worth, in money or in its own unit', () => {
+    const b = { type: 'capacity_released', quantity: 120, unit: 'hours', amountMicros: null } as BenefitRecord;
+    expect(benefitWorth(b, 'AUD')).toBe('120 hours');
+    expect(benefitWorth({ ...b, validation: { by: 'f', at: '', decision: 'approve', convertedAmountMicros: 6_000_000_000 } }, 'AUD')).toBe('120 hours (valued at A$6,000.00)');
+    expect(benefitWorth({ ...b, type: 'avoided_cost', amountMicros: 2_500_000_000 }, 'AUD')).toBe('A$2,500.00');
+    const income = { type: 'revenue_uplift', quantity: 1, unit: 'total', amountMicros: 3_500_000_000, grossAmountMicros: 10_000_000_000, marginPercent: 35, periodStart: '2026-11-01', periodEnd: '2026-11-30', evidence: 'e', assumptions: 'a' } as BenefitRecord;
+    expect(benefitFormFrom(income)).toMatchObject({ amount: '10000', margin: '35', quantity: '' });
+  });
+});
+
+describe('what went wrong, in words for the person in front of the screen', () => {
+  it('names the rule that blocked a step, so the page can link to it', () => {
+    const p = problemText(new ApiError(403, 'self_approval_forbidden', 'you asked for this approval, so someone else has to sign it off (rule: nobody approves their own request)', 'req-1', { ruleId: 'independent_approval' }));
+    expect(p.message).toBe('You asked for this approval, so someone else has to sign it off.');
+    expect(p.rule).toEqual({ id: 'independent_approval', label: 'Nobody approves their own request' });
+    const blocked = problemText(new ApiError(409, 'rule_blocked', 'this use case needs to be approved before it goes live', 'req-2', { ruleId: 'approval_before_live' }));
+    expect(blocked.message).toBe('This use case needs to be approved before it goes live.');
+    expect(blocked.rule?.label).toBe('Approval before going live');
+  });
+
+  it('never shows codes, request ids or permission names', () => {
+    const texts = [
+      problemText(new ApiError(403, 'forbidden', 'missing permission usecases.retire', 'req-3')),
+      problemText(new ApiError(500, 'internal_error', 'TypeError: x is undefined', 'req-4')),
+      problemText(new ApiError(429, 'rate_limited', 'slow down', 'req-5')),
+      problemText(new ApiError(404, 'not_found', 'use case not found', 'req-6')),
+      problemText(new TypeError('Failed to fetch')),
+    ].map((p) => p.message);
+    for (const t of texts) expect(t).not.toMatch(/req-|usecases\.|TypeError|forbidden|internal_error|Failed to fetch/);
+    expect(texts[0]).toMatch(/Your role does not allow this/);
+    expect(texts[3]).toBe('Use case not found. It may have been removed.');
+    expect(texts[4]).toMatch(/Could not reach the service/);
+  });
+
+  it('lists each thing to put right when the server found several', () => {
+    const p = problemText(new ApiError(422, 'validation_failed', 'the card is not valid', 'req-7', { issues: [{ path: '/ownerEmail', message: 'must be an email address', severity: 'error' }, { path: '/tags', message: 'unused', severity: 'warning' }] }));
+    expect(p.message).toBe('The card is not valid.');
+    expect(p.points).toEqual(['Must be an email address.']);
+  });
+
+  it('writes a sign-off’s audit reason in words', () => {
+    expect(reasonText({ action: 'approval.decide', reason: 'approve' })).toBe('Signed off');
+    expect(reasonText({ action: 'approval.decide', reason: 'reject' })).toBe('Rejected');
+    expect(reasonText({ action: 'useCase.pause', reason: 'provider outage' })).toBe('Provider outage.');
+    expect(reasonText({ action: 'useCase.assess' })).toBe('—');
+  });
+});
+
+describe('organisation details', () => {
+  it('keeps existing business units’ references and makes new ones from the name', () => {
+    const r = organisationBody(' Riverside Hospital ', 'AUD', [{ id: 'wards', name: 'Wards' }, { id: '', name: 'Finance & Payroll' }, { id: '', name: '  ' }, { id: '', name: 'Wards 2' }], 4);
+    expect(r).toEqual({ body: { name: 'Riverside Hospital', currency: 'AUD', expectedRevision: 4, businessUnits: [{ id: 'wards', name: 'Wards' }, { id: 'finance-payroll', name: 'Finance & Payroll' }, { id: 'wards-2', name: 'Wards 2' }] } });
+  });
+
+  it('never gives two units the same reference, and always starts one with a letter', () => {
+    expect(unitReference('Wards', new Set(['wards', 'wards-2']))).toBe('wards-3');
+    expect(unitReference('3rd floor', new Set())).toBe('unit-3rd-floor');
+    expect(unitReference('！！', new Set())).toBe('unit');
+    for (const name of ['Wards', '3rd floor', 'Ünïcode Ward', 'x'.repeat(200)]) expect(unitReference(name, new Set())).toMatch(/^[a-z][a-z0-9-]{0,62}$/);
+  });
+
+  it('asks for a name, at least one business unit and no duplicates', () => {
+    expect(organisationBody('', 'AUD', [{ id: 'a', name: 'A' }], 1)).toEqual({ problem: expect.stringMatching(/name of your organisation/) });
+    expect(organisationBody('Riverside', 'AUD', [{ id: '', name: '' }], 1)).toEqual({ problem: expect.stringMatching(/at least one business unit/) });
+    expect(organisationBody('Riverside', 'AUD', [{ id: 'a', name: 'Wards' }, { id: '', name: 'wards' }], 1)).toEqual({ problem: expect.stringMatching(/same name/) });
+  });
+});
+
+describe('overview layout', () => {
+  it('gives wide tables the full row and never leaves a hole in the grid', () => {
+    const w = (type: string, title: string, metrics: number, series = 3) => ({ type, title, metrics: Array.from({ length: metrics }, (_, i) => `m${i}`), series: Array.from({ length: series }, (_, i) => ({ key: String(i), label: String(i), values: [] })) }) as never;
+    expect([...wideWidgets([w('bar', 'A', 1), w('line', 'Trend', 1, 12), w('table', 'Big', 4)])]).toEqual(['Big']);
+    expect([...wideWidgets([w('bar', 'A', 1), w('line', 'Trend', 1, 12), w('bar', 'B', 1)])]).toEqual(['Trend']);
+    expect([...wideWidgets([w('bar', 'A', 1), w('bar', 'B', 1), w('bar', 'C', 1)])]).toEqual(['C']);
+  });
+});

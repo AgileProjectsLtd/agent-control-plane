@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Loads front matter from the shipped default/demo configuration so tests start from valid documents.
+// Loads front matter from the shipped demo content (config/demo) so tests start from valid documents.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseMarkdownDocument, toMarkdown } from '../src/index';

@@ -2,7 +2,7 @@
 import { parseArgs } from 'node:util';
 import { INSTALLATION_NAME_PATTERN } from '@acp/contracts';
 
-export const COMMANDS = ['export', 'import', 'validate', 'release', 'verify-release', 'version', 'help'] as const;
+export const COMMANDS = ['validate', 'release', 'verify-release', 'version', 'help'] as const;
 export type Command = (typeof COMMANDS)[number];
 
 export interface CommonOptions {
@@ -26,8 +26,6 @@ const OPTIONS = {
   yes: { type: 'boolean', default: false },
   'skip-build': { type: 'boolean', default: false },
   version: { type: 'string' },
-  out: { type: 'string' },
-  activate: { type: 'boolean', default: false },
   dir: { type: 'string' },
   'expect-commit': { type: 'string' },
   'expect-version': { type: 'string' },
@@ -78,13 +76,12 @@ export const HELP = `Agent Control Plane operator CLI
 Usage: pnpm ac <command> [options]
 
 Commands
-  export      Export active configuration Markdown to --out <dir>.
-  import      Validate and upload Markdown documents from <dir> as draft revisions (--activate to activate).
-  validate    Offline validation of a Markdown configuration directory (default: config/defaults).
-  release     Build a release CANDIDATE from a clean tree (bundles, templates, SBOM, manifest); never publishes.
-  verify-release  Verify a candidate directory against release-manifest.json (--dir, --expect-commit, --expect-version).
-  version     Print the CLI version.
+  validate [dir]  Check a directory of content files without contacting anything (default: config/demo):
+                  organisation, limits, rules, use-case cards and, for demo content, its people and seed plan.
+  release         Build a release CANDIDATE from a clean tree (bundles, templates, SBOM, manifest); never publishes.
+                  Options: --version X.Y.Z [--skip-build]
+  verify-release  Verify a candidate directory against release-manifest.json.
+                  Options: --dir <path> [--expect-commit <sha>] [--expect-version X.Y.Z]
+  version         Print the CLI version.
 
-Common options: --profile <aws-profile> --region <region> --name <installation> (default ${DEFAULT_INSTALLATION_NAME}) --yes
-
-This CLI never creates long-lived access keys and never modifies DNS.`;
+None of these commands calls AWS. This CLI never creates long-lived access keys and never modifies DNS.`;

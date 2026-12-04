@@ -1,35 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
-// Builds the per-request AppContext for one demo workspace: scoped storage, the workspace's
-// fixed virtual clock and a fictional people directory. No AWS clients.
-import type { AppContext, BlobStore, DirectoryUser, IdentityDirectory, InstallationInfo, Logger, TableStore } from '@acp/core';
-import { forbidden } from '@acp/core';
-import { ScopedBlobStore, ScopedTableStore } from './scope';
+// What one demo visitor works in: a private slice of the demo's storage that behaves like a whole installation
+// with a single workspace in it. No AWS clients, and no identity service: the people are the fictional ones in
+// the content files.
+import type { AppContext, BlobStore, DirectoryUser, IdentityDirectory, InstallationInfo, Logger, TableStore, VerifiedClaims } from '@acp/core';
+import { ScopedBlobStore, ScopedTableStore, scopePrefix } from '@acp/core';
+import type { Person } from './content';
 
-export interface Person {
-  userId: string;
-  displayName: string;
-  title?: string;
-  groups: string[];
-}
-
-/** Read-only fictional directory used to resolve Agent Card owners in demo workspaces. */
+/** The fictional people, each with an address the workspace treats as verified. Read-only. */
 export class DemoDirectory implements IdentityDirectory {
   readonly simulated = true;
   private readonly byId: Map<string, DirectoryUser>;
   constructor(people: Person[]) {
-    this.byId = new Map(people.map((p) => [p.userId, { userId: p.userId, email: `${p.userId}@example.org`, enabled: true, status: 'FICTIONAL', groups: p.groups }]));
+    this.byId = new Map(people.map((p) => [p.userId, { userId: p.userId, email: p.email, emailVerified: true, enabled: true }]));
   }
   async getUser(userId: string) {
-    return this.byId.get(userId);
-  }
-  async listUsers() {
-    return [...this.byId.values()];
-  }
-  async invite(): Promise<DirectoryUser> {
-    throw forbidden('user administration is not available in the demo');
-  }
-  async setGroups(): Promise<DirectoryUser> {
-    throw forbidden('user administration is not available in the demo');
+    const u = this.byId.get(userId);
+    return u ? { ...u } : undefined;
   }
 }
 
@@ -49,31 +35,36 @@ export function demoInstallation(release: { version: string; sourceCommit: strin
   };
 }
 
-export interface WorkspaceContextInput {
+/** The sign-in details the product would see for one of the fictional people. */
+export const claimsFor = (p: Pick<Person, 'userId' | 'email'>): VerifiedClaims => ({ sub: p.userId, username: p.userId, email: p.email, token_use: 'access' });
+
+export interface VisitorContextInput {
+  /** The demo's shared storage. */
   store: TableStore;
   blobs: BlobStore;
   log: Logger;
-  prefix: string;
+  /** The visitor's demo workspace id and generation: together they name the slice of storage. */
+  workspaceId: string;
+  generation: number;
+  /** When set, everything the visitor writes is deleted by storage no later than this. */
   ttlEpochSeconds?: number;
-  virtualNow: Date;
   people: Person[];
   release: { version: string; sourceCommit: string | null };
+  now: () => Date;
 }
 
-export type WorkspaceContext = AppContext & { setVirtualNow(d: Date): void };
-
-export function workspaceContext(i: WorkspaceContextInput): WorkspaceContext {
-  let virtual = new Date(i.virtualNow.getTime());
-  const installation = demoInstallation(i.release);
+/**
+ * The root context for one visitor. Everything they read or write is prefixed with their own scope, so the
+ * product's account and workspace services run inside it unchanged and cannot reach another visitor's data.
+ */
+export function visitorContext(i: VisitorContextInput): AppContext {
+  const prefix = scopePrefix(i.workspaceId, i.generation);
   return {
-    store: new ScopedTableStore(i.store, i.prefix, i.ttlEpochSeconds),
-    blobs: new ScopedBlobStore(i.blobs, i.prefix),
-    clock: { now: () => new Date(virtual.getTime()) },
+    store: new ScopedTableStore(i.store, prefix, i.ttlEpochSeconds),
+    blobs: new ScopedBlobStore(i.blobs, prefix),
+    clock: { now: i.now },
     log: i.log,
-    installation,
+    installation: demoInstallation(i.release),
     directory: new DemoDirectory(i.people),
-    setVirtualNow(d: Date) {
-      virtual = new Date(d.getTime());
-    },
   };
 }

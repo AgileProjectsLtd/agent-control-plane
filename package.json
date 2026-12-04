@@ -23,7 +23,7 @@
     "synth": "pnpm run build:lambdas && pnpm --filter @acp/infra-cdk synth",
     "synth:demo": "pnpm run build:lambdas && pnpm --filter @acp/infra-cdk synth:demo",
     "dev": "tsx scripts/dev-server.ts",
-    "validate-config": "tsx scripts/ac.ts validate config/defaults",
+    "validate-config": "tsx scripts/ac.ts validate config/demo",
     "test:coverage": "vitest run --coverage",
     "badges": "node scripts/badges/coverage-badge.mjs coverage/coverage-summary.json dist/badges"
   },

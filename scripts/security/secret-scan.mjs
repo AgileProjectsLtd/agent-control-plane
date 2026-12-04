@@ -30,7 +30,7 @@ const RULES = [
   // The public repository owner in GitHub URLs is expected; anything else naming the organisation or people is flagged.
   { id: 'internal-organisation-reference', severity: 'medium', re: /(?<!github\.com\/)agileprojects(?!ltd(?:\/|\.github\.io\/)agent-control-plane\b)|charles\.allen/gi },
   { id: 'ai-session-link', severity: 'low', re: /claude\.ai\/code\/session_[A-Za-z0-9]+/g },
-  { id: 'obsolete-branding', severity: 'medium', re: /agentcontrol\.tools|agent-control\.tools|agentcontrolplane\.(?!app\b)[a-z]{2,}/gi },
+  { id: 'obsolete-branding', severity: 'medium', re: /useCasecontrol\.tools|use-case-control\.tools|agentcontrolplane\.(?!app\b)[a-z]{2,}/gi },
 ];
 
 function scanText(text, where, findings) {

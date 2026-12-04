@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // API Gateway HTTP API (payload v2) adapter. Identity comes exclusively from the API
 // Gateway authorizer context (verified JWT claims). Headers are never trusted for identity.
-import { LAMBDA_ENV, type ServiceName } from '@acp/contracts';
-import { createRouter, handlers, AcpError, errorResponse, type AppContext, type HttpRequest, type HttpResponse, type VerifiedClaims } from '@acp/core';
+import { LAMBDA_ENV } from '@acp/contracts';
+import { createRouter, handlers, hostedTenancy, AcpError, errorResponse, type AppContext, type HttpRequest, type HttpResponse, type VerifiedClaims } from '@acp/core';
 import type { Env } from './context';
 
 /** Minimal subset of the API Gateway HTTP API payload v2 event (avoids a runtime dependency). */
@@ -27,14 +27,7 @@ interface AuthorizerContext {
   jwt?: { claims?: Record<string, unknown> };
 }
 
-/** Parses `cognito:groups`, which API Gateway may deliver as an array or as "[a b c]". */
-export function parseGroups(raw: unknown): string[] {
-  if (Array.isArray(raw)) return raw.filter((g): g is string => typeof g === 'string');
-  if (typeof raw !== 'string') return [];
-  const s = raw.trim().replace(/^\[/, '').replace(/\]$/, '');
-  return s.split(/[\s,]+/).map((g) => g.replace(/^"|"$/g, '')).filter((g) => /^[A-Za-z0-9_.-]{1,128}$/.test(g));
-}
-
+/** Who the person is, from the verified token. What they may do is never read from the token: it comes from membership records. */
 export function claimsFromAuthorizer(raw: Record<string, unknown> | undefined): VerifiedClaims | undefined {
   if (!raw || typeof raw.sub !== 'string') return undefined;
   const exp = raw.exp === undefined ? undefined : Number(raw.exp);
@@ -46,7 +39,6 @@ export function claimsFromAuthorizer(raw: Record<string, unknown> | undefined): 
     client_id: typeof raw.client_id === 'string' ? raw.client_id : undefined,
     iss: typeof raw.iss === 'string' ? raw.iss : undefined,
     exp: Number.isFinite(exp) ? exp : undefined,
-    groups: parseGroups(raw['cognito:groups']),
   };
 }
 
@@ -74,15 +66,15 @@ export function toLambdaResult(res: HttpResponse): APIGatewayProxyStructuredResu
   return { statusCode: res.status, headers: res.headers, body: res.body };
 }
 
-/** Creates a Lambda handler for one service's routes with a lazily built, cached context. */
-export function createHttpHandler(service: ServiceName, buildContext: (env: Env, functionArn?: string) => AppContext, env: Env = process.env) {
+/** Creates the API's Lambda handler with a lazily built, cached context. Every request's workspace is resolved from membership records. */
+export function createHttpHandler(buildContext: (env: Env, functionArn?: string) => AppContext, env: Env = process.env) {
   let ctx: AppContext | undefined;
   let route: ((req: HttpRequest) => Promise<HttpResponse>) | undefined;
   return async (event: APIGatewayProxyEventV2, context?: LambdaContextLike): Promise<APIGatewayProxyStructuredResultV2> => {
     try {
       if (!ctx || !route) {
         ctx = buildContext(env, context?.invokedFunctionArn);
-        route = createRouter(ctx, { service, handlers, claimsExpectation: { issuer: env[LAMBDA_ENV.issuer], clientId: [env[LAMBDA_ENV.userPoolClientId], env[LAMBDA_ENV.automationClientId]].filter((c): c is string => !!c) } });
+        route = createRouter(ctx, { handlers, tenancy: hostedTenancy(), claimsExpectation: { issuer: env[LAMBDA_ENV.issuer], clientId: [env[LAMBDA_ENV.userPoolClientId], env[LAMBDA_ENV.automationClientId]].filter((c): c is string => !!c) } });
       }
       return toLambdaResult(await route(toHttpRequest(event)));
     } catch (e) {

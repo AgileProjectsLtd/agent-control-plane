@@ -3,7 +3,7 @@
   "info": {
     "title": "Agent Control Plane API",
     "version": "1.0.0",
-    "description": "Human API (/api/v1, Cognito JWT).",
+    "description": "API (/api/v1, Cognito JWT). Workspace routes take the workspace id in the x-acp-workspace header.",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
@@ -60,9 +60,9 @@
     "/api/v1/me": {
       "get": {
         "operationId": "getApiV1Me",
-        "summary": "Roles, scopes and installation status",
+        "summary": "The signed-in person, their workspaces and waiting invitations",
         "tags": [
-          "human"
+          "account"
         ],
         "security": [
           {
@@ -70,7 +70,7 @@
           }
         ],
         "parameters": [],
-        "x-acp-service": "control-api",
+        "x-acp-scope": "account",
         "x-acp-permission": null,
         "responses": {
           "200": {
@@ -106,12 +106,12 @@
         }
       }
     },
-    "/api/v1/health": {
-      "get": {
-        "operationId": "getApiV1Health",
-        "summary": "Authenticated installation health",
+    "/api/v1/workspaces": {
+      "post": {
+        "operationId": "postApiV1Workspaces",
+        "summary": "Create a workspace; the creator becomes its administrator",
         "tags": [
-          "human"
+          "account"
         ],
         "security": [
           {
@@ -119,8 +119,245 @@
           }
         ],
         "parameters": [],
-        "x-acp-service": "control-api",
-        "x-acp-permission": "health.read",
+        "x-acp-scope": "account",
+        "x-acp-permission": null,
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/invitations/{id}/accept": {
+      "post": {
+        "operationId": "postApiV1InvitationsIdAccept",
+        "summary": "Accept an invitation sent to your verified email address",
+        "tags": [
+          "account"
+        ],
+        "security": [
+          {
+            "cognitoJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "x-acp-scope": "account",
+        "x-acp-permission": null,
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (reason code in error.code)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or not in scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/invitations/{id}/decline": {
+      "post": {
+        "operationId": "postApiV1InvitationsIdDecline",
+        "summary": "Decline an invitation",
+        "tags": [
+          "account"
+        ],
+        "security": [
+          {
+            "cognitoJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "x-acp-scope": "account",
+        "x-acp-permission": null,
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or not in scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/workspace": {
+      "get": {
+        "operationId": "getApiV1Workspace",
+        "summary": "Workspace details, organisation and setup checklist",
+        "tags": [
+          "workspace"
+        ],
+        "security": [
+          {
+            "cognitoJwt": []
+          }
+        ],
+        "parameters": [],
+        "x-acp-scope": "workspace",
+        "x-acp-permission": null,
         "responses": {
           "200": {
             "description": "OK",
@@ -153,14 +390,12 @@
             }
           }
         }
-      }
-    },
-    "/api/v1/setup": {
-      "get": {
-        "operationId": "getApiV1Setup",
-        "summary": "Setup wizard status",
+      },
+      "delete": {
+        "operationId": "deleteApiV1Workspace",
+        "summary": "Delete the workspace and all of its data",
         "tags": [
-          "human"
+          "workspace"
         ],
         "security": [
           {
@@ -168,8 +403,8 @@
           }
         ],
         "parameters": [],
-        "x-acp-service": "control-api",
-        "x-acp-permission": "setup.admin",
+        "x-acp-scope": "workspace",
+        "x-acp-permission": "workspace.admin",
         "responses": {
           "200": {
             "description": "OK",
@@ -198,6 +433,105 @@
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organisation": {
+      "put": {
+        "operationId": "putApiV1Organisation",
+        "summary": "Change the organisation name, currency and business units",
+        "tags": [
+          "workspace"
+        ],
+        "security": [
+          {
+            "cognitoJwt": []
+          }
+        ],
+        "parameters": [],
+        "x-acp-scope": "workspace",
+        "x-acp-permission": "organisation.write",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (reason code in error.code)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or not in scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
               }
             }
           }
@@ -207,9 +541,9 @@
     "/api/v1/setup/steps/{step}": {
       "post": {
         "operationId": "postApiV1SetupStepsStep",
-        "summary": "Complete a setup wizard step",
+        "summary": "Mark a setup step as done",
         "tags": [
-          "human"
+          "workspace"
         ],
         "security": [
           {
@@ -227,8 +561,8 @@
             }
           }
         ],
-        "x-acp-service": "control-api",
-        "x-acp-permission": "setup.admin",
+        "x-acp-scope": "workspace",
+        "x-acp-permission": "workspace.admin",
         "responses": {
           "200": {
             "description": "OK",
@@ -260,16 +594,6 @@
               }
             }
           },
-          "409": {
-            "description": "State conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
           "422": {
             "description": "Validation failed",
             "content": {
@@ -293,12 +617,12 @@
         }
       }
     },
-    "/api/v1/users": {
+    "/api/v1/workspace/export": {
       "get": {
-        "operationId": "getApiV1Users",
-        "summary": "List application users",
+        "operationId": "getApiV1WorkspaceExport",
+        "summary": "Export everything the workspace holds",
         "tags": [
-          "human"
+          "workspace"
         ],
         "security": [
           {
@@ -306,8 +630,8 @@
           }
         ],
         "parameters": [],
-        "x-acp-service": "control-api",
-        "x-acp-permission": "users.admin",
+        "x-acp-scope": "workspace",
+        "x-acp-permission": "workspace.admin",
         "responses": {
           "200": {
             "description": "OK",
@@ -340,12 +664,14 @@
             }
           }
         }
-      },
-      "post": {
-        "operationId": "postApiV1Users",
-        "summary": "Invite a user (administrator invitation, no self-registration)",
+      }
+    },
+    "/api/v1/members": {
+      "get": {
+        "operationId": "getApiV1Members",
+        "summary": "People in the workspace and their roles",
         "tags": [
-          "human"
+          "workspace"
         ],
         "security": [
           {
@@ -353,11 +679,11 @@
           }
         ],
         "parameters": [],
-        "x-acp-service": "control-api",
-        "x-acp-permission": "users.admin",
+        "x-acp-scope": "workspace",
+        "x-acp-permission": null,
         "responses": {
-          "201": {
-            "description": "Created",
+          "200": {
+            "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
@@ -385,46 +711,16 @@
                 }
               }
             }
-          },
-          "409": {
-            "description": "State conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation failed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object"
-              }
-            }
           }
         }
       }
     },
-    "/api/v1/users/{userId}/groups": {
+    "/api/v1/members/{userId}": {
       "put": {
-        "operationId": "putApiV1UsersUserIdGroups",
-        "summary": "Set group membership (last administrator protected)",
+        "operationId": "putApiV1MembersUserId",
+        "summary": "Change a member’s roles (last administrator protected)",
         "tags": [
-          "human"
+          "workspace"
         ],
         "security": [
           {
@@ -442,8 +738,8 @@
             }
           }
         ],
-        "x-acp-service": "control-api",
-        "x-acp-permission": "users.admin",
+        "x-acp-scope": "workspace",
+        "x-acp-permission": "members.admin",
         "responses": {
           "200": {
             "description": "OK",
@@ -467,6 +763,16 @@
           },
           "403": {
             "description": "Forbidden (reason code in error.code)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or not in scope",
             "content": {
               "application/json": {
                 "schema": {
@@ -506,14 +812,91 @@
             }
           }
         }
+      },
+      "delete": {
+        "operationId": "deleteApiV1MembersUserId",
+        "summary": "Remove a member (last administrator protected)",
+        "tags": [
+          "workspace"
+        ],
+        "security": [
+          {
+            "cognitoJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "x-acp-scope": "workspace",
+        "x-acp-permission": "members.admin",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (reason code in error.code)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or not in scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
       }
     },
-    "/api/v1/agents": {
+    "/api/v1/invitations": {
       "get": {
-        "operationId": "getApiV1Agents",
-        "summary": "List scoped agents",
+        "operationId": "getApiV1Invitations",
+        "summary": "Invitations sent from this workspace",
         "tags": [
-          "human"
+          "workspace"
         ],
         "security": [
           {
@@ -521,8 +904,8 @@
           }
         ],
         "parameters": [],
-        "x-acp-service": "control-api",
-        "x-acp-permission": "agents.read",
+        "x-acp-scope": "workspace",
+        "x-acp-permission": "members.admin",
         "responses": {
           "200": {
             "description": "OK",
@@ -557,10 +940,10 @@
         }
       },
       "post": {
-        "operationId": "postApiV1Agents",
-        "summary": "Register a draft agent from an Agent Card",
+        "operationId": "postApiV1Invitations",
+        "summary": "Invite a colleague by email address",
         "tags": [
-          "human"
+          "workspace"
         ],
         "security": [
           {
@@ -568,8 +951,8 @@
           }
         ],
         "parameters": [],
-        "x-acp-service": "control-api",
-        "x-acp-permission": "agents.write",
+        "x-acp-scope": "workspace",
+        "x-acp-permission": "members.admin",
         "responses": {
           "201": {
             "description": "Created",
@@ -634,573 +1017,81 @@
         }
       }
     },
-    "/api/v1/agents/{id}": {
+    "/api/v1/invitations/{id}": {
+      "delete": {
+        "operationId": "deleteApiV1InvitationsId",
+        "summary": "Revoke an invitation",
+        "tags": [
+          "workspace"
+        ],
+        "security": [
+          {
+            "cognitoJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "x-acp-scope": "workspace",
+        "x-acp-permission": "members.admin",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (reason code in error.code)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or not in scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/use-cases": {
       "get": {
-        "operationId": "getApiV1AgentsId",
-        "summary": "Agent detail",
+        "operationId": "getApiV1UseCases",
+        "summary": "List use cases",
         "tags": [
-          "human"
-        ],
-        "security": [
-          {
-            "cognitoJwt": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          }
-        ],
-        "x-acp-service": "control-api",
-        "x-acp-permission": "agents.read",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthenticated",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden (reason code in error.code)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found or not in scope",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      },
-      "patch": {
-        "operationId": "patchApiV1AgentsId",
-        "summary": "Save draft Agent Card with expected revision",
-        "tags": [
-          "human"
-        ],
-        "security": [
-          {
-            "cognitoJwt": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          }
-        ],
-        "x-acp-service": "control-api",
-        "x-acp-permission": "agents.write",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthenticated",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden (reason code in error.code)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found or not in scope",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "State conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation failed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/agents/{id}/card": {
-      "get": {
-        "operationId": "getApiV1AgentsIdCard",
-        "summary": "Export Agent Card Markdown",
-        "tags": [
-          "human"
-        ],
-        "security": [
-          {
-            "cognitoJwt": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          }
-        ],
-        "x-acp-service": "control-api",
-        "x-acp-permission": "agents.read",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthenticated",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden (reason code in error.code)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found or not in scope",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/agents/{id}/activate": {
-      "post": {
-        "operationId": "postApiV1AgentsIdActivate",
-        "summary": "Mark a draft entry as in use",
-        "tags": [
-          "human"
-        ],
-        "security": [
-          {
-            "cognitoJwt": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          }
-        ],
-        "x-acp-service": "control-api",
-        "x-acp-permission": "agents.activate",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthenticated",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden (reason code in error.code)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "State conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/agents/{id}/suspend": {
-      "post": {
-        "operationId": "postApiV1AgentsIdSuspend",
-        "summary": "Record that an entry is switched off",
-        "tags": [
-          "human"
-        ],
-        "security": [
-          {
-            "cognitoJwt": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          }
-        ],
-        "x-acp-service": "control-api",
-        "x-acp-permission": "agents.suspend",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthenticated",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden (reason code in error.code)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "State conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/agents/{id}/resume": {
-      "post": {
-        "operationId": "postApiV1AgentsIdResume",
-        "summary": "Record that a suspended entry is switched back on",
-        "tags": [
-          "human"
-        ],
-        "security": [
-          {
-            "cognitoJwt": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          }
-        ],
-        "x-acp-service": "control-api",
-        "x-acp-permission": "agents.suspend",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthenticated",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden (reason code in error.code)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "State conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation failed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/agents/{id}/retire": {
-      "post": {
-        "operationId": "postApiV1AgentsIdRetire",
-        "summary": "Retire an agent (history retained)",
-        "tags": [
-          "human"
-        ],
-        "security": [
-          {
-            "cognitoJwt": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          }
-        ],
-        "x-acp-service": "control-api",
-        "x-acp-permission": "agents.retire",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthenticated",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden (reason code in error.code)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "State conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/suspensions": {
-      "post": {
-        "operationId": "postApiV1Suspensions",
-        "summary": "Bulk suspend by business unit or model",
-        "tags": [
-          "human"
+          "workspace"
         ],
         "security": [
           {
@@ -1208,8 +1099,8 @@
           }
         ],
         "parameters": [],
-        "x-acp-service": "control-api",
-        "x-acp-permission": "agents.suspend",
+        "x-acp-scope": "workspace",
+        "x-acp-permission": "usecases.read",
         "responses": {
           "200": {
             "description": "OK",
@@ -1233,213 +1124,6 @@
           },
           "403": {
             "description": "Forbidden (reason code in error.code)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation failed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/config": {
-      "get": {
-        "operationId": "getApiV1Config",
-        "summary": "List active document metadata and manifest",
-        "tags": [
-          "human"
-        ],
-        "security": [
-          {
-            "cognitoJwt": []
-          }
-        ],
-        "parameters": [],
-        "x-acp-service": "control-api",
-        "x-acp-permission": "config.read",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthenticated",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden (reason code in error.code)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/config/{id}": {
-      "get": {
-        "operationId": "getApiV1ConfigId",
-        "summary": "Active document content",
-        "tags": [
-          "human"
-        ],
-        "security": [
-          {
-            "cognitoJwt": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          }
-        ],
-        "x-acp-service": "control-api",
-        "x-acp-permission": "config.read",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthenticated",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden (reason code in error.code)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found or not in scope",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/config/{id}/revisions": {
-      "get": {
-        "operationId": "getApiV1ConfigIdRevisions",
-        "summary": "Revision history",
-        "tags": [
-          "human"
-        ],
-        "security": [
-          {
-            "cognitoJwt": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          }
-        ],
-        "x-acp-service": "control-api",
-        "x-acp-permission": "config.read",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthenticated",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden (reason code in error.code)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found or not in scope",
             "content": {
               "application/json": {
                 "schema": {
@@ -1451,29 +1135,19 @@
         }
       },
       "post": {
-        "operationId": "postApiV1ConfigIdRevisions",
-        "summary": "Upload draft revision",
+        "operationId": "postApiV1UseCases",
+        "summary": "Register a use case as an idea, or as already in use",
         "tags": [
-          "human"
+          "workspace"
         ],
         "security": [
           {
             "cognitoJwt": []
           }
         ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          }
-        ],
-        "x-acp-service": "control-api",
-        "x-acp-permission": "config.write",
+        "parameters": [],
+        "x-acp-scope": "workspace",
+        "x-acp-permission": "usecases.write",
         "responses": {
           "201": {
             "description": "Created",
@@ -1515,16 +1189,6 @@
               }
             }
           },
-          "413": {
-            "description": "Payload too large",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
           "422": {
             "description": "Validation failed",
             "content": {
@@ -1548,12 +1212,12 @@
         }
       }
     },
-    "/api/v1/config/{id}/revisions/{rev}": {
+    "/api/v1/use-cases/{id}": {
       "get": {
-        "operationId": "getApiV1ConfigIdRevisionsRev",
-        "summary": "Revision content",
+        "operationId": "getApiV1UseCasesId",
+        "summary": "Use-case detail",
         "tags": [
-          "human"
+          "workspace"
         ],
         "security": [
           {
@@ -1569,19 +1233,10 @@
               "type": "string",
               "maxLength": 128
             }
-          },
-          {
-            "name": "rev",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
           }
         ],
-        "x-acp-service": "control-api",
-        "x-acp-permission": "config.read",
+        "x-acp-scope": "workspace",
+        "x-acp-permission": "usecases.read",
         "responses": {
           "200": {
             "description": "OK",
@@ -1624,14 +1279,12 @@
             }
           }
         }
-      }
-    },
-    "/api/v1/config/{id}/validate": {
-      "post": {
-        "operationId": "postApiV1ConfigIdValidate",
-        "summary": "Validate and preview impact",
+      },
+      "put": {
+        "operationId": "putApiV1UseCasesId",
+        "summary": "Save the card with the expected revision",
         "tags": [
-          "human"
+          "workspace"
         ],
         "security": [
           {
@@ -1649,8 +1302,8 @@
             }
           }
         ],
-        "x-acp-service": "control-api",
-        "x-acp-permission": "config.read",
+        "x-acp-scope": "workspace",
+        "x-acp-permission": "usecases.write",
         "responses": {
           "200": {
             "description": "OK",
@@ -1682,77 +1335,8 @@
               }
             }
           },
-          "422": {
-            "description": "Validation failed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/config/{id}/activate": {
-      "post": {
-        "operationId": "postApiV1ConfigIdActivate",
-        "summary": "Conditional authorised activation (config.activate, or config.activate.budget / config.activate.models for those kinds)",
-        "tags": [
-          "human"
-        ],
-        "security": [
-          {
-            "cognitoJwt": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          }
-        ],
-        "x-acp-service": "control-api",
-        "x-acp-permission": null,
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthenticated",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden (reason code in error.code)",
+          "404": {
+            "description": "Not found or not in scope",
             "content": {
               "application/json": {
                 "schema": {
@@ -1794,317 +1378,12 @@
         }
       }
     },
-    "/api/v1/config-export": {
+    "/api/v1/use-cases/{id}/card": {
       "get": {
-        "operationId": "getApiV1ConfigExport",
-        "summary": "Export all active Markdown documents",
+        "operationId": "getApiV1UseCasesIdCard",
+        "summary": "Export the card as Markdown",
         "tags": [
-          "human"
-        ],
-        "security": [
-          {
-            "cognitoJwt": []
-          }
-        ],
-        "parameters": [],
-        "x-acp-service": "control-api",
-        "x-acp-permission": "config.read",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthenticated",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden (reason code in error.code)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/models": {
-      "get": {
-        "operationId": "getApiV1Models",
-        "summary": "Model catalogue",
-        "tags": [
-          "human"
-        ],
-        "security": [
-          {
-            "cognitoJwt": []
-          }
-        ],
-        "parameters": [],
-        "x-acp-service": "control-api",
-        "x-acp-permission": "config.read",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthenticated",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden (reason code in error.code)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/dashboards/{role}": {
-      "get": {
-        "operationId": "getApiV1DashboardsRole",
-        "summary": "Allowed aggregate metrics and completeness",
-        "tags": [
-          "human"
-        ],
-        "security": [
-          {
-            "cognitoJwt": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "role",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          }
-        ],
-        "x-acp-service": "reporting-api",
-        "x-acp-permission": null,
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthenticated",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden (reason code in error.code)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found or not in scope",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/metrics/{metric}": {
-      "get": {
-        "operationId": "getApiV1MetricsMetric",
-        "summary": "Metric drill-down by known dimension",
-        "tags": [
-          "human"
-        ],
-        "security": [
-          {
-            "cognitoJwt": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "metric",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          }
-        ],
-        "x-acp-service": "reporting-api",
-        "x-acp-permission": null,
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthenticated",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden (reason code in error.code)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found or not in scope",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation failed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/metrics-export": {
-      "get": {
-        "operationId": "getApiV1MetricsExport",
-        "summary": "Scoped CSV export of dashboard metrics",
-        "tags": [
-          "human"
-        ],
-        "security": [
-          {
-            "cognitoJwt": []
-          }
-        ],
-        "parameters": [],
-        "x-acp-service": "reporting-api",
-        "x-acp-permission": null,
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthenticated",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden (reason code in error.code)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation failed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/agents/{id}/benefits": {
-      "get": {
-        "operationId": "getApiV1AgentsIdBenefits",
-        "summary": "Benefit records for an agent",
-        "tags": [
-          "human"
+          "workspace"
         ],
         "security": [
           {
@@ -2122,8 +1401,1083 @@
             }
           }
         ],
-        "x-acp-service": "reporting-api",
-        "x-acp-permission": "agents.read",
+        "x-acp-scope": "workspace",
+        "x-acp-permission": "usecases.read",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (reason code in error.code)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or not in scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/use-cases/{id}/assess": {
+      "post": {
+        "operationId": "postApiV1UseCasesIdAssess",
+        "summary": "Record that an idea has been assessed",
+        "tags": [
+          "workspace"
+        ],
+        "security": [
+          {
+            "cognitoJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "x-acp-scope": "workspace",
+        "x-acp-permission": "usecases.assess",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (reason code in error.code)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or not in scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/use-cases/{id}/go-live": {
+      "post": {
+        "operationId": "postApiV1UseCasesIdGoLive",
+        "summary": "Record that an approved use case is in use",
+        "tags": [
+          "workspace"
+        ],
+        "security": [
+          {
+            "cognitoJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "x-acp-scope": "workspace",
+        "x-acp-permission": "usecases.golive",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (reason code in error.code)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or not in scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/use-cases/{id}/pause": {
+      "post": {
+        "operationId": "postApiV1UseCasesIdPause",
+        "summary": "Record that a use case is switched off",
+        "tags": [
+          "workspace"
+        ],
+        "security": [
+          {
+            "cognitoJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "x-acp-scope": "workspace",
+        "x-acp-permission": "usecases.pause",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (reason code in error.code)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or not in scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/use-cases/{id}/resume": {
+      "post": {
+        "operationId": "postApiV1UseCasesIdResume",
+        "summary": "Record that a paused use case is switched back on",
+        "tags": [
+          "workspace"
+        ],
+        "security": [
+          {
+            "cognitoJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "x-acp-scope": "workspace",
+        "x-acp-permission": "usecases.pause",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (reason code in error.code)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or not in scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/use-cases/{id}/retire": {
+      "post": {
+        "operationId": "postApiV1UseCasesIdRetire",
+        "summary": "Retire a use case (history retained)",
+        "tags": [
+          "workspace"
+        ],
+        "security": [
+          {
+            "cognitoJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "x-acp-scope": "workspace",
+        "x-acp-permission": "usecases.retire",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (reason code in error.code)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or not in scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/use-cases/{id}/review": {
+      "post": {
+        "operationId": "postApiV1UseCasesIdReview",
+        "summary": "Confirm the entry is still accurate",
+        "tags": [
+          "workspace"
+        ],
+        "security": [
+          {
+            "cognitoJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "x-acp-scope": "workspace",
+        "x-acp-permission": "usecases.write",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (reason code in error.code)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or not in scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pauses": {
+      "post": {
+        "operationId": "postApiV1Pauses",
+        "summary": "Pause every use case of a business unit or provider",
+        "tags": [
+          "workspace"
+        ],
+        "security": [
+          {
+            "cognitoJwt": []
+          }
+        ],
+        "parameters": [],
+        "x-acp-scope": "workspace",
+        "x-acp-permission": "usecases.pause",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (reason code in error.code)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/approvals": {
+      "get": {
+        "operationId": "getApiV1Approvals",
+        "summary": "Approval requests, newest first",
+        "tags": [
+          "workspace"
+        ],
+        "security": [
+          {
+            "cognitoJwt": []
+          }
+        ],
+        "parameters": [],
+        "x-acp-scope": "workspace",
+        "x-acp-permission": "usecases.read",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (reason code in error.code)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/use-cases/{id}/approvals": {
+      "get": {
+        "operationId": "getApiV1UseCasesIdApprovals",
+        "summary": "Approval requests for a use case",
+        "tags": [
+          "workspace"
+        ],
+        "security": [
+          {
+            "cognitoJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "x-acp-scope": "workspace",
+        "x-acp-permission": "usecases.read",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (reason code in error.code)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or not in scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "postApiV1UseCasesIdApprovals",
+        "summary": "Ask for a use case, or an exception to a rule, to be approved",
+        "tags": [
+          "workspace"
+        ],
+        "security": [
+          {
+            "cognitoJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "x-acp-scope": "workspace",
+        "x-acp-permission": "usecases.write",
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (reason code in error.code)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or not in scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/approvals/{id}/decide": {
+      "post": {
+        "operationId": "postApiV1ApprovalsIdDecide",
+        "summary": "Sign off or reject an approval request",
+        "tags": [
+          "workspace"
+        ],
+        "security": [
+          {
+            "cognitoJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "x-acp-scope": "workspace",
+        "x-acp-permission": "approvals.decide",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (reason code in error.code)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or not in scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/approvals/{id}/withdraw": {
+      "post": {
+        "operationId": "postApiV1ApprovalsIdWithdraw",
+        "summary": "Withdraw your own approval request",
+        "tags": [
+          "workspace"
+        ],
+        "security": [
+          {
+            "cognitoJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "x-acp-scope": "workspace",
+        "x-acp-permission": "usecases.read",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (reason code in error.code)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or not in scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rules": {
+      "get": {
+        "operationId": "getApiV1Rules",
+        "summary": "The rules and which are switched on",
+        "tags": [
+          "workspace"
+        ],
+        "security": [
+          {
+            "cognitoJwt": []
+          }
+        ],
+        "parameters": [],
+        "x-acp-scope": "workspace",
+        "x-acp-permission": "usecases.read",
         "responses": {
           "200": {
             "description": "OK",
@@ -2157,11 +2511,539 @@
           }
         }
       },
+      "put": {
+        "operationId": "putApiV1Rules",
+        "summary": "Switch rules on or off",
+        "tags": [
+          "workspace"
+        ],
+        "security": [
+          {
+            "cognitoJwt": []
+          }
+        ],
+        "parameters": [],
+        "x-acp-scope": "workspace",
+        "x-acp-permission": "rules.write",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (reason code in error.code)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or not in scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/activity": {
+      "get": {
+        "operationId": "getApiV1Activity",
+        "summary": "Recorded usage and cost for one month, by use case",
+        "tags": [
+          "workspace"
+        ],
+        "security": [
+          {
+            "cognitoJwt": []
+          }
+        ],
+        "parameters": [],
+        "x-acp-scope": "workspace",
+        "x-acp-permission": "usecases.read",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (reason code in error.code)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/use-cases/{id}/activity": {
+      "get": {
+        "operationId": "getApiV1UseCasesIdActivity",
+        "summary": "Recorded usage and cost for a use case, by month",
+        "tags": [
+          "workspace"
+        ],
+        "security": [
+          {
+            "cognitoJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "x-acp-scope": "workspace",
+        "x-acp-permission": "usecases.read",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (reason code in error.code)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or not in scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/use-cases/{id}/activity/{month}": {
+      "put": {
+        "operationId": "putApiV1UseCasesIdActivityMonth",
+        "summary": "Record or correct a month’s usage and cost",
+        "tags": [
+          "workspace"
+        ],
+        "security": [
+          {
+            "cognitoJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "month",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "x-acp-scope": "workspace",
+        "x-acp-permission": "activity.write",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (reason code in error.code)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or not in scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/budgets": {
+      "get": {
+        "operationId": "getApiV1Budgets",
+        "summary": "Monthly limits compared with recorded cost",
+        "tags": [
+          "workspace"
+        ],
+        "security": [
+          {
+            "cognitoJwt": []
+          }
+        ],
+        "parameters": [],
+        "x-acp-scope": "workspace",
+        "x-acp-permission": "usecases.read",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (reason code in error.code)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "putApiV1Budgets",
+        "summary": "Change monthly limits",
+        "tags": [
+          "workspace"
+        ],
+        "security": [
+          {
+            "cognitoJwt": []
+          }
+        ],
+        "parameters": [],
+        "x-acp-scope": "workspace",
+        "x-acp-permission": "budgets.write",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (reason code in error.code)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or not in scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/use-cases/{id}/benefits": {
+      "get": {
+        "operationId": "getApiV1UseCasesIdBenefits",
+        "summary": "Benefit records for a use case",
+        "tags": [
+          "workspace"
+        ],
+        "security": [
+          {
+            "cognitoJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "x-acp-scope": "workspace",
+        "x-acp-permission": "usecases.read",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (reason code in error.code)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or not in scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
-        "operationId": "postApiV1AgentsIdBenefits",
+        "operationId": "postApiV1UseCasesIdBenefits",
         "summary": "Enter benefit evidence",
         "tags": [
-          "human"
+          "workspace"
         ],
         "security": [
           {
@@ -2179,7 +3061,7 @@
             }
           }
         ],
-        "x-acp-service": "reporting-api",
+        "x-acp-scope": "workspace",
         "x-acp-permission": "benefits.write",
         "responses": {
           "201": {
@@ -2204,6 +3086,16 @@
           },
           "403": {
             "description": "Forbidden (reason code in error.code)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or not in scope",
             "content": {
               "application/json": {
                 "schema": {
@@ -2250,7 +3142,7 @@
         "operationId": "getApiV1Benefits",
         "summary": "Benefit review queue",
         "tags": [
-          "human"
+          "workspace"
         ],
         "security": [
           {
@@ -2258,7 +3150,7 @@
           }
         ],
         "parameters": [],
-        "x-acp-service": "reporting-api",
+        "x-acp-scope": "workspace",
         "x-acp-permission": "benefits.validate",
         "responses": {
           "200": {
@@ -2299,7 +3191,7 @@
         "operationId": "postApiV1BenefitsIdValidate",
         "summary": "Finance validation",
         "tags": [
-          "human"
+          "workspace"
         ],
         "security": [
           {
@@ -2317,7 +3209,7 @@
             }
           }
         ],
-        "x-acp-service": "reporting-api",
+        "x-acp-scope": "workspace",
         "x-acp-permission": "benefits.validate",
         "responses": {
           "200": {
@@ -2398,7 +3290,7 @@
         "operationId": "postApiV1BenefitsIdRealise",
         "summary": "Finance confirms a validated benefit was realised",
         "tags": [
-          "human"
+          "workspace"
         ],
         "security": [
           {
@@ -2416,7 +3308,7 @@
             }
           }
         ],
-        "x-acp-service": "reporting-api",
+        "x-acp-scope": "workspace",
         "x-acp-permission": "benefits.validate",
         "responses": {
           "200": {
@@ -2482,12 +3374,170 @@
         }
       }
     },
-    "/api/v1/audit": {
+    "/api/v1/dashboards/{role}": {
       "get": {
-        "operationId": "getApiV1Audit",
-        "summary": "Scoped filter and paginated events",
+        "operationId": "getApiV1DashboardsRole",
+        "summary": "One executive view",
         "tags": [
-          "human"
+          "workspace"
+        ],
+        "security": [
+          {
+            "cognitoJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "role",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "x-acp-scope": "workspace",
+        "x-acp-permission": null,
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (reason code in error.code)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or not in scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/metrics/{metric}": {
+      "get": {
+        "operationId": "getApiV1MetricsMetric",
+        "summary": "One metric broken down by a known dimension",
+        "tags": [
+          "workspace"
+        ],
+        "security": [
+          {
+            "cognitoJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "metric",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "x-acp-scope": "workspace",
+        "x-acp-permission": null,
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (reason code in error.code)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or not in scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/metrics-export": {
+      "get": {
+        "operationId": "getApiV1MetricsExport",
+        "summary": "CSV export of an executive view",
+        "tags": [
+          "workspace"
         ],
         "security": [
           {
@@ -2495,7 +3545,66 @@
           }
         ],
         "parameters": [],
-        "x-acp-service": "reporting-api",
+        "x-acp-scope": "workspace",
+        "x-acp-permission": null,
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (reason code in error.code)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/audit": {
+      "get": {
+        "operationId": "getApiV1Audit",
+        "summary": "Audit events, filtered and paginated",
+        "tags": [
+          "workspace"
+        ],
+        "security": [
+          {
+            "cognitoJwt": []
+          }
+        ],
+        "parameters": [],
+        "x-acp-scope": "workspace",
         "x-acp-permission": "audit.read",
         "responses": {
           "200": {
@@ -2520,6 +3629,16 @@
           },
           "403": {
             "description": "Forbidden (reason code in error.code)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
             "content": {
               "application/json": {
                 "schema": {
@@ -2534,9 +3653,9 @@
     "/api/v1/audit-export": {
       "get": {
         "operationId": "getApiV1AuditExport",
-        "summary": "Scoped CSV export of audit events",
+        "summary": "CSV export of audit events",
         "tags": [
-          "human"
+          "workspace"
         ],
         "security": [
           {
@@ -2544,7 +3663,7 @@
           }
         ],
         "parameters": [],
-        "x-acp-service": "reporting-api",
+        "x-acp-scope": "workspace",
         "x-acp-permission": "audit.read",
         "responses": {
           "200": {
@@ -2569,6 +3688,16 @@
           },
           "403": {
             "description": "Forbidden (reason code in error.code)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
             "content": {
               "application/json": {
                 "schema": {

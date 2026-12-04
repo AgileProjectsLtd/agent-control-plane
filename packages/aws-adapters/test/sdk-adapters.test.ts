@@ -73,54 +73,84 @@ describe('S3BlobStore', () => {
 
 });
 
-describe('CognitoDirectory', () => {
-  it('pages through groups and users, applying defaults for missing attributes', async () => {
+describe('S3BlobStore.deletePrefix', () => {
+  const PREFIX = `workspaces/WS_${'a'.repeat(24)}_1_`;
+  /** A versioned bucket: every key has versions and may have delete markers. */
+  const bucket = (entries: Array<{ Key: string; VersionId: string; marker?: boolean }>, pageSize = 1000) => {
+    let live = [...entries];
     const client = stub((c) => {
-      switch (c.constructor.name) {
-        case 'AdminListGroupsForUserCommand':
-          return c.input.NextToken ? { Groups: [{ GroupName: 'acp-a' }, {}] } : { Groups: [{ GroupName: 'acp-z' }], NextToken: 'g2' };
-        case 'ListUsersCommand':
-          return c.input.PaginationToken ? { Users: [{ Username: 'u2', Enabled: false }] } : { Users: [{ Username: 'u1', Attributes: [{ Name: 'email', Value: 'u1@x.org' }], UserStatus: 'CONFIRMED' }], PaginationToken: 'p2' };
+      if (c.constructor.name === 'ListObjectVersionsCommand') {
+        const page = live.filter((e) => e.Key.startsWith(c.input.Prefix)).slice(0, Math.min(pageSize, c.input.MaxKeys));
+        return { Versions: page.filter((e) => !e.marker).map(({ Key, VersionId }) => ({ Key, VersionId })), DeleteMarkers: page.filter((e) => e.marker).map(({ Key, VersionId }) => ({ Key, VersionId })) };
+      }
+      if (c.constructor.name === 'DeleteObjectsCommand') {
+        const gone = new Set((c.input.Delete.Objects as Array<{ Key: string; VersionId: string }>).map((o) => `${o.Key}@${o.VersionId}`));
+        live = live.filter((e) => !gone.has(`${e.Key}@${e.VersionId}`));
+        return {};
       }
       return err('Unexpected');
     });
-    const users = await new CognitoDirectory('pool', client).listUsers();
-    expect(users).toEqual([
-      { userId: 'u1', email: 'u1@x.org', enabled: true, status: 'CONFIRMED', groups: ['acp-a', 'acp-z'] },
-      { userId: 'u2', email: '', enabled: false, status: 'UNKNOWN', groups: ['acp-a', 'acp-z'] },
+    return { client, remaining: () => live };
+  };
+
+  it('removes every version and delete marker under the prefix, and nothing else', async () => {
+    const other = `workspaces/WS_${'b'.repeat(24)}_1_config/x.md`;
+    const b = bucket([
+      { Key: `${PREFIX}config/x.md`, VersionId: 'v1' },
+      { Key: `${PREFIX}config/x.md`, VersionId: 'v2' },
+      { Key: `${PREFIX}config/y.md`, VersionId: 'v1' },
+      { Key: `${PREFIX}config/y.md`, VersionId: 'm1', marker: true },
+      { Key: other, VersionId: 'v1' },
     ]);
-    expect(client.calls.filter((c) => c.constructor.name === 'ListUsersCommand').map((c) => c.input)).toEqual([
-      { UserPoolId: 'pool', PaginationToken: undefined, Limit: 60 },
-      { UserPoolId: 'pool', PaginationToken: 'p2', Limit: 60 },
-    ]);
+    expect(await new S3BlobStore('b', b.client).deletePrefix(PREFIX)).toBe(4);
+    expect(b.remaining()).toEqual([{ Key: other, VersionId: 'v1' }]);
+    const del = b.client.calls.find((c) => c.constructor.name === 'DeleteObjectsCommand')!;
+    expect(del.input).toMatchObject({ Bucket: 'b', Delete: { Quiet: true } });
+    expect(del.input.Delete.Objects).toContainEqual({ Key: `${PREFIX}config/y.md`, VersionId: 'm1' });
+    expect(b.client.calls.filter((c) => c.constructor.name === 'ListObjectVersionsCommand').every((c) => c.input.Prefix === PREFIX && c.input.Bucket === 'b')).toBe(true);
+    // Nothing left: a second call lists once and deletes nothing.
+    expect(await new S3BlobStore('b', b.client).deletePrefix(PREFIX)).toBe(0);
   });
 
-  it('tolerates responses without Groups or Users', async () => {
+  it('keeps going page by page until the prefix is empty', async () => {
+    const b = bucket(Array.from({ length: 7 }, (_, n) => ({ Key: `${PREFIX}k${n}`, VersionId: 'v1' })), 3);
+    expect(await new S3BlobStore('b', b.client).deletePrefix(PREFIX)).toBe(7);
+    expect(b.client.names().filter((n) => n === 'DeleteObjectsCommand')).toHaveLength(3);
+    expect(b.remaining()).toEqual([]);
+  });
+
+  it('never deletes a key outside the prefix, even if the listing returns one', async () => {
+    const client = stub((c) => (c.constructor.name === 'ListObjectVersionsCommand' ? { Versions: [{ Key: 'config/shared.md', VersionId: 'v1' }, { VersionId: 'v2' }] } : err('Unexpected')));
+    expect(await new S3BlobStore('b', client).deletePrefix(PREFIX)).toBe(0);
+    expect(client.names()).toEqual(['ListObjectVersionsCommand']);
+  });
+
+  it('refuses empty, short or malformed prefixes before calling S3', async () => {
+    const client = stub(() => ({}));
+    for (const prefix of ['', 'w', 'config/', 'workspaces/../x', '/workspaces/abc', 'work spaces/abc']) await expect(new S3BlobStore('b', client).deletePrefix(prefix)).rejects.toThrow('refusing to delete: invalid prefix');
+    expect(client.calls).toHaveLength(0);
+  });
+
+  it('fails on partial deletes and fails closed on server errors', async () => {
+    const partial = stub((c) => (c.constructor.name === 'ListObjectVersionsCommand' ? { Versions: [{ Key: `${PREFIX}a`, VersionId: 'v1' }] } : { Errors: [{ Key: `${PREFIX}a`, Code: 'AccessDenied' }] }));
+    await expect(new S3BlobStore('b', partial).deletePrefix(PREFIX)).rejects.toThrow(/could not delete 1 object version\(s\), first: AccessDenied/);
+    await expect(new S3BlobStore('b', stub(() => err('SlowDown', 503))).deletePrefix(PREFIX)).rejects.toBeInstanceOf(StoreUnavailableError);
+    await expect(new S3BlobStore('b', stub(() => err('AccessDenied', 403))).deletePrefix(PREFIX)).rejects.toMatchObject({ name: 'AccessDenied' });
+  });
+});
+
+describe('CognitoDirectory', () => {
+  it('applies safe defaults for missing attributes', async () => {
     const client = stub((c) => (c.constructor.name === 'AdminGetUserCommand' ? { Username: 'u', Enabled: false } : {}));
-    const d = new CognitoDirectory('pool', client);
-    expect(await d.listUsers()).toEqual([]);
-    expect(await d.getUser('u')).toEqual({ userId: 'u', email: '', enabled: false, status: 'UNKNOWN', groups: [] });
+    expect(await new CognitoDirectory('pool', client).getUser('u')).toEqual({ userId: 'u', email: '', emailVerified: false, enabled: false });
+    // Only the literal attribute value "true" counts as verified.
+    for (const value of ['True', 'TRUE', '1', 'yes', '']) {
+      const odd = stub(() => ({ Username: 'u', UserAttributes: [{ Name: 'email', Value: 'u@example.org' }, { Name: 'email_verified', Value: value }] }));
+      expect((await new CognitoDirectory('pool', odd).getUser('u'))!.emailVerified).toBe(false);
+    }
   });
 
-  it('stops listing at the configured user cap', async () => {
-    const client = stub((c) => (c.constructor.name === 'ListUsersCommand' ? { Users: [{ Username: `u-${c.input.PaginationToken ?? 0}` }], PaginationToken: String(Number(c.input.PaginationToken ?? 0) + 1) } : { Groups: [] }));
-    expect((await new CognitoDirectory('pool', client, 3).listUsers()).map((u) => u.userId)).toEqual(['u-0', 'u-1', 'u-2']);
-  });
-
-  it('rethrows unexpected lookup errors and fails setGroups when the user vanishes', async () => {
+  it('rethrows unexpected lookup errors', async () => {
     await expect(new CognitoDirectory('pool', stub(() => err('TooManyRequestsException', 400))).getUser('u')).rejects.toMatchObject({ name: 'TooManyRequestsException' });
-    const vanishing = stub((c) => (c.constructor.name === 'AdminGetUserCommand' ? err('UserNotFoundException', 400) : c.constructor.name === 'AdminListGroupsForUserCommand' ? { Groups: [{ GroupName: 'acp-ceo' }] } : {}));
-    await expect(new CognitoDirectory('pool', vanishing).setGroups('u', ['acp-ceo'])).rejects.toThrow('user not found');
-    expect(vanishing.names()).toEqual(['AdminListGroupsForUserCommand', 'AdminGetUserCommand']); // no membership change was needed
-  });
-
-  it('invite falls back to FORCE_CHANGE_PASSWORD and sorts groups', async () => {
-    const client = stub((c) => (c.constructor.name === 'AdminCreateUserCommand' ? { User: { Username: 'sub-1' } } : {}));
-    expect(await new CognitoDirectory('pool', client).invite('new@x.org', ['acp-z', 'acp-a'])).toEqual({ userId: 'sub-1', email: 'new@x.org', enabled: true, status: 'FORCE_CHANGE_PASSWORD', groups: ['acp-a', 'acp-z'] });
-    expect(client.calls[0]!.input.UserAttributes).toEqual([
-      { Name: 'email', Value: 'new@x.org' },
-      { Name: 'email_verified', Value: 'true' },
-    ]);
-    expect(client.calls.slice(1).map((c) => c.input.GroupName)).toEqual(['acp-z', 'acp-a']);
   });
 });

@@ -3,9 +3,9 @@
 | Page | What it covers |
 |---|---|
 | [Overview](overview.md) | What ACP is, what it does and does not do, coverage labels, architecture and status |
-| [Configuration](configuration.md) | The Markdown documents: Agent Cards, roles, models, budgets, dashboards, settings |
-| [Operations](operations.md) | Switching entries on and off, benefits, settings, users, health, troubleshooting |
-| [Security](security.md) | Threat model and data handling |
+| [Reference](reference.md) | The use-case card, lifecycle, rules, approvals, roles, cost and usage, budgets, benefits and metrics |
+| [Operations](operations.md) | Running the service: sign-up, workspaces, deletion, operator actions, troubleshooting |
+| [Security](security.md) | Threat model, tenant isolation and data handling |
 | [Demo](demo.md) | The interactive demo and how to run it |
 | [Design decisions](decisions.md) | Decisions that future changes must respect |
 

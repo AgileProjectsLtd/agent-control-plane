@@ -8,7 +8,7 @@ describe('console base path (path-prefix hosting)', () => {
     expect(basePathFrom('https://acp.example.org/a/b/')).toBe('/a/b');
   });
   it('uses the directory when the base points at a document, and tolerates bad input', () => {
-    expect(basePathFrom('https://acp.example.org/agents/x')).toBe('/agents');
+    expect(basePathFrom('https://acp.example.org/use-cases/x')).toBe('/use-cases');
     expect(basePathFrom('https://acp.example.org/index.html')).toBe('');
     expect(basePathFrom('not a url')).toBe('');
   });

@@ -8,18 +8,24 @@ export type StackKind = (typeof STACKS)[number];
 export const stackName = (installationName: string, kind: StackKind) => `${installationName}-${kind}`;
 
 /** Logical table names; physical name is `${tablePrefix(installation)}${table}`. */
-export const TABLE_NAMES = ['registry', 'config', 'runs', 'ledger', 'audit', 'aggregates'] as const;
+export const TABLE_NAMES = ['registry', 'config', 'ledger', 'audit'] as const;
 export const tablePrefix = (installationName: string) => `acp-${installationName}-`;
 export const physicalTableName = (installationName: string, table: (typeof TABLE_NAMES)[number]) => `${tablePrefix(installationName)}${table}`;
+/**
+ * Physical names of the indexes the store queries, keyed by the name the core uses. DynamoDB index names need at
+ * least three characters, so the workspace index (`ws`, keys `wspk`/`wssk`) is deployed as `workspace`.
+ */
+export const INDEX_NAMES = { gsi1: 'gsi1', ws: 'workspace' } as const;
 /** Ops Lambda (operator-invoked with AWS credentials; never exposed via API Gateway). */
 export const opsFunctionName = (installationName: string) => `acp-${installationName}-ops`;
 
+/** Operator actions on the hosted service. None of them reads what a workspace holds. */
 export type OpsAction =
-  | { action: 'seed' }
-  | { action: 'export-config' }
-  | { action: 'import-config'; documents: Array<{ markdown: string }>; activate: boolean; actor: string }
-  | { action: 'aggregate'; days?: number }
-  | { action: 'create-admin'; email: string };
+  | { action: 'list-workspaces' }
+  | { action: 'suspend-workspace'; workspaceId: string; reason: string }
+  | { action: 'restore-workspace'; workspaceId: string }
+  | { action: 'delete-workspace'; workspaceId: string; reason: string }
+  | { action: 'purge' };
 
 /** CloudFormation output keys. */
 export const OUTPUTS = {

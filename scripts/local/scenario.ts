@@ -1,18 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
-// Helpers shared by integration tests and the labelled local demo: an Agent Card built from the
-// default template, and a register entry taken from draft to active through the HTTP API.
+// Ready-made situations for the local server and for tests, all reached through the public API or the same
+// services the product uses: a workspace with colleagues in it, a use case taken to live, and the made-up
+// organisation from the demo content.
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DEFAULTS_DIR, type Harness } from './harness';
-
-export function agentCardMarkdown(overrides: Record<string, string> = {}): string {
-  let md = readFileSync(join(DEFAULTS_DIR, 'agent-card-template.md'), 'utf8');
-  md = md.replace('REPLACE_WITH_BUSINESS_OWNER_USER_ID', overrides.businessOwner ?? 'owner').replace('REPLACE_WITH_TECHNICAL_OWNER_USER_ID', overrides.technicalOwner ?? 'techowner');
-  if (overrides.id) md = md.replace('id: invoice-review', `id: ${overrides.id}`);
-  if (overrides.name) md = md.replace('name: Invoice Review Agent', `name: ${overrides.name}`);
-  if (overrides.businessUnitId) md = md.replace('businessUnitId: finance', `businessUnitId: ${overrides.businessUnitId}`);
-  return md;
-}
+import type { BuiltinRole, Currency, UseCaseCardInput } from '@acp/contracts';
+import { workspaceService } from '@acp/core';
+import { buildBaseline, cloneBaseline, loadDemoContent, type DemoContent } from '@acp/demo';
+import { DEMO_CONTENT_DIR, REPO_ROOT, type Harness } from './harness';
 
 export function expectStatus<T>(r: { status: number; body: T; text: string }, status: number | number[], label: string): T {
   const ok = Array.isArray(status) ? status.includes(r.status) : r.status === status;
@@ -20,11 +16,91 @@ export function expectStatus<T>(r: { status: number; body: T; text: string }, st
   return r.body;
 }
 
-/** Registers an entry as its owner and marks it as in use. Returns the agent id. */
-export async function registerActiveAgent(h: Harness, opts: { agentId?: string; businessUnitId?: string; name?: string } = {}): Promise<string> {
-  const agentId = opts.agentId ?? 'invoice-review';
-  const owner = h.as('owner');
-  expectStatus(await owner.post('/api/v1/agents', { markdown: agentCardMarkdown({ id: agentId, businessUnitId: opts.businessUnitId ?? 'finance', ...(opts.name ? { name: opts.name } : {}) }) }), 201, 'register agent');
-  expectStatus(await owner.post(`/api/v1/agents/${agentId}/activate`), 200, 'activate agent');
-  return agentId;
+/** The version and commit this checkout is at, for the demo's "about" line. */
+export function releaseInfo(): { version: string; sourceCommit: string | null } {
+  const version = (JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')) as { version: string }).version;
+  try {
+    return { version, sourceCommit: execFileSync('git', ['-C', REPO_ROOT, 'rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null };
+  } catch {
+    return { version, sourceCommit: null };
+  }
+}
+
+/** Creates a workspace through the API. The person who creates it starts with every role except owner. */
+export async function createWorkspace(h: Harness, founder: string, name = 'Example Organisation', currency: Currency = 'USD'): Promise<string> {
+  const created = expectStatus(await h.as(founder).post('/api/v1/workspaces', { name, currency }), 201, 'create workspace') as { data: { workspaceId: string } };
+  return created.data.workspaceId;
+}
+
+/** An administrator invites someone and they accept, both through the API. */
+export async function joinWorkspace(h: Harness, workspaceId: string, admin: string, userId: string, roles: BuiltinRole[]): Promise<void> {
+  const person = h.people.find((p) => p.userId === userId);
+  if (!person) throw new Error(`unknown local person ${userId}`);
+  const invited = expectStatus(await h.as(admin, workspaceId).post('/api/v1/invitations', { email: person.email, roles }), 201, 'invite') as { data: { invitationId: string } };
+  expectStatus(await h.as(userId).post(`/api/v1/invitations/${invited.data.invitationId}/accept`), 200, 'accept invitation');
+}
+
+/** A complete, low-risk card for tests. The business unit is the one every new workspace starts with. */
+export const sampleCard = (overrides: Partial<UseCaseCardInput> = {}): Omit<UseCaseCardInput, 'id'> & { id?: string } => ({
+  name: 'Meeting notes assistant',
+  type: 'assistant',
+  provider: 'Example vendor',
+  product: 'Example Notes',
+  businessUnitId: 'whole-organisation',
+  ownerName: 'Sam Rivera',
+  ownerEmail: 'sam@example.org',
+  risk: 'low',
+  purpose: 'Summarise internal meetings and list the actions agreed.',
+  usedBy: 'Project teams',
+  dataCategories: ['internal'],
+  ...overrides,
+});
+
+/**
+ * Takes a use case from idea to live through the API: `requester` registers it and asks for approval,
+ * `approver` (who must hold the roles the rules ask for, and be someone else) assesses, signs and marks it live.
+ */
+export async function registerLiveUseCase(h: Harness, opts: { workspaceId: string; requester: string; approver: string; card?: Partial<UseCaseCardInput> }): Promise<string> {
+  const requester = h.as(opts.requester, opts.workspaceId);
+  const approver = h.as(opts.approver, opts.workspaceId);
+  const registered = expectStatus(await requester.post('/api/v1/use-cases', { card: sampleCard(opts.card) }), 201, 'register use case') as { data: { useCaseId: string } };
+  const id = registered.data.useCaseId;
+  expectStatus(await approver.post(`/api/v1/use-cases/${id}/assess`), 200, 'assess');
+  const request = expectStatus(await requester.post(`/api/v1/use-cases/${id}/approvals`, {}), 201, 'ask for approval') as { data: { approvalId: string } };
+  expectStatus(await approver.post(`/api/v1/approvals/${request.data.approvalId}/decide`, { decision: 'approve' }), 200, 'sign off');
+  expectStatus(await approver.post(`/api/v1/use-cases/${id}/go-live`), 200, 'go live');
+  return id;
+}
+
+let demoContent: DemoContent | undefined;
+export const riverbendContent = (): DemoContent => (demoContent ??= loadDemoContent(DEMO_CONTENT_DIR));
+
+/**
+ * Adds the made-up organisation from the demo content, Riverbend Health, as a ready-made workspace: its people
+ * can sign in, and its register, approvals, monthly figures and benefits are the ones the interactive demo
+ * starts with (every figure labelled synthetic). Then gives the blank test people something to do with it:
+ * Sam has an invitation waiting, and Jordan belongs to it and to a second workspace, to try switching.
+ */
+export async function seedRiverbend(h: Harness): Promise<{ workspaceId: string; secondWorkspaceId: string }> {
+  const content = riverbendContent();
+  const baseline = await buildBaseline(content, releaseInfo(), h.root.clock.now());
+  await cloneBaseline(baseline, h.root);
+  for (const p of content.people) h.addPerson({ userId: p.userId, displayName: p.displayName, email: p.email, emailVerified: true, title: p.title, note: `Riverbend Health: ${p.roles.join(', ')}` });
+  const workspaceId = baseline.workspaceId;
+  const admin = content.people.find((p) => p.userId === content.seed.workspace.founder)!;
+  const actor = { userId: admin.userId, email: admin.email };
+  const known = new Set(h.people.map((p) => p.userId));
+  let secondWorkspaceId = '';
+  const describe = (userId: string, note: string) => h.addPerson({ ...h.people.find((p) => p.userId === userId)!, note });
+  if (known.has('sam')) {
+    await workspaceService.createInvitation(h.root, workspaceId, { email: 'sam@example.org', roles: ['owner'] }, actor);
+    describe('sam', 'No workspace yet: an invitation to Riverbend Health is waiting.');
+  }
+  if (known.has('jordan')) {
+    describe('jordan', 'Two workspaces: Riverbend Health (cfo) and Harbour Dental Group (set it up).');
+    const invitation = await workspaceService.createInvitation(h.root, workspaceId, { email: 'jordan@example.org', roles: ['cfo'] }, actor);
+    await workspaceService.acceptInvitation(h.root, invitation.invitationId, { userId: 'jordan', claims: h.claimsFor('jordan')! });
+    secondWorkspaceId = await createWorkspace(h, 'jordan', 'Harbour Dental Group', 'NZD');
+  }
+  return { workspaceId, secondWorkspaceId };
 }

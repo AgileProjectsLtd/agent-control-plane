@@ -4,27 +4,35 @@ import { docIdFor, kindForDocId, validateFrontMatter, validateMarkdown } from '.
 import { frontMatterOf, md } from './fixtures';
 
 const errors = (fm: Record<string, unknown>) => validateFrontMatter(fm).issues.filter((i) => i.severity === 'error');
-const warnings = (fm: Record<string, unknown>) => validateFrontMatter(fm).issues.filter((i) => i.severity === 'warning');
 const msgs = (issues: { message: string }[]) => issues.map((i) => i.message);
+
+const organisation = () => frontMatterOf('config/demo/organisation.md');
+const budgets = () => frontMatterOf('config/demo/budgets.md');
+const rules = () => frontMatterOf('config/demo/rules.md');
+const card = () => frontMatterOf('config/demo/use-cases/invoice-matching.md');
+const scenario = () => frontMatterOf('config/demo/scenarios/patient-enquiry-assistant.md');
 
 describe('docIdFor / kindForDocId', () => {
   it('builds singleton and instance ids', () => {
     expect(docIdFor('Organisation')).toBe('organisation');
-    expect(docIdFor('ModelCatalogue', 'ignored')).toBe('models');
-    expect(docIdFor('ScenarioProfile', 'code-review')).toBe('scenario.code-review');
-    expect(docIdFor('Dashboard', 'cfo')).toBe('dashboard.cfo');
+    expect(docIdFor('Budgets', 'ignored')).toBe('budgets');
+    expect(docIdFor('Rules')).toBe('rules');
+    expect(docIdFor('ScenarioProfile', 'invoice-matching')).toBe('scenario.invoice-matching');
+    expect(docIdFor('UseCaseCard', 'invoice-matching')).toBe('use-case-card.invoice-matching');
   });
 
   it('requires an id for multi-instance kinds', () => {
-    expect(() => docIdFor('Dashboard')).toThrow('Dashboard requires an id');
-    expect(() => docIdFor('AgentCard', '')).toThrow('AgentCard requires an id');
+    expect(() => docIdFor('ScenarioProfile')).toThrow('ScenarioProfile requires an id');
+    expect(() => docIdFor('UseCaseCard', '')).toThrow('UseCaseCard requires an id');
   });
 
   it('maps doc ids back to kinds', () => {
     expect(kindForDocId('organisation')).toBe('Organisation');
-    expect(kindForDocId('dashboard.cfo')).toBe('Dashboard');
-    expect(kindForDocId('agent-card.x.y')).toBe('AgentCard');
-    expect(kindForDocId('policy.enterprise-baseline')).toBeUndefined();
+    expect(kindForDocId('rules')).toBe('Rules');
+    expect(kindForDocId('scenario.invoice-matching')).toBe('ScenarioProfile');
+    expect(kindForDocId('use-case-card.x.y')).toBe('UseCaseCard');
+    expect(kindForDocId('dashboard.cfo')).toBeUndefined();
+    expect(kindForDocId('models')).toBeUndefined();
     expect(kindForDocId('unknown.thing')).toBeUndefined();
     expect(kindForDocId('')).toBeUndefined();
   });
@@ -36,226 +44,120 @@ describe('validateFrontMatter: schema errors', () => {
     expect(validateFrontMatter({ kind: 42 }).issues[0]!.path).toBe('/kind');
   });
 
+  it('rejects the document kinds of the earlier model', () => {
+    for (const kind of ['ModelCatalogue', 'Roles', 'Dashboard', 'DeploymentSettings', 'PolicySet']) {
+      const out = validateFrontMatter({ kind, schemaVersion: 1 });
+      expect(out.kind).toBeUndefined();
+      expect(out.issues[0]!.path).toBe('/kind');
+    }
+  });
+
   it('reports a missing schemaVersion with the received value', () => {
-    expect(validateFrontMatter({ kind: 'Roles' })).toEqual({
-      kind: 'Roles',
+    expect(validateFrontMatter({ kind: 'Rules' })).toEqual({
+      kind: 'Rules',
       issues: [{ path: '/schemaVersion', message: 'unsupported schemaVersion undefined; supported: 1', severity: 'error' }],
     });
   });
 
-  it('formats enum and const failures', () => {
-    const fm = frontMatterOf('config/defaults/agent-card-template.md');
+  it('formats enum failures with the allowed values', () => {
+    const fm = card();
     fm.risk = 'maybe';
-    expect(msgs(errors(fm))).toContainEqual(expect.stringMatching(/^must be one of: .*low.*high/));
-    const roles = frontMatterOf('config/defaults/roles.md');
-    roles.roles[0].permissions = ['not-a-permission'];
-    expect(errors(roles).some((i) => i.path === '/roles/0/permissions/0' && i.message.startsWith('must be one of:'))).toBe(true);
+    const out = errors(fm).filter((i) => i.path === '/risk');
+    expect(out).toHaveLength(1);
+    expect(out[0]!.message).toMatch(/^must be one of: .*low.*high/);
   });
 
-  it('formats const failures with the expected value', () => {
-    const fm = frontMatterOf('config/defaults/organisation.md');
-    fm.id = 'acme';
-    fm.currency = 'EUR';
-    expect(errors(fm)).toEqual([
-      { path: '/id', message: 'must equal "default"', severity: 'error' },
-      { path: '/currency', message: 'must equal "USD"', severity: 'error' },
-    ]);
-  });
-
-  it('reports root-level problems at "/" and deduplicates repeated issues', () => {
-    const fm = frontMatterOf('config/defaults/organisation.md');
-    delete fm.name;
-    const issues = errors(fm);
-    expect(issues).toContainEqual({ path: '/', message: "must have required property 'name'", severity: 'error' });
-    const keys = issues.map((i) => `${i.path}|${i.message}`);
-    expect(new Set(keys).size).toBe(keys.length);
+  it('reports unknown fields at "/" and deduplicates repeated issues', () => {
+    const fm = organisation();
+    fm.surprise = 1;
+    fm.timezone = 'UTC';
+    const out = errors(fm);
+    expect(msgs(out).sort()).toEqual(['unknown field "surprise"', 'unknown field "timezone"']);
+    expect(out.every((i) => i.path === '/')).toBe(true);
+    expect(new Set(out.map((i) => `${i.path}|${i.message}`)).size).toBe(out.length);
   });
 });
 
 describe('semantic rules', () => {
+  it('the shipped documents have no issues', () => {
+    for (const fm of [organisation(), budgets(), rules(), card(), scenario()]) expect(validateFrontMatter(fm).issues).toEqual([]);
+  });
+
   it('Organisation: duplicate business unit ids', () => {
-    const fm = frontMatterOf('config/defaults/organisation.md');
-    fm.businessUnits.push({ id: 'finance', name: 'Finance 2' });
-    expect(errors(fm)).toEqual([{ path: '/businessUnits', message: 'duplicate business unit id "finance"', severity: 'error' }]);
-  });
-
-  describe('ModelCatalogue', () => {
-    const base = () => frontMatterOf('config/defaults/models.md');
-    it('rejects duplicate model ids', () => {
-      const fm = base();
-      fm.models.push({ ...fm.models[0] });
-      expect(msgs(errors(fm))).toEqual(['duplicate model id "demo-model"']);
-    });
-
-    it('rejects enabling a placeholder Bedrock model and warns about unknown pricing', () => {
-      const fm = base();
-      fm.models[1].enabled = true;
-      expect(errors(fm)).toEqual([{ path: '/models/1/modelId', message: 'enabled model must reference a verified model ID', severity: 'error' }]);
-      expect(warnings(fm).map((w) => w.path)).toEqual(['/models/1/pricing']);
-    });
-
-    it('warns when only one price is unknown and is silent once both are known', () => {
-      const fm = base();
-      Object.assign(fm.models[1], { enabled: true, modelId: 'anthropic.example-v1:0' });
-      fm.models[1].pricing.inputMicroUsdPerMillionTokens = 3_000_000;
-      expect(msgs(warnings(fm))).toEqual(['pricing unknown: cost cannot be estimated for this model']);
-      fm.models[1].pricing.outputMicroUsdPerMillionTokens = 15_000_000;
-      expect(validateFrontMatter(fm).issues).toEqual([]);
-    });
-
-    it('does not apply Bedrock rules to disabled or non-Bedrock models', () => {
-      const fm = base();
-      fm.models[0].modelId = 'REPLACE_ME';
-      expect(validateFrontMatter(fm).issues).toEqual([]);
-    });
-
-    it('requires disclosed destinations and an inference profile for cross-region inference', () => {
-      const fm = base();
-      fm.models[1].crossRegionInference = true;
-      expect(errors(fm)).toEqual([
-        { path: '/models/1/crossRegionDestinations', message: 'cross-region inference requires disclosed destination regions', severity: 'error' },
-        { path: '/models/1/inferenceProfileArn', message: 'cross-region inference requires an explicitly approved inference profile', severity: 'error' },
-      ]);
-      fm.models[1].crossRegionDestinations = [];
-      expect(msgs(errors(fm))).toContain('cross-region inference requires disclosed destination regions');
-      fm.models[1].crossRegionDestinations = ['us-west-2'];
-      fm.models[1].inferenceProfileArn = 'arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.example-v1:0';
-      expect(errors(fm)).toEqual([]);
-    });
-  });
-
-  describe('Roles', () => {
-    const base = () => frontMatterOf('config/defaults/roles.md');
-    it('rejects duplicate roles and group bindings', () => {
-      const fm = base();
-      fm.roles[1] = { ...fm.roles[0] };
-      fm.groupBindings.push({ ...fm.groupBindings[0] });
-      expect(msgs(errors(fm))).toEqual(['duplicate role "ceo"', 'duplicate group "acp-ceo"']);
-    });
-
-    it('warns when the administrator can validate benefits', () => {
-      const fm = base();
-      const i = fm.roles.findIndex((r: { id: string }) => r.id === 'administrator');
-      fm.roles[i].permissions.push('benefits.validate');
-      expect(warnings(fm)).toEqual([{ path: `/roles/${i}/permissions`, message: 'administrator role should not validate benefits', severity: 'warning' }]);
-    });
-
-    it('rejects permissions and roles outside the closed set', () => {
-      const fm = base();
-      fm.roles[0].permissions.push('approvals.decide');
-      fm.groupBindings[0].roles = ['approver'];
-      expect(errors(fm).map((i) => i.path)).toEqual(['/roles/0/permissions/2', '/groupBindings/0/roles/0']);
-    });
+    const fm = organisation();
+    fm.businessUnits.push({ ...fm.businessUnits[0] });
+    expect(errors(fm)).toEqual([{ path: '/businessUnits', message: `duplicate business unit id "${fm.businessUnits[0].id}"`, severity: 'error' }]);
   });
 
   describe('Budgets', () => {
-    it('rejects duplicate budget ids', () => {
-      const fm = frontMatterOf('config/defaults/budgets.md');
-      fm.budgets.push({ ...fm.budgets[0] });
-      expect(validateFrontMatter(fm).issues).toEqual([{ path: '/budgets', message: 'duplicate budget id "standard-agent"', severity: 'error' }]);
+    it('rejects two limits for the same use case', () => {
+      const fm = budgets();
+      fm.useCases.push({ ...fm.useCases[0] });
+      expect(errors(fm)).toEqual([{ path: '/useCases', message: `more than one limit for use case "${fm.useCases[0].useCaseId}"`, severity: 'error' }]);
     });
 
-    it('accepts a document without named budgets', () => {
-      const fm = frontMatterOf('config/defaults/budgets.md');
-      delete fm.budgets;
+    it('accepts a document without limits for individual use cases', () => {
+      const fm = budgets();
+      delete fm.useCases;
       expect(validateFrontMatter(fm).issues).toEqual([]);
     });
 
-    it('rejects the run limits and confirmation flag of the earlier model', () => {
-      const fm = frontMatterOf('config/defaults/budgets.md');
-      fm.confirmedByAdministrator = true;
-      fm.perRun = { maxModelCalls: 1 };
-      expect(msgs(errors(fm))).toEqual(['unknown field "confirmedByAdministrator"', 'unknown field "perRun"']);
+    it('rejects the named budgets and run limits of the earlier model', () => {
+      const fm = budgets();
+      fm.budgets = [{ id: 'standard', monthlyLimitMicros: 1 }];
+      fm.maxRunCostMicros = 5;
+      expect(msgs(errors(fm)).sort()).toEqual(['unknown field "budgets"', 'unknown field "maxRunCostMicros"']);
     });
   });
 
-  describe('Dashboard', () => {
-    const base = () => frontMatterOf('config/defaults/dashboards/cfo.md');
-    it('requires requiredRole to match the id', () => {
-      const fm = base();
-      fm.requiredRole = 'ceo';
-      expect(errors(fm)).toEqual([{ path: '/requiredRole', message: 'requiredRole must match dashboard id in V1', severity: 'error' }]);
+  describe('Rules', () => {
+    it('rejects a rule listed twice', () => {
+      const fm = rules();
+      fm.rules[1] = { ...fm.rules[0] };
+      expect(errors(fm)).toEqual([{ path: '/rules', message: `rule "${fm.rules[0].id}" is listed twice`, severity: 'error' }]);
     });
 
-    it('requires a metric, a single kpi metric and groupBy for charts', () => {
-      const fm = base();
-      fm.widgets = [
-        { type: 'kpi', metrics: ['model_cost_usd'], title: 'a' },
-        { type: 'line', metrics: ['model_cost_usd'], title: 'b' },
-        { type: 'bar', metrics: ['model_cost_usd'], title: 'c' },
-        { type: 'table', metrics: ['model_cost_usd'], title: 'd' },
-      ];
-      expect(errors(fm)).toEqual([
-        { path: '/widgets/0/metric', message: 'kpi widget requires a single metric', severity: 'error' },
-        { path: '/widgets/1/groupBy', message: 'line widget requires groupBy', severity: 'error' },
-        { path: '/widgets/2/groupBy', message: 'bar widget requires groupBy', severity: 'error' },
-        { path: '/widgets/3/groupBy', message: 'table widget requires groupBy', severity: 'error' },
-      ]);
-    });
-
-    it('rejects widgets with no metrics', () => {
-      const fm = base();
-      fm.widgets = [{ type: 'line', groupBy: 'day', title: 'x' }];
-      const r = validateFrontMatter(fm);
-      // Either the schema or the semantic rule must reject a widget without metrics.
-      expect(r.issues.filter((i) => i.severity === 'error').length).toBeGreaterThan(0);
-    });
-
-    it('rejects metrics that cannot be grouped by the requested dimension', () => {
-      const fm = base();
-      fm.widgets = [{ type: 'bar', metrics: ['registered_agents'], groupBy: 'model', title: 'x' }];
-      expect(errors(fm)).toEqual([{ path: '/widgets/0/groupBy', message: 'metric registered_agents cannot be grouped by model', severity: 'error' }]);
-    });
-
-    it('rejects unknown metrics', () => {
-      const fm = base();
-      fm.widgets = [{ type: 'kpi', metric: 'approvals_pending', title: 'x' }];
-      expect(errors(fm)).toEqual([{ path: '/widgets/0', message: 'unknown metric "approvals_pending"', severity: 'error' }]);
+    it('rejects rules outside the fixed set', () => {
+      const fm = rules();
+      fm.rules[0].id = 'anything_goes';
+      const out = errors(fm);
+      expect(out).toHaveLength(1);
+      expect(out[0]!.path).toBe('/rules/0/id');
+      expect(out[0]!.message).toMatch(/^must be one of: /);
     });
   });
 
   describe('ScenarioProfile', () => {
-    const base = () => frontMatterOf('config/demo/scenarios/code-review.md');
-    it('accepts the shipped profile', () => {
-      expect(errors(base())).toEqual([]);
-    });
-
-    it('requires id to equal agentId', () => {
-      const fm = base();
-      fm.agentId = 'other-agent';
-      expect(errors(fm)).toEqual([{ path: '/id', message: 'scenario profile id must equal agentId', severity: 'error' }]);
+    it('requires id to equal useCaseId', () => {
+      const fm = scenario();
+      fm.useCaseId = 'another-use-case';
+      expect(errors(fm)).toEqual([{ path: '/id', message: 'scenario profile id must equal useCaseId', severity: 'error' }]);
     });
 
     it('rejects inverted ranges', () => {
-      const fm = base();
-      fm.tokens.input = [10, 1];
-      fm.tokens.output = [5, 4];
-      fm.modelCallsPerRun = [3, 1];
-      fm.history.runsPerDay = [70, 40];
-      expect(errors(fm).map((i) => i.path)).toEqual(['/tokens/input', '/tokens/output', '/modelCallsPerRun', '/history/runsPerDay']);
-      expect(new Set(msgs(errors(fm)))).toEqual(new Set(['range minimum exceeds maximum']));
+      const fm = scenario();
+      fm.usesPerMonth = [9, 1];
+      fm.activeUsers = [9, 1];
+      fm.monthlyCostMicros = [9, 1];
+      expect(errors(fm)).toEqual([
+        { path: '/usesPerMonth', message: 'range minimum exceeds maximum', severity: 'error' },
+        { path: '/activeUsers', message: 'range minimum exceeds maximum', severity: 'error' },
+        { path: '/monthlyCostMicros', message: 'range minimum exceeds maximum', severity: 'error' },
+      ]);
     });
 
-    it('accepts an optional human review share and rejects fields of the earlier simulation', () => {
-      const fm = base();
-      fm.probabilities.humanReview = 40;
-      expect(errors(fm)).toEqual([]);
-      fm.steps = [{ toolId: 'x', onDeny: 'fail' }];
-      expect(msgs(errors(fm))).toEqual(['unknown field "steps"']);
+    it('rejects the fields of the earlier simulation', () => {
+      const fm = scenario();
+      fm.model = { primary: 'aurora-large' };
+      fm.runsPerDay = [1, 2];
+      expect(msgs(errors(fm)).sort()).toEqual(['unknown field "model"', 'unknown field "runsPerDay"']);
     });
   });
 
-  it('AgentCard: the shipped template is valid and needs only the register fields', () => {
-    const fm = frontMatterOf('config/defaults/agent-card-template.md');
-    expect(validateFrontMatter(fm).issues).toEqual([]);
-    for (const k of ['businessOwnerUserId', 'technicalOwnerUserId', 'budgetRef', 'successMetric', 'benefitMethod']) delete fm[k];
-    expect(validateFrontMatter(fm).issues).toEqual([]);
-    fm.toolRefs = ['x'];
-    expect(msgs(errors(fm))).toEqual(['unknown field "toolRefs"']);
-  });
-
-  it('DeploymentSettings: has no semantic rules beyond the schema', () => {
-    expect(validateFrontMatter(frontMatterOf('config/defaults/deployment.md')).issues).toEqual([]);
+  it('UseCaseCard: has no room for prompts, models or run settings', () => {
+    const fm = card();
+    Object.assign(fm, { systemPrompt: 'x', modelRefs: ['m'], budgetRef: 'standard' });
+    expect(msgs(errors(fm)).sort()).toEqual(['unknown field "budgetRef"', 'unknown field "modelRefs"', 'unknown field "systemPrompt"']);
   });
 });
 
@@ -267,23 +169,22 @@ describe('validateMarkdown', () => {
     });
   });
 
-  it('keeps warnings on valid documents', () => {
-    const fm = frontMatterOf('config/defaults/models.md');
-    Object.assign(fm.models[1], { enabled: true, modelId: 'anthropic.example-v1:0' });
-    const r = validateMarkdown(md(fm));
+  it('returns the document, its id and its data when valid', () => {
+    const r = validateMarkdown(md(rules()));
     expect(r.valid).toBe(true);
-    expect(r.document!.docId).toBe('models');
-    expect(r.document!.issues).toEqual(r.issues);
-    expect(r.issues.map((i) => i.severity)).toEqual(['warning']);
+    expect(r.issues).toEqual([]);
+    expect(r.document!.docId).toBe('rules');
+    expect(r.document!.kind).toBe('Rules');
+    expect(r.document!.data).toEqual(rules());
   });
 
   it('builds instance doc ids from the document id', () => {
-    expect(validateMarkdown(md(frontMatterOf('config/defaults/dashboards/cfo.md'))).document!.docId).toBe('dashboard.cfo');
-    expect(validateMarkdown(md(frontMatterOf('config/defaults/agent-card-template.md'))).document!.docId).toBe('agent-card.invoice-review');
+    expect(validateMarkdown(md(scenario())).document!.docId).toBe('scenario.patient-enquiry-assistant');
+    expect(validateMarkdown(md(card())).document!.docId).toBe('use-case-card.invoice-matching');
   });
 
   it('is invalid when semantic errors are present', () => {
-    const fm = frontMatterOf('config/defaults/organisation.md');
+    const fm = organisation();
     fm.businessUnits.push({ ...fm.businessUnits[0] });
     const r = validateMarkdown(md(fm));
     expect(r.valid).toBe(false);

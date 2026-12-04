@@ -106,12 +106,13 @@ describe('loadConfigDirectory', () => {
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
   it('skips READMEs and non-Markdown files, recurses, and reports invalid and duplicate documents', () => {
-    const roles = md(frontMatterOf('config/defaults/roles.md'));
-    const card = md(frontMatterOf('config/defaults/agent-card-template.md'));
+    const rules = md(frontMatterOf('config/demo/rules.md'));
+    const card = md(frontMatterOf('config/demo/use-cases/invoice-matching.md'));
     writeFileSync(join(dir, 'README.md'), '# not a config document');
     writeFileSync(join(dir, 'notes.txt'), 'ignored');
-    writeFileSync(join(dir, 'a-roles.md'), roles);
-    writeFileSync(join(dir, 'b-roles-copy.md'), roles);
+    writeFileSync(join(dir, 'people.json'), '{}');
+    writeFileSync(join(dir, 'a-rules.md'), rules);
+    writeFileSync(join(dir, 'b-rules-copy.md'), rules);
     writeFileSync(join(dir, 'broken.md'), '---\nkind: Nope\nschemaVersion: 1\n---\n');
     mkdirSync(join(dir, 'cards'));
     writeFileSync(join(dir, 'cards', 'one.md'), card);
@@ -119,12 +120,12 @@ describe('loadConfigDirectory', () => {
     writeFileSync(join(dir, 'cards', 'README.md'), 'nested readme is not skipped');
 
     const loaded = loadConfigDirectory(dir);
-    expect([...loaded.documents.keys()]).toEqual(['roles']);
-    expect([...loaded.templates.keys()]).toEqual(['agent-card.invoice-review']);
-    expect(loaded.sources.get('roles')).toBe(roles);
-    expect(loaded.errors.map((e) => e.file)).toEqual(['b-roles-copy.md', 'broken.md', join('cards', 'README.md'), join('cards', 'two.md')]);
-    expect(loaded.errors[0]!.issues).toEqual([{ path: '/', message: 'duplicate document id roles', severity: 'error' }]);
+    expect([...loaded.documents.keys()]).toEqual(['rules']);
+    expect([...loaded.templates.keys()]).toEqual(['use-case-card.invoice-matching']);
+    expect(loaded.sources.get('rules')).toBe(rules);
+    expect(loaded.errors.map((e) => e.file)).toEqual(['b-rules-copy.md', 'broken.md', join('cards', 'README.md'), join('cards', 'two.md')]);
+    expect(loaded.errors[0]!.issues).toEqual([{ path: '/', message: 'duplicate document id rules', severity: 'error' }]);
     expect(loaded.errors[1]!.issues[0]!.path).toBe('/kind');
-    expect(loaded.errors[3]!.issues).toEqual([{ path: '/', message: 'duplicate document id agent-card.invoice-review', severity: 'error' }]);
+    expect(loaded.errors[3]!.issues).toEqual([{ path: '/', message: 'duplicate document id use-case-card.invoice-matching', severity: 'error' }]);
   });
 });

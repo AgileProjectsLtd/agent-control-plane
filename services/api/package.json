@@ -1,0 +1,12 @@
+{
+  "name": "@acp/service-api",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "dependencies": {
+    "@acp/aws-adapters": "workspace:*",
+    "@acp/contracts": "workspace:*",
+    "@acp/core": "workspace:*"
+  }
+}
