@@ -207,6 +207,8 @@ describe('the built demo workspace', () => {
     const kpi = (metric: string) => d.widgets.find((x) => x.type === 'kpi' && x.metrics[0] === metric)?.values![0]!.value;
     if (role === 'ceo') {
       expect(kpi('registered_use_cases')).toBe(14);
+      // The register lists 15: the tile says where the other one is.
+      expect(d.widgets.find((x) => x.type === 'kpi' && x.metrics[0] === 'registered_use_cases')?.values![0]!.note).toBe('plus 1 retired; 15 in the register');
       expect(kpi('live_use_cases')).toBe(9);
       expect(kpi('ai_cost')).toBeGreaterThan(300_000_000_000);
       expect(kpi('validated_benefit')).toBe(86 * 620_000_000 + 3 * 9_500_000_000 + 3100 * 4_200_000);

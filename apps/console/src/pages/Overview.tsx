@@ -287,10 +287,11 @@ function RegisterSummary() {
   const mine = all.filter((u) => email && u.ownerEmail?.toLowerCase() === email);
   const live = all.filter((u) => u.state === 'live').length;
   const attention = mine.filter((u) => u.reviewDue || u.flags.some((f) => !f.exception));
+  const open = all.filter((u) => u.state !== 'retired').length;
   return (
     <div className="acp-stack" data-testid="register-summary">
       <div className="acp-grid acp-grid--fit">
-        <Kpi label="Use cases in the register" value={String(all.filter((u) => u.state !== 'retired').length)} icon="rows" accent="hero" />
+        <Kpi label="Use cases" value={String(open)} note={all.length > open ? `plus ${all.length - open} retired; ${all.length} in the register` : undefined} icon="rows" accent="hero" />
         <Kpi label="Live" value={String(live)} icon="check" accent="ok" />
         <Kpi label="Use cases you own" value={String(mine.length)} icon="users" accent="sky" />
         <Kpi label="Of yours, needing attention" value={String(attention.length)} icon="alert" accent="amber" />

@@ -17,7 +17,7 @@ const activity: GroupBy[] = ['month', 'use_case', 'business_unit', 'provider', '
 const value: GroupBy[] = ['month', 'use_case', 'business_unit'];
 
 export const METRIC_DEFINITIONS: MetricDefinition[] = [
-  { id: 'registered_use_cases', label: 'Use cases', unit: 'count', aggregation: 'snapshot', groupable: register, definition: 'Entries in the register that are not retired.' },
+  { id: 'registered_use_cases', label: 'Use cases', unit: 'count', aggregation: 'snapshot', groupable: register, definition: 'Entries in the register that are not retired. Its note gives the number retired and the number the register holds in all.' },
   { id: 'live_use_cases', label: 'Live', unit: 'count', aggregation: 'snapshot', groupable: register, definition: 'Use cases recorded as in use.' },
   { id: 'pipeline_use_cases', label: 'In the pipeline', unit: 'count', aggregation: 'snapshot', groupable: register, definition: 'Ideas, assessed and approved use cases that are not live yet.' },
   { id: 'paused_use_cases', label: 'Paused', unit: 'count', aggregation: 'snapshot', groupable: register, definition: 'Use cases recorded as paused.' },

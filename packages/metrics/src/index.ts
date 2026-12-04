@@ -80,6 +80,9 @@ function activeUsers(activity: ActivityRecord[]): { value: number | null; report
   return { value: latest.size ? sum([...latest.values()], (r) => r.activeUsers ?? 0) : null, reported: latest.size };
 }
 
+/** Says how a count that leaves retired entries out relates to everything the register holds. */
+const retiredNote = (retired: number, total: number): string => `plus ${retired} retired; ${total} in the register`;
+
 export function computeMetric(metric: string, input: MetricInputs): MetricValue {
   const open = input.useCases.filter((u) => u.state !== 'retired');
   const count = (f: (u: UseCaseSnapshot) => boolean) => mv(metric, open.filter(f).length);
@@ -88,8 +91,11 @@ export function computeMetric(metric: string, input: MetricInputs): MetricValue 
   const validated = input.benefits.filter(monetaryValidated);
   const gross = sum(validated, validatedAmount);
   switch (metric) {
-    case 'registered_use_cases':
-      return mv(metric, open.length);
+    case 'registered_use_cases': {
+      // The count leaves retired entries out, and says so, so that it can be reconciled with the register's own list.
+      const retired = input.useCases.length - open.length;
+      return mv(metric, open.length, true, retired ? { note: retiredNote(retired, input.useCases.length) } : {});
+    }
     case 'live_use_cases':
       return count((u) => u.state === 'live');
     case 'pipeline_use_cases':
