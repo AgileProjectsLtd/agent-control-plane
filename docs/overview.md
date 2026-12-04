@@ -12,7 +12,7 @@ allowed, records what happened and reports cost and value to the people accounta
 1. You register each agent with an **Agent Card**: owners, purpose, risk, the models and tools it may use, and its
    sandbox and production workload roles.
 2. The agent runs on its own compute (Lambda, ECS, AgentCore or anything that can sign AWS requests) and uses the
-   [SDK](agents.md) to register runs and ask before controlled actions.
+   SDK to register runs and ask before controlled actions.
 3. ACP checks identity, release, policy and budget, then answers **allow**, **deny** or **needs approval**, and records
    the decision.
 4. Releases move from sandbox to production only with evaluation evidence, independent approval and verified deployment

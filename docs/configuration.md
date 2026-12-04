@@ -142,7 +142,7 @@ Version states: `draft`, `tested`, `submitted`, `approved`, `active`, `supersede
 
 Register from the console (Agents → Add agent) or `POST /api/v1/agents`; export with `GET /api/v1/agents/{id}/card`.
 Editing (`PATCH /api/v1/agents/{id}` with `expectedRevision`) creates a new card revision; each release pins the
-revision it was created from, so draft edits never change the active production release. See [agents.md](agents.md).
+revision it was created from, so draft edits never change the active production release. See agents.md.
 
 ### Adding and editing an agent in the console
 
@@ -409,7 +409,7 @@ rules:
 ## Models
 
 `models.md` is the model allowlist: it maps aliases used in `modelRefs` to exact provider model IDs and records the
-metadata policies need. ACP enforces it in two places. It issues [model permits](agents.md#sdk) only for approved
+metadata policies need. ACP enforces it in two places. It issues model permits only for approved
 models, and it grants each agent stage's workload role IAM permission to invoke only those models: their
 foundation-model ARNs in the inference Region and any disclosed cross-Region destinations, and their inference
 profile when one is set (see [how model calls are governed](overview.md#how-model-calls-are-governed)).

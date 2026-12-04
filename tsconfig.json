@@ -9,9 +9,7 @@
     "scripts/**/*.ts",
     "tests/integration/**/*.ts",
     "tests/security/**/*.ts",
-    "infra/cdk/**/*.ts",
-    "examples/*/src/**/*.ts",
-    "examples/*/infra/**/*.ts"
+    "infra/cdk/**/*.ts"
   ],
   "exclude": ["**/node_modules", "**/dist", "**/cdk.out"]
 }

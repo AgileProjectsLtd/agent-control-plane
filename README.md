@@ -82,7 +82,7 @@ The installer shows the account, region, resources, costs and IAM changes, asks 
 and creates the first administrator. Then point the region's Bedrock invocation logging at the installation
 (account-wide, metadata only) with
 `pnpm ac bedrock-logging --profile <aws-profile> --region <region> --name acp --enable`. See
-[getting started](docs/getting-started.md).
+getting started.
 
 ## Status
 
@@ -93,9 +93,9 @@ Use it for evaluation, not production.
 
 ## Documentation
 
-[Overview](docs/overview.md) · [Getting started](docs/getting-started.md) · [Configuration](docs/configuration.md) ·
-[Integrating agents](docs/agents.md) · [Operations](docs/operations.md) · [Security](docs/security.md) ·
-[Demo](docs/demo.md) · [Fleet test](docs/fleet-test.md) · [Design decisions](docs/decisions.md)
+[Overview](docs/overview.md) · Getting started · [Configuration](docs/configuration.md) ·
+Integrating agents · [Operations](docs/operations.md) · [Security](docs/security.md) ·
+[Demo](docs/demo.md) · Fleet test · [Design decisions](docs/decisions.md)
 
 ## Contributing, security and licence
 

@@ -2,7 +2,7 @@
 
 ## Non-negotiable
 - **ACP controls agents; it never runs agents.** Never add an agent runner, agent job queue, workflow interpreter,
-  arbitrary code execution or agent hosting to ACP. Example agents deploy as separate stacks (`examples/`).
+  arbitrary code execution or agent hosting to ACP.
 - Never represent fixtures, synthetic provider output or simulated adapters as live data or AWS evidence.
 - Do not create paid AWS resources, publish packages, push to GitHub or change DNS without explicit operator approval.
 - Never persist or log prompts, model output, credentials or secrets by default.

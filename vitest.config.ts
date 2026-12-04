@@ -10,7 +10,6 @@ export default defineConfig({
       'tests/security/**/*.test.ts',
       'infra/cdk/test/**/*.test.ts',
       'scripts/test/**/*.test.ts',
-      'examples/*/test/**/*.test.ts',
       'apps/console/test/**/*.test.ts',
       'tests/docs/**/*.test.ts',
     ],

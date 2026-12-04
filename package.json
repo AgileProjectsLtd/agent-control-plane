@@ -11,7 +11,6 @@
   },
   "scripts": {
     "ac": "tsx scripts/ac.ts",
-    "fleet": "tsx scripts/fleet/fleet.ts",
     "diagrams": "tsx scripts/diagrams/build.ts",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
@@ -25,7 +24,6 @@
     "synth:demo": "pnpm run build:lambdas && pnpm --filter @acp/infra-cdk synth:demo",
     "dev": "tsx scripts/dev-server.ts",
     "validate-config": "tsx scripts/ac.ts validate config/defaults",
-    "test:live": "vitest run --config tests/live/vitest.config.ts",
     "test:coverage": "vitest run --coverage",
     "badges": "node scripts/badges/coverage-badge.mjs coverage/coverage-summary.json dist/badges"
   },

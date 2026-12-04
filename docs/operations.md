@@ -43,7 +43,7 @@ suspension and runtime adapters such as zero Lambda reserved concurrency are not
 ## Model permits and expiry
 
 ACP never calls a model. An agent asks for a permit before each Bedrock call, makes the call with its own role and
-reports the usage (see [integrating agents](agents.md#sdk)). A permit covers one call and expires after 15 minutes.
+reports the usage (see integrating agents). A permit covers one call and expires after 15 minutes.
 Every five minutes a scheduled job charges expired, unreported permits at their full reserved amount (audited as
 `model.permit.expired`); a late report then gets 409 `permit_expired`. If Bedrock's log later shows the call, ACP
 charges only usage above that amount. Open permits count against budgets, so many unreported permits can make new
@@ -100,7 +100,7 @@ administrators changing the setting; run `--enable` again to restore it.
 Sandbox and production are **governance stages** in one installation, each with its own workload role, run
 namespace, budgets, fixtures and bindings. Sandbox cannot use production credentials, production write tools or real
 outbound email. Your pipelines build, test and deploy; ACP never executes or redeploys code. The API calls for each
-step are in [release pipeline](agents.md#release-pipeline).
+step are in release pipeline.
 
 1. **Candidate:** a version with `artifactDigest` (hex SHA-256 of the deployment package), `sourceCommit` and
    optional `promptHash` pins the current Agent Card revision and its model and tool grants.
@@ -178,7 +178,7 @@ the screen in view and straight after a decision.
 | 403 `principal_id_mismatch` | Role deleted and recreated | Re-apply or re-adopt it so ACP records the new unique ID |
 | 403 `critical_iam_drift` | Boundary removed, policy changed or extra policy attached | Inspect drift findings, fix or re-apply the role, reconcile |
 | 403 `no_eligible_release` | No active production release, or no sandbox version under test | Activate a release or request a sandbox test |
-| 403 `model_not_approved` / `model_preflight_missing` / `price_unknown` | Model not usable yet | See [when a model can be used](getting-started.md#when-a-model-can-be-used) |
+| 403 `model_not_approved` / `model_preflight_missing` / `price_unknown` | Model not usable yet | See when a model can be used |
 | 403 `model_access_suspended` | The agent stage's model circuit breaker is tripped | See [circuit breaker](#circuit-breaker) |
 | Bedrock `AccessDeniedException` in the agent | Model not approved for the stage, permissions not re-applied after a change, circuit breaker deny, or IAM still propagating | Check `GET /api/v1/agents/{id}/permissions` for drift, apply permissions again, check the breaker |
 | 409 `permit_expired` | Usage reported more than 15 minutes after the permit | The permit was charged in full; report sooner or request permits closer to the call |

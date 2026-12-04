@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Diagrams that appear only in the repository's docs, drawn in the same style as the website ones.
 import type { IconName } from './icons';
-import { arrow, card, fits, icon, iconTile, kicker, lines, noteBar, numBadge, rect, runs, runsWidth, text, tintPanel, wrap, type Diagram, type Theme, type Tone } from './kit';
+import { arrow, card, fits, icon, iconTile, kicker, lines, noteBar, rect, runs, runsWidth, text, tintPanel, wrap, type Diagram, type Theme, type Tone } from './kit';
 
 interface Item {
   icon: IconName;
@@ -186,42 +186,3 @@ function stackCardCompact(t: Theme, x: number, y: number, w: number, h: number, 
   if (68 + (body.length - 1) * 18 + 10 > h) throw new Error(`"${it.title}" card body does not fit`);
   return card(t, x, y, w, h) + iconTile(it.icon, x + 14, y + 14, 34, it.tone) + text(x + 58, y + 36, it.title, { size: 15.5, weight: 700, fill: t.text }) + lines(x + 14, y + 68, body, 18, { size: 13, fill: t.muted });
 }
-
-// ---------- Fleet test: the five commands ----------
-
-const STEPS: Array<{ icon: IconName; title: string; cmd: string; body: string }> = [
-  { icon: 'cloud', title: 'Up', cmd: 'fleet up', body: 'Installs ACP and releases 20 test agents' },
-  { icon: 'play', title: 'Start', cmd: 'fleet start', body: 'Agents call the model for 10 minutes at most' },
-  { icon: 'list', title: 'Report', cmd: 'fleet report --wait', body: 'Agents, ACP and Bedrock’s logs must agree' },
-  { icon: 'chart', title: 'Look around', cmd: '', body: 'The console stays up until you remove it' },
-  { icon: 'x', title: 'Down', cmd: 'fleet down', body: 'Removes the installation and its roles' },
-];
-
-export const fleetTest: Diagram = {
-  name: 'fleet-test',
-  title: 'Fleet test steps',
-  desc:
-    'Five steps: pnpm fleet up installs ACP and releases 20 test agents; pnpm fleet start lets the agents call the model for 10 minutes at most; ' +
-    'pnpm fleet report --wait checks that the agents, ACP and Bedrock’s logs agree; you look around the console, which stays up until you remove it; pnpm fleet down removes the installation and its roles.',
-  width: 960,
-  height: 268,
-  body: (t) => {
-    const out: string[] = [];
-    out.push(tintPanel(t, 24, 24, 912, 220));
-    const cw = (912 - 24 - 4 * 12) / 5;
-    STEPS.forEach((s, i) => {
-      const x = 36 + i * (cw + 12);
-      const y = 36;
-      out.push(card(t, x, y, cw, 196));
-      out.push(iconTile(s.icon, x + 14, y + 16, 38));
-      out.push(numBadge(t, x + cw - 24, y + 26, i + 1));
-      out.push(text(x + 14, y + 80, s.title, { size: 17, weight: 700, spacing: -0.17, fill: t.text }));
-      fits(s.cmd, { size: 12, mono: true }, cw - 28);
-      if (s.cmd) out.push(text(x + 14, y + 101, s.cmd, { size: 12, weight: 600, fill: t.accent, mono: true }));
-      const body = wrap(s.body, { size: 13.5 }, cw - 28);
-      if (body.length > 3) throw new Error(`fleet-test: "${s.title}" text too long`);
-      out.push(lines(x + 14, y + 126, body, 19, { size: 13.5, fill: t.muted }));
-    });
-    return out.join('');
-  },
-};

@@ -52,7 +52,7 @@ references.
 ## Deploy a demo installation
 
 Use a separate AWS account, or at least a stack name separate from any real installation. Prerequisites match the
-source install (Node.js 22+, pnpm, CDK bootstrap; see [getting started](getting-started.md)).
+source install (Node.js 22+, pnpm, CDK bootstrap; see getting started).
 
 ```bash
 pnpm install --frozen-lockfile
