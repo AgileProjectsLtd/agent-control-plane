@@ -47,6 +47,7 @@ export const ROUTES: RouteDef[] = [
   // ---- register ----
   w('GET', '/api/v1/use-cases', 'List use cases', 'usecases.read'),
   w('POST', '/api/v1/use-cases', 'Register a use case as an idea, or as already in use', 'usecases.write', [201, 401, 403, 409, 422]),
+  w('POST', '/api/v1/use-cases/import', 'Check or register up to 200 use cases from a spreadsheet in one request', 'usecases.write', [200, 401, 403, 409, 422]),
   w('GET', '/api/v1/use-cases/{id}', 'Use-case detail', 'usecases.read', [200, 401, 403, 404]),
   w('PUT', '/api/v1/use-cases/{id}', 'Save the card with the expected revision', 'usecases.write', WRITE),
   w('GET', '/api/v1/use-cases/{id}/card', 'Export the card as Markdown', 'usecases.read', [200, 401, 403, 404]),

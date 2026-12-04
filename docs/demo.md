@@ -17,8 +17,8 @@ views label. There is no model, no real inference, no email, no external call an
 **The demo is a fixed picture, not a simulation.** It is built as of the moment the function starts, shown as "as of"
 in the console, and no new figures arrive. A visitor can act as six people (chief executive, finance lead, IT lead,
 compliance lead, the owner of a use case, and the workspace administrator) and do what each may do in the product:
-register and assess a use case, ask for and sign an approval, pause one, switch a rule, change a budget, record a
-month's figures, validate a benefit. The register, flags, views and audit trail respond. Creating or deleting
+register and assess a use case, import a list from a spreadsheet (as the IT lead), ask for and sign an approval,
+pause one, switch a rule, change a budget, record a month's figures, validate a benefit. The register, flags, views and audit trail respond. Creating or deleting
 workspaces, invitations and changing members are switched off in the demo.
 
 The hosted demo at agentcontrolplane.app/demo still runs the earlier design of the project, not this code. This

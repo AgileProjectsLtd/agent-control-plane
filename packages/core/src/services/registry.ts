@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // The register: one card per AI use case (kept as versioned Markdown), its lifecycle state and what the
 // workspace's rules have to say about it.
-import { LIMITS, type ApprovalRecord, type ApprovalStatus, type CoverageLevel, type RuleId, type UseCaseCardDocument, type UseCaseState, type UseCaseSummary } from '@acp/contracts';
-import { toMarkdown } from '@acp/config';
+import { LIMITS, type ApprovalRecord, type ApprovalStatus, type CoverageLevel, type RuleId, type UseCaseCardDocument, type UseCaseImportResult, type UseCaseImportRowResult, type UseCaseState, type UseCaseSummary, type ValidationIssue } from '@acp/contracts';
+import { toMarkdown, validateMarkdown } from '@acp/config';
 import type { AppContext } from '../ports';
-import { conflict, contention, invalid, namedId, notFound } from '../errors';
+import { AcpError, conflict, contention, invalid, namedId, notFound } from '../errors';
 import { mutateRevisioned, notExists, orConflict, queryAll, revisionIs, type Item } from '../store';
 import { audit, byHuman, stripKeys } from './audit';
 import { loadActiveConfig, loadRevision, uploadRevision } from './config';
@@ -58,11 +58,25 @@ export async function loadCard(ctx: AppContext, useCaseId: string, revision: num
 
 const CARD_FIELDS = ['id', 'name', 'type', 'provider', 'product', 'businessUnitId', 'ownerName', 'ownerEmail', 'technicalContact', 'risk', 'purpose', 'usedBy', 'dataCategories', 'limitations', 'benefitMethod', 'recordUrl', 'tags'] as const;
 
+/** The console has pages at /use-cases/new and /use-cases/import, so those two words are never the id of a use case. */
+const RESERVED_IDS: ReadonlySet<string> = new Set(['new', 'import']);
+
 /** A register id from a name: "Copilot for ward notes" becomes `copilot-for-ward-notes`. */
 export function slugFor(name: string): string {
   // Accents are dropped ("Résumé" → "resume"), not turned into separators.
   const slug = name.toLowerCase().normalize('NFKD').replace(/\p{M}+/gu, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48).replace(/-+$/, '');
-  return /^[a-z]/.test(slug) ? slug : `use-case${slug ? `-${slug}` : ''}`;
+  return /^[a-z]/.test(slug) && !RESERVED_IDS.has(slug) ? slug : `use-case${slug ? `-${slug}` : ''}`;
+}
+
+/** The id a caller asked for, if they asked for one. */
+const chosenId = (input: Record<string, unknown>): string | undefined => (typeof input.id === 'string' && input.id.trim() ? input.id.trim() : undefined);
+
+/** The id made from a name, with a number when it is taken: `rostering-assistant-2`. */
+function freeId(name: unknown, taken: ReadonlySet<string>): string {
+  const base = slugFor(typeof name === 'string' ? name : '');
+  let id = base;
+  for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+  return id;
 }
 
 /** Builds the card document from what a form sent: empty fields dropped, owner email lower-cased, fields in a fixed order. */
@@ -111,26 +125,17 @@ const cardFields = (card: UseCaseCardDocument) => ({
   dataCategories: card.dataCategories,
 });
 
-/**
- * Registers a use case from the fields of a form. It starts as an idea, or as live when `alreadyInUse` says the
- * organisation is using it today (it then shows as not yet approved). The id comes from the name unless one is given.
- */
-export async function registerUseCase(ctx: AppContext, body: Record<string, unknown>, actor: string, requestId?: string): Promise<UseCaseItem> {
-  const { card: input, notes } = cardInput(body);
-  if (body.alreadyInUse !== undefined && typeof body.alreadyInUse !== 'boolean') throw invalid('alreadyInUse must be true or false');
-  const existing = await listUseCaseItems(ctx);
-  if (existing.length >= LIMITS.useCasesPerWorkspace) throw conflict(`a workspace holds at most ${LIMITS.useCasesPerWorkspace} use cases`);
-  let id = typeof input.id === 'string' && input.id.trim() ? input.id.trim() : undefined;
-  if (id) {
-    if (existing.some((u) => u.useCaseId === id)) throw conflict(`a use case with the id ${id} already exists`);
-  } else {
-    const base = slugFor(typeof input.name === 'string' ? input.name : '');
-    const taken = new Set(existing.map((u) => u.useCaseId));
-    id = base;
-    for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
-  }
-  await requireBusinessUnit(ctx, input.businessUnitId);
-  const { meta, doc } = await uploadRevision(ctx, toMarkdown(cardFrontMatter(input, id), notes), actor, { expectedDocId: `use-case-card.${id}` });
+/** A use case that has passed its checks and is ready to be written. */
+interface Draft {
+  id: string;
+  markdown: string;
+  state: 'idea' | 'live';
+}
+
+/** Writes a checked draft: the card as a revision, the register entry and one audit event. */
+async function writeDraft(ctx: AppContext, draft: Draft, actor: string, requestId: string | undefined, imported: boolean): Promise<UseCaseItem> {
+  const { id } = draft;
+  const { meta, doc } = await uploadRevision(ctx, draft.markdown, actor, { expectedDocId: `use-case-card.${id}` });
   const card = doc.data as unknown as UseCaseCardDocument;
   const now = ctx.clock.now().toISOString();
   const item: UseCaseItem = {
@@ -139,7 +144,7 @@ export async function registerUseCase(ctx: AppContext, body: Record<string, unkn
     gsi1sk: id,
     useCaseId: id,
     ...cardFields(card),
-    state: body.alreadyInUse ? 'live' : 'idea',
+    state: draft.state,
     revision: 1,
     cardRevision: meta.revision,
     cardHash: meta.hash,
@@ -149,8 +154,151 @@ export async function registerUseCase(ctx: AppContext, body: Record<string, unkn
     lastReviewedAt: now,
   };
   await orConflict(ctx.store.put('registry', item, notExists), () => conflict(`a use case with the id ${id} already exists`));
-  await audit(ctx, { actor: byHuman(actor), action: 'useCase.register', target: { type: 'use_case', id }, outcome: 'success', useCaseId: id, afterHash: meta.hash, requestId, details: { state: item.state } });
+  await audit(ctx, {
+    actor: byHuman(actor),
+    action: 'useCase.register',
+    target: { type: 'use_case', id },
+    outcome: 'success',
+    useCaseId: id,
+    afterHash: meta.hash,
+    requestId,
+    // An entry that arrived in a list says so, in the words the history shows.
+    reason: imported ? 'imported from a spreadsheet' : undefined,
+    details: imported ? { state: item.state, imported: true } : { state: item.state },
+  });
   return item;
+}
+
+/**
+ * Registers a use case from the fields of a form. It starts as an idea, or as live when `alreadyInUse` says the
+ * organisation is using it today (it then shows as not yet approved). The id comes from the name unless one is given.
+ */
+export async function registerUseCase(ctx: AppContext, body: Record<string, unknown>, actor: string, requestId?: string): Promise<UseCaseItem> {
+  const { card: input, notes } = cardInput(body);
+  if (body.alreadyInUse !== undefined && typeof body.alreadyInUse !== 'boolean') throw invalid('alreadyInUse must be true or false');
+  const existing = await listUseCaseItems(ctx);
+  if (existing.length >= LIMITS.useCasesPerWorkspace) throw conflict(`a workspace holds at most ${LIMITS.useCasesPerWorkspace} use cases`);
+  const taken = new Set(existing.map((u) => u.useCaseId));
+  let id = chosenId(input);
+  if (id) {
+    if (RESERVED_IDS.has(id)) throw invalid(`${id} cannot be the id of a use case`);
+    if (taken.has(id)) throw conflict(`a use case with the id ${id} already exists`);
+  } else {
+    id = freeId(input.name, taken);
+  }
+  await requireBusinessUnit(ctx, input.businessUnitId);
+  return writeDraft(ctx, { id, markdown: toMarkdown(cardFrontMatter(input, id), notes), state: body.alreadyInUse ? 'live' : 'idea' }, actor, requestId, false);
+}
+
+// ---- importing a list ----
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const problem = (path: string, message: string): ValidationIssue => ({ path, message, severity: 'error' });
+/** Names are compared as a person would read them: case and spacing do not make two names different. */
+const nameKey = (name: unknown): string => (typeof name === 'string' ? name.trim().replace(/\s+/g, ' ').toLowerCase() : '');
+const IMPORT_WRITERS = 8;
+
+/**
+ * Registers a list of use cases, as loaded from a spreadsheet. Every row is checked first, the way a single
+ * registration is, and also against the other rows and the register: an id or a name that is already there is
+ * refused, so loading the same file twice adds nothing. With `check`, or when any row needs fixing, nothing is
+ * written. Otherwise each row is written with its own audit event. If a write fails, the rows not yet started are
+ * left alone and every row says what became of it.
+ */
+export async function importUseCases(ctx: AppContext, body: Record<string, unknown>, actor: string, requestId?: string): Promise<UseCaseImportResult> {
+  const rows = body.useCases;
+  if (!Array.isArray(rows) || rows.length === 0) throw invalid('useCases must list at least one use case');
+  if (rows.length > LIMITS.importRows) throw invalid(`one import takes at most ${LIMITS.importRows} use cases; this one has ${rows.length}`);
+  if (body.check !== undefined && typeof body.check !== 'boolean') throw invalid('check must be true or false');
+  const [existing, { organisation }] = await Promise.all([listUseCaseItems(ctx), loadActiveConfig(ctx)]);
+  if (existing.length + rows.length > LIMITS.useCasesPerWorkspace) {
+    throw conflict(`a workspace holds at most ${LIMITS.useCasesPerWorkspace} use cases; the register has ${existing.length} and this import would add ${rows.length}`);
+  }
+  const units = new Set(organisation.businessUnits.map((b) => b.id));
+  const taken = new Set(existing.map((u) => u.useCaseId));
+  const namesInRegister = new Set(existing.filter((u) => u.state !== 'retired').map((u) => nameKey(u.name)));
+  const idsInFile = new Map<string, number>();
+  const namesInFile = new Map<string, number>();
+
+  const results: UseCaseImportRowResult[] = [];
+  const drafts: Array<{ draft: Draft; result: UseCaseImportRowResult }> = [];
+  rows.forEach((raw: unknown, i) => {
+    const row = i + 1;
+    if (!isRecord(raw) || !isRecord(raw.card)) {
+      results.push({ row, outcome: 'needs_fixing', issues: [problem('/card', 'card is required')] });
+      return;
+    }
+    const input = raw.card;
+    const issues: ValidationIssue[] = [];
+    if (raw.notes !== undefined && typeof raw.notes !== 'string') issues.push(problem('/notes', 'must be text'));
+    if (raw.alreadyInUse !== undefined && typeof raw.alreadyInUse !== 'boolean') issues.push(problem('/alreadyInUse', 'must be true or false'));
+
+    let id = chosenId(input);
+    if (id) {
+      if (RESERVED_IDS.has(id)) issues.push(problem('/id', `${id} cannot be the id of a use case`));
+      else if (idsInFile.has(id)) issues.push(problem('/id', `row ${idsInFile.get(id)} has the same id`));
+      else if (taken.has(id)) issues.push(problem('/id', `a use case with the id ${id} already exists`));
+    } else {
+      id = freeId(input.name, taken);
+    }
+    const name = nameKey(input.name);
+    if (name && namesInFile.has(name)) issues.push(problem('/name', `row ${namesInFile.get(name)} has the same name`));
+    else if (name && namesInRegister.has(name)) issues.push(problem('/name', 'a use case with this name is already in the register'));
+
+    let markdown = '';
+    try {
+      markdown = toMarkdown(cardFrontMatter(input, id), typeof raw.notes === 'string' ? raw.notes : '');
+      const checked = validateMarkdown(markdown);
+      issues.push(...checked.issues);
+      if (checked.document && checked.document.docId !== `use-case-card.${id}`) issues.push(problem('/id', 'is not a valid id'));
+    } catch {
+      issues.push(problem('/', 'this row could not be read'));
+    }
+    if (!units.has(input.businessUnitId as string) && !issues.some((x) => x.path === '/businessUnitId')) {
+      issues.push(problem('/businessUnitId', `unknown business unit${namedId(input.businessUnitId)}`));
+    }
+
+    const result: UseCaseImportRowResult = { row, name: typeof input.name === 'string' ? input.name.trim().slice(0, 200) : undefined, useCaseId: id, outcome: 'ready', issues };
+    results.push(result);
+    if (issues.some((x) => x.severity === 'error')) {
+      result.outcome = 'needs_fixing';
+      return;
+    }
+    // Only a row that will be written takes its id and name; a row that needs fixing does not get in the way of the next.
+    taken.add(id);
+    idsInFile.set(id, row);
+    if (name) namesInFile.set(name, row);
+    drafts.push({ draft: { id, markdown, state: raw.alreadyInUse === true ? 'live' : 'idea' }, result });
+  });
+
+  const ready = drafts.length === rows.length;
+  if (body.check === true) return { check: true, total: rows.length, imported: 0, complete: ready, rows: results };
+  if (!ready) {
+    const count = rows.length - drafts.length;
+    throw invalid(`${count} ${count === 1 ? 'row needs' : 'rows need'} fixing; nothing was imported`, { check: true, total: rows.length, imported: 0, complete: false, rows: results } satisfies UseCaseImportResult);
+  }
+
+  // A few rows are written at a time. After a failure no further row is started, and each row keeps its own outcome.
+  for (const d of drafts) d.result.outcome = 'not_attempted';
+  const queue = [...drafts];
+  let stopped = false;
+  const writer = async (): Promise<void> => {
+    for (let next = queue.shift(); next && !stopped; next = queue.shift()) {
+      try {
+        await writeDraft(ctx, next.draft, actor, requestId, true);
+        next.result.outcome = 'imported';
+      } catch (e) {
+        stopped = true;
+        next.result.outcome = 'failed';
+        const told = e instanceof AcpError && e.status < 500;
+        next.result.issues = [problem('/', told ? e.message : 'could not be saved; try again')];
+        if (!told) ctx.log.error('import row failed', { requestId, error: e instanceof Error ? e.name : 'unknown' });
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(IMPORT_WRITERS, drafts.length) }, writer));
+  const imported = results.filter((r) => r.outcome === 'imported').length;
+  return { check: false, total: rows.length, imported, complete: imported === rows.length, rows: results };
 }
 
 /** Saves a changed card. Refused while an approval request is open, so approvers all sign the same card. */

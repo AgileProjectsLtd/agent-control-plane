@@ -159,6 +159,48 @@ export interface UseCaseDetail extends UseCaseSummary {
 /** The editable fields of a card: everything but the document header. */
 export type UseCaseCardInput = Omit<UseCaseCardDocument, 'kind' | 'schemaVersion'>;
 
+/** One row of a spreadsheet import: what a single registration takes. */
+export interface UseCaseImportRow {
+  card: UseCaseCardInput;
+  notes?: string;
+  /** True when the organisation is using it today: it is recorded as live and not yet approved. */
+  alreadyInUse?: boolean;
+}
+
+export interface UseCaseImportRequest {
+  /** 1 to 200 rows, in the order of the spreadsheet. */
+  useCases: UseCaseImportRow[];
+  /** True to be told what would happen without anything being written. */
+  check?: boolean;
+}
+
+/**
+ * What became of a row. `ready` and `needs_fixing` describe a check (nothing was written); `imported`, `failed` and
+ * `not_attempted` describe an import: a row that could not be written, and the rows that were not tried after it.
+ */
+export type UseCaseImportOutcome = 'ready' | 'needs_fixing' | 'imported' | 'failed' | 'not_attempted';
+
+export interface UseCaseImportRowResult {
+  /** Position in the request, counting from 1. */
+  row: number;
+  name?: string;
+  /** The register id the row has, or would be given. */
+  useCaseId?: string;
+  outcome: UseCaseImportOutcome;
+  issues: ValidationIssue[];
+}
+
+export interface UseCaseImportResult {
+  /** True when nothing was written: a check was asked for, or a row needs fixing. */
+  check: boolean;
+  total: number;
+  /** Use cases written by this request. */
+  imported: number;
+  /** A check: every row is ready. An import: every row was written. */
+  complete: boolean;
+  rows: UseCaseImportRowResult[];
+}
+
 export interface ActivityRecord {
   useCaseId: string;
   /** UTC calendar month, YYYY-MM. */

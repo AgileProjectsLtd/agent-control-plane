@@ -88,6 +88,13 @@ const domainHandlers: Record<string, RouteHandler> = {
     if (!can(p, 'usecases.write', { ownerEmail: typeof ownerEmail === 'string' ? ownerEmail.trim() : undefined })) throw forbidden('name yourself as the owner to propose a use case');
     return ok(await toDetail(rc.ctx, await registry.registerUseCase(rc.ctx, rc.body, p.userId, rc.requestId)), 201);
   },
+  'POST /api/v1/use-cases/import': async (rc) => {
+    const p = human(rc);
+    // A whole list is loaded by someone who looks after the register; an owner adds their own use cases one at a time.
+    if (!can(p, 'usecases.write', {})) throw forbidden('loading a list needs permission to add any use case, not only your own');
+    // Always 200: the reply says, row by row, whether this was a check, an import, or an import that stopped part-way.
+    return ok(await registry.importUseCases(rc.ctx, rc.body, p.userId, rc.requestId));
+  },
   'GET /api/v1/use-cases/{id}': async (rc) => ok(await toDetail(rc.ctx, await useCaseFor(rc, 'usecases.read'))),
   'PUT /api/v1/use-cases/{id}': async (rc) => {
     const a = await useCaseFor(rc, 'usecases.write');

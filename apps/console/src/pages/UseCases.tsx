@@ -149,6 +149,8 @@ export function UseCasesPage() {
   const filtered = Boolean(f.search || f.state || f.businessUnitId || f.type || f.provider || f.risk || f.flagged || f.reviewDue || f.awaiting);
   // A use-case owner can propose one in their own name; the register keeper can add any.
   const canAdd = s.can('usecases.write');
+  // A whole list is loaded by someone who can add any use case, not only their own.
+  const canImport = s.canEverywhere('usecases.write');
 
   return (
     <div>
@@ -165,6 +167,12 @@ export function UseCasesPage() {
               <Icon name="pause" size={16} />
               Pause several
             </Button>
+          ) : null}
+          {canImport ? (
+            <Link className="acp-btn" to="/use-cases/import" data-testid="import-use-cases">
+              <Icon name="list" size={16} />
+              Import from a spreadsheet
+            </Link>
           ) : null}
           {canAdd ? (
             <Link className="acp-btn acp-btn--primary" to="/use-cases/new" data-testid="add-use-case">
@@ -250,13 +258,20 @@ export function UseCasesPage() {
             title="The register is empty"
             action={
               canAdd ? (
-                <Link className="acp-btn acp-btn--primary" to="/use-cases/new">
-                  Add your first use case
-                </Link>
+                <span className="acp-row">
+                  <Link className="acp-btn acp-btn--primary" to="/use-cases/new">
+                    Add your first use case
+                  </Link>
+                  {canImport ? (
+                    <Link className="acp-btn" to="/use-cases/import" data-testid="import-first-list">
+                      Import a list from a spreadsheet
+                    </Link>
+                  ) : null}
+                </span>
               ) : undefined
             }
           >
-            Start with the AI people already use: a licensed assistant, an AI feature inside an application you already have, or a public tool staff have been trying.
+            Start with the AI people already use: a licensed assistant, an AI feature inside an application you already have, or a public tool staff have been trying.{canImport ? ' If you already keep a list, you can import it.' : ''}
           </EmptyState>
         )
       ) : null}

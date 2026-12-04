@@ -25,7 +25,10 @@ provider: everything in it is declared by the people who own each entry.
 ## What it does today
 
 - **Register:** one card per AI use case: what kind it is, who provides it, who owns it, who uses it, what it is for,
-  the kinds of information it handles and how risky it is. Register an idea, or something you already use.
+  the kinds of information it handles and how risky it is. Register an idea, or something you already use. Five
+  yes-or-no questions suggest the risk level; the person still chooses it.
+- **Import:** load a first list from a spreadsheet (a CSV file, or rows pasted from Excel), up to 200 at a time. Each
+  row's problems are shown before anything is added.
 - **Lifecycle:** idea → assessed → approved → live ⇄ paused → retired. Each step is a recorded decision by a named
   person.
 - **Approvals:** ask for a use case to be approved, or for an exception to a rule. The rules decide who signs.
@@ -84,9 +87,8 @@ source builds and its tests pass, and the stacks synthesise, but **nothing in th
 verified on AWS**: there is no hosted service to sign up to yet, and no supported way to install it yourself. Use it
 to evaluate the idea, not to hold real records.
 
-Planned next, in order, and not yet built: the hosted service and a new public demo; a spreadsheet import and an
-intake form for staff to propose use cases; Microsoft sign-in as an option; then connections to providers, one at a
-time, which is when an entry can become connected or enforced.
+Planned next, in order, and not yet built: the hosted service and a new public demo; Microsoft sign-in as an option;
+then connections to providers, one at a time, which is when an entry can become connected or enforced.
 
 ## Documentation
 
