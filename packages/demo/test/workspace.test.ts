@@ -23,11 +23,12 @@ describe('DemoDirectory', () => {
 });
 
 describe('workspaceContext', () => {
-  it('labels the installation as a demo and keeps a per-workspace virtual clock', () => {
+  it('labels the installation as a demo, keeps a per-workspace virtual clock and carries no AWS adapters', () => {
     expect(demoInstallation({ version: '1.2.3', sourceCommit: null })).toMatchObject({ accountId: DEMO_ACCOUNT, demo: true, local: false, version: '1.2.3', sourceCommit: undefined });
     expect(demoInstallation({ version: '1', sourceCommit: 'abc' }).sourceCommit).toBe('abc');
     const start = new Date('2026-11-01T00:00:00Z');
     const ctx = workspaceContext({ store: new InMemoryTableStore(), blobs: new InMemoryBlobStore(), log: silentLogger, prefix: scopePrefix('w'.repeat(24), 1), virtualNow: start, people: [], release: { version: 't', sourceCommit: null } });
+    expect(Object.keys(ctx).sort()).toEqual(['blobs', 'clock', 'directory', 'installation', 'log', 'setVirtualNow', 'store']);
     const t1 = ctx.clock.now();
     t1.setUTCFullYear(1999);
     expect(ctx.clock.now().toISOString()).toBe(start.toISOString());

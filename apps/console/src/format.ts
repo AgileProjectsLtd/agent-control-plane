@@ -16,8 +16,6 @@ export function metric(v: MetricValue | undefined): string {
       return usd(v.value);
     case 'percent':
       return `${v.value.toLocaleString('en-US', { maximumFractionDigits: 2 })}%`;
-    case 'ms':
-      return `${v.value.toLocaleString('en-US')} ms`;
     case 'hours':
       return `${v.value.toLocaleString('en-US', { maximumFractionDigits: 1 })} h`;
     default:

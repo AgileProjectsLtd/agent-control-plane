@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { Alert, Badge, Button, ErrorState, Field, Spinner, Table, useAsync } from '@acp/ui';
 import { api, download } from '../api';
-import { dateTime } from '../format';
+import { dateTime, title } from '../format';
 import { useSession } from '../session';
 
 interface SetupState {
@@ -21,14 +21,11 @@ interface Health {
   checks: Array<{ name: string; ok: boolean; detail: string }>;
 }
 
-const STEP_HELP: Record<string, string> = {
-  'confirm-organisation': 'Review organisation.md: name, timezone and business units.',
-  'review-baseline': 'Review the enterprise policy baseline (default deny).',
-  'configure-model': 'Populate a verified Bedrock model ID, metadata and pricing, then run preflight.',
-  'inference-mode': 'Confirm budgets, then switch deployment.md to live inference (or stay in demo).',
-  'sandbox-example': 'Deploy the independent Invoice Review example stack and run it in sandbox.',
-  'invite-users': 'Invite users and assign role groups (no self-registration).',
-  'register-agent': 'Register your first actual agent.',
+const STEP: Record<string, { title: string; help: string }> = {
+  'confirm-organisation': { title: 'Confirm your organisation', help: 'Check the organisation name, timezone and business units.' },
+  'review-budgets': { title: 'Review budgets', help: 'Check the monthly limits that recorded spend is compared with.' },
+  'invite-users': { title: 'Invite users', help: 'Invite the people who will use the register and give each a role.' },
+  'register-agent': { title: 'Register your first agent', help: 'Add the first AI tool your organisation uses, with its owners.' },
 };
 
 function SetupSection() {
@@ -38,12 +35,12 @@ function SetupSection() {
   if (error) return <ErrorState error={error} />;
   return (
     <section className="acp-card">
-      <h2>Setup wizard {data!.complete ? <Badge tone="ok">complete</Badge> : <Badge tone="warn">in progress</Badge>}</h2>
+      <h2>Setup steps {data!.complete ? <Badge tone="ok">complete</Badge> : <Badge tone="warn">in progress</Badge>}</h2>
       <ol>
         {data!.steps.map((s) => (
           <li key={s.id} style={{ marginBottom: 8 }}>
             <div className="acp-row">
-              <strong>{s.id.replace(/-/g, ' ')}</strong>
+              <strong>{STEP[s.id]?.title ?? s.id.replace(/-/g, ' ')}</strong>
               {s.completed ? <Badge tone="ok">done{s.by ? ` by ${s.by}` : ''}</Badge> : null}
               {!s.completed ? (
                 <Button
@@ -59,7 +56,7 @@ function SetupSection() {
                 </Button>
               ) : null}
             </div>
-            <div className="acp-small acp-muted">{STEP_HELP[s.id]}</div>
+            <div className="acp-small acp-muted">{STEP[s.id]?.help}</div>
           </li>
         ))}
       </ol>
@@ -101,7 +98,7 @@ function UsersSection() {
   return (
     <section className="acp-card">
       <h2>Users</h2>
-      <p className="acp-small acp-muted">Administrators invite users; there is no self-registration. The last administrator cannot be removed. Administrator access does not approve outbound actions or validate benefits.</p>
+      <p className="acp-small acp-muted">Administrators invite users; there is no self-registration. The last administrator cannot be removed. Administrator access does not include validating benefits.</p>
       {loading && !data ? <Spinner /> : null}
       {error ? <ErrorState error={error} /> : null}
       <Table
@@ -109,7 +106,7 @@ function UsersSection() {
         rowKey={(u) => u.userId}
         columns={[
           { key: 'u', header: 'User', render: (u) => <>{u.email}<div className="acp-small acp-muted">{u.userId}</div></> },
-          { key: 's', header: 'Status', render: (u) => (u.enabled ? u.status : <Badge tone="danger">disabled</Badge>) },
+          { key: 's', header: 'Status', render: (u) => (u.enabled ? title(u.status.toLowerCase()) : <Badge tone="danger">disabled</Badge>) },
           {
             key: 'g',
             header: 'Groups',
@@ -148,6 +145,7 @@ function UsersSection() {
           </Button>
         </div>
       </div>
+      <p className="acp-small acp-muted">A group gives a role: acp-administrators, acp-ceo, acp-cfo, acp-cto, acp-compliance, acp-agent-owners.</p>
       {msg ? <Alert tone="ok">{msg}</Alert> : null}
       {err ? <ErrorState error={err} /> : null}
     </section>
@@ -175,7 +173,7 @@ function HealthSection() {
           { key: 'd', header: 'Detail', render: (c) => <span className="acp-small">{c.detail}</span> },
         ]}
       />
-      <p className="acp-small acp-muted">Checked {dateTime(new Date().toISOString())}. Health checks never perform destructive fixes.</p>
+      <p className="acp-small acp-muted">Checked {dateTime(new Date().toISOString())}. Checks only look; they change nothing.</p>
     </section>
   );
 }

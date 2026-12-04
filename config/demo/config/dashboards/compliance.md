@@ -3,36 +3,29 @@ kind: Dashboard
 schemaVersion: 1
 id: compliance
 requiredRole: compliance
-title: Policy, coverage and audit
+title: Coverage, ownership and audit
 period: last_30_days
 stage: production
 widgets:
   - type: kpi
     metric: compliance_coverage
-    title: Managed coverage of registered agents
+    title: Connected coverage of registered agents
   - type: kpi
     metric: agents_missing_owners
     title: Agents missing owners
   - type: kpi
-    metric: approvals_pending
-    title: Pending approvals
+    metric: suspended_agents
+    title: Suspended agents
   - type: kpi
-    metric: approvals_expired
-    title: Expired approvals
-  - type: bar
-    metrics: [policy_blocks]
-    groupBy: reason
-    title: Policy blocks by reason
-  - type: line
-    metrics: [policy_blocks, approvals_requested]
-    groupBy: day
-    title: Policy decisions over time
+    metric: human_intervention_rate
+    title: Human intervention rate
   - type: table
-    metrics: [policy_blocks, approvals_requested, human_intervention_rate]
+    metrics: [run_count, human_intervention_rate]
     groupBy: agent
-    title: Controls by agent
+    title: Human review by agent
 ---
 # Compliance dashboard
 
-What is each agent allowed to do, and which actions were blocked or approved? Coverage is measured against the
-**registered** estate only; Agent Control Plane does not discover unregistered workloads.
+Which AI is in use, who owns it and how much of it is connected? Coverage is measured against the **registered**
+entries only; Agent Control Plane does not discover unregistered tools. Every entry is currently **declared**: its
+details are as entered by its owner.

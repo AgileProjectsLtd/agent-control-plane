@@ -25,7 +25,6 @@
               "cto",
               "compliance",
               "agent_owner",
-              "approver",
               "administrator"
             ]
           },
@@ -40,23 +39,14 @@
               "enum": [
                 "agents.read",
                 "agents.write",
+                "agents.activate",
                 "agents.suspend",
                 "agents.retire",
-                "releases.submit",
-                "releases.approve",
-                "releases.activate",
-                "permissions.read",
-                "permissions.apply",
                 "config.read",
                 "config.write",
                 "config.activate",
-                "config.activate.policy",
                 "config.activate.budget",
                 "config.activate.models",
-                "approvals.read",
-                "approvals.decide",
-                "runs.read",
-                "models.manage",
                 "benefits.write",
                 "benefits.validate",
                 "audit.read",
@@ -69,7 +59,7 @@
                 "health.read"
               ]
             },
-            "maxItems": 29,
+            "maxItems": 20,
             "uniqueItems": true
           },
           "ownedAgentsOnly": {
@@ -81,7 +71,7 @@
           "permissions"
         ]
       },
-      "maxItems": 7
+      "maxItems": 6
     },
     "groupBindings": {
       "type": "array",
@@ -103,11 +93,10 @@
                 "cto",
                 "compliance",
                 "agent_owner",
-                "approver",
                 "administrator"
               ]
             },
-            "maxItems": 7,
+            "maxItems": 6,
             "minItems": 1,
             "uniqueItems": true
           },

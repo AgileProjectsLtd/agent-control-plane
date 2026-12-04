@@ -1,26 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
-// Application-level budget admission: atomic worst-case reservations against both the
-// organisation and agent-stage counters, idempotent settlement, conservative handling
-// of ambiguous outcomes. Integer micro-USD throughout.
+// Budgets: a monthly limit per organisation and per agent stage, compared with recorded spend.
+// Integer micro-USD throughout. Nothing here blocks spending; it reports where spend stands against the limit.
 import type { BudgetsDocument, Stage } from '@acp/contracts';
 import type { AppContext } from '../ports';
-import { AcpError, ConditionFailedError } from '../errors';
-import { prefixedId, utcMonth } from '../ids';
-import { attrIs, notExists, queryAll, retryOnConflict, revisionIs, type Item, type TransactOp } from '../store';
+import { AcpError } from '../errors';
+import { queryAll, retryOnConflict, revisionIs, type Item, type TransactOp } from '../store';
 
 export interface BudgetScope {
   agentId: string;
   stage: Stage;
   budgetRef?: string;
-}
-
-export interface Reservation {
-  reservationId: string;
-  periodId: string;
-  agentId: string;
-  stage: Stage;
-  amountMicroUsd: number;
-  state: 'reserved' | 'settled' | 'released' | 'ambiguous';
 }
 
 export function agentLimit(budgets: BudgetsDocument, scope: BudgetScope): number {
@@ -29,204 +18,47 @@ export function agentLimit(budgets: BudgetsDocument, scope: BudgetScope): number
   return stageCfg.monthlyLimitMicroUsd;
 }
 
-const orgKey = (period: string) => ({ pk: 'BUDGET#org', sk: `PERIOD#${period}` });
-const agentKeyFor = (scope: BudgetScope, period: string) => ({ pk: `BUDGET#agent#${scope.agentId}#${scope.stage}`, sk: `PERIOD#${period}` });
-
 interface Counter extends Item {
   limitMicroUsd: number;
   spentMicroUsd: number;
-  reservedMicroUsd: number;
   revision: number;
 }
 
-const emptyCounter = (key: { pk: string; sk: string }, limit: number): Counter => ({ ...key, limitMicroUsd: limit, spentMicroUsd: 0, reservedMicroUsd: 0, revision: 0 });
-
-async function readCounter(ctx: AppContext, key: { pk: string; sk: string }, limit: number): Promise<Counter> {
-  const item = (await ctx.store.get('ledger', key.pk, key.sk)) as Counter | undefined;
-  return item ?? emptyCounter(key, limit);
-}
-
-const counterOp = (c: Counter, patch: Partial<Counter>): TransactOp => ({
-  type: 'put',
-  table: 'ledger',
-  item: { ...c, ...patch, revision: c.revision + 1 },
-  condition: revisionIs(c.revision),
-});
-
-/**
- * Reserves `amount` against org and agent-stage limits for the current UTC month.
- * Includes all outstanding reservations. Bounded retries under contention.
- */
-export async function reserve(ctx: AppContext, budgets: BudgetsDocument, scope: BudgetScope, amount: number, refs: { runId: string; actionId: string }): Promise<Reservation> {
-  if (!Number.isSafeInteger(amount) || amount < 0) throw new AcpError('internal_error', 'invalid reservation amount');
-  const now = ctx.clock.now();
-  const periodId = utcMonth(now);
-  const orgLimit = budgets.organisationMonthlyLimitMicroUsd;
-  const aLimit = agentLimit(budgets, scope);
-  const reservationId = prefixedId('res', now.getTime());
-  return retryOnConflict(
-    async () => {
-      const [org, agent] = await Promise.all([readCounter(ctx, orgKey(periodId), orgLimit), readCounter(ctx, agentKeyFor(scope, periodId), aLimit)]);
-      if (org.spentMicroUsd + org.reservedMicroUsd + amount > orgLimit) throw new AcpError('budget_exceeded', 'organisation monthly budget would be exceeded');
-      if (agent.spentMicroUsd + agent.reservedMicroUsd + amount > aLimit) throw new AcpError('budget_exceeded', `agent ${scope.stage} monthly budget would be exceeded`);
-      const reservation: Reservation = { reservationId, periodId, agentId: scope.agentId, stage: scope.stage, amountMicroUsd: amount, state: 'reserved' };
-      await ctx.store.transact([
-        counterOp(org, { limitMicroUsd: orgLimit, reservedMicroUsd: org.reservedMicroUsd + amount }),
-        counterOp(agent, { limitMicroUsd: aLimit, reservedMicroUsd: agent.reservedMicroUsd + amount, agentId: scope.agentId, stage: scope.stage, gsi1pk: `BUDGETS#${periodId}`, gsi1sk: `${scope.agentId}#${scope.stage}` }),
-        {
-          type: 'put',
-          table: 'ledger',
-          item: { pk: `RES#${reservationId}`, sk: 'META', ...reservation, runId: refs.runId, actionId: refs.actionId, createdAt: now.toISOString(), revision: 1 },
-          condition: notExists,
-        },
-      ]);
-      return reservation;
-    },
-    {
-      attempts: 8,
-      exhausted: () => new AcpError('budget_contention', 'budget reservation contention; retry later'),
-      backoff: (n) => new Promise<void>((r) => setTimeout(r, Math.min(50, 2 ** n) * Math.random())),
-    },
-  );
-}
-
-export interface Settlement {
-  actualMicroUsd: number;
-  usageEvent: Record<string, unknown> & { eventId: string };
+async function counterPut(ctx: AppContext, key: { pk: string; sk: string }, limit: number, amount: number, extra: Record<string, unknown>): Promise<TransactOp> {
+  const c = ((await ctx.store.get('ledger', key.pk, key.sk)) as Counter | undefined) ?? { ...key, limitMicroUsd: limit, spentMicroUsd: 0, revision: 0 };
+  return { type: 'put', table: 'ledger', item: { ...c, ...extra, limitMicroUsd: limit, spentMicroUsd: c.spentMicroUsd + amount, revision: c.revision + 1 }, condition: revisionIs(c.revision) };
 }
 
 /**
- * Settles a reservation with the actual cost in one transaction: counters move the
- * reserved amount to spent (actual), the usage event is written once. Idempotent.
- * The original budget period is carried through, including across month boundaries.
+ * The two conditional writes that add recorded spend for a month to the organisation and agent-stage counters, with
+ * the limits then in force. Commit them in one transaction (with whatever records the spend) and retry on conflict.
  */
-export async function settle(ctx: AppContext, reservationId: string, settlement: Settlement): Promise<'settled' | 'already_settled'> {
-  return retryOnConflict(
-    async () => {
-      const res = await ctx.store.get('ledger', `RES#${reservationId}`, 'META');
-      if (!res) throw new AcpError('internal_error', 'reservation not found');
-      if (res.state === 'settled' || res.state === 'released') return 'already_settled';
-      const r = res as unknown as Reservation & { revision: number };
-      const scope = { agentId: r.agentId, stage: r.stage };
-      const [org, agent] = await Promise.all([readCounter(ctx, orgKey(r.periodId), 0), readCounter(ctx, agentKeyFor(scope, r.periodId), 0)]);
-      const actual = settlement.actualMicroUsd;
-      await ctx.store.transact([
-        { type: 'put', table: 'ledger', item: { ...res, state: 'settled', actualMicroUsd: actual, settledAt: ctx.clock.now().toISOString(), revision: r.revision + 1 }, condition: revisionIs(r.revision) },
-        counterOp(org, { reservedMicroUsd: Math.max(0, org.reservedMicroUsd - r.amountMicroUsd), spentMicroUsd: org.spentMicroUsd + actual }),
-        counterOp(agent, { reservedMicroUsd: Math.max(0, agent.reservedMicroUsd - r.amountMicroUsd), spentMicroUsd: agent.spentMicroUsd + actual }),
-        { type: 'put', table: 'ledger', item: { pk: `USAGE#${settlement.usageEvent.eventId}`, sk: 'META', ...settlement.usageEvent, periodId: r.periodId }, condition: notExists },
-      ]);
-      if (actual > r.amountMicroUsd) ctx.log.warn('actual usage exceeded reservation', { reservationId, reserved: r.amountMicroUsd, actual });
-      return 'settled';
-    },
-    { attempts: 8, exhausted: () => new AcpError('budget_contention', 'settlement contention', { status: 503, retryable: true }) },
-  );
+export async function spendOps(ctx: AppContext, budgets: BudgetsDocument, scope: BudgetScope, period: string, amountMicroUsd: number): Promise<TransactOp[]> {
+  if (!Number.isSafeInteger(amountMicroUsd) || amountMicroUsd < 0) throw new AcpError('internal_error', 'invalid spend amount');
+  return [
+    await counterPut(ctx, { pk: 'BUDGET#org', sk: `PERIOD#${period}` }, budgets.organisationMonthlyLimitMicroUsd, amountMicroUsd, {}),
+    await counterPut(ctx, { pk: `BUDGET#agent#${scope.agentId}#${scope.stage}`, sk: `PERIOD#${period}` }, agentLimit(budgets, scope), amountMicroUsd, {
+      agentId: scope.agentId,
+      stage: scope.stage,
+      gsi1pk: `BUDGETS#${period}`,
+      gsi1sk: `${scope.agentId}#${scope.stage}`,
+    }),
+  ];
 }
 
-/** Releases an unused reservation (definitive failure before billable processing). Idempotent. */
-export async function release(ctx: AppContext, reservationId: string): Promise<void> {
-  return retryOnConflict(
-    async () => {
-      const res = await ctx.store.get('ledger', `RES#${reservationId}`, 'META');
-      if (!res || res.state !== 'reserved') return;
-      const r = res as unknown as Reservation & { revision: number };
-      const scope = { agentId: r.agentId, stage: r.stage };
-      const [org, agent] = await Promise.all([readCounter(ctx, orgKey(r.periodId), 0), readCounter(ctx, agentKeyFor(scope, r.periodId), 0)]);
-      await ctx.store.transact([
-        { type: 'put', table: 'ledger', item: { ...res, state: 'released', releasedAt: ctx.clock.now().toISOString(), revision: r.revision + 1 }, condition: revisionIs(r.revision) },
-        counterOp(org, { reservedMicroUsd: Math.max(0, org.reservedMicroUsd - r.amountMicroUsd) }),
-        counterOp(agent, { reservedMicroUsd: Math.max(0, agent.reservedMicroUsd - r.amountMicroUsd) }),
-      ]);
-      return;
-    },
-    { attempts: 8, exhausted: () => new AcpError('budget_contention', 'release contention', { status: 503, retryable: true }) },
-  );
+export const counterContention = () => new AcpError('conflict', 'budget counter contention; retry', { status: 409, retryable: true });
+
+/** Adds recorded spend to both counters, or to neither. */
+export async function recordSpend(ctx: AppContext, budgets: BudgetsDocument, scope: BudgetScope, period: string, amountMicroUsd: number): Promise<void> {
+  await retryOnConflict(async () => ctx.store.transact(await spendOps(ctx, budgets, scope, period, amountMicroUsd)), { attempts: 8, exhausted: counterContention });
 }
 
-/** Marks a reservation ambiguous: it is retained (never quietly freed) until operator reconciliation. */
-export async function markAmbiguous(ctx: AppContext, reservationId: string, detail: string): Promise<void> {
-  const res = await ctx.store.get('ledger', `RES#${reservationId}`, 'META');
-  if (!res || res.state !== 'reserved') return;
-  await ctx.store.put('ledger', { ...res, state: 'ambiguous', ambiguousDetail: detail, revision: (res.revision as number) + 1, gsi1pk: 'RES#ambiguous', gsi1sk: res.reservationId as string }, attrIs('revision', res.revision as number));
-}
-
-export async function budgetSnapshot(ctx: AppContext, period: string): Promise<Array<{ agentId: string; stage: Stage; limitMicroUsd: number; spentMicroUsd: number; reservedMicroUsd: number }>> {
+export async function budgetSnapshot(ctx: AppContext, period: string): Promise<Array<{ agentId: string; stage: Stage; limitMicroUsd: number; spentMicroUsd: number }>> {
   const items = await queryAll(ctx.store, 'ledger', { index: 'gsi1', pk: `BUDGETS#${period}` }, 5000);
-  return items.map((i) => ({ agentId: i.agentId as string, stage: i.stage as Stage, limitMicroUsd: i.limitMicroUsd as number, spentMicroUsd: i.spentMicroUsd as number, reservedMicroUsd: i.reservedMicroUsd as number }));
+  return items.map((i) => ({ agentId: i.agentId as string, stage: i.stage as Stage, limitMicroUsd: i.limitMicroUsd as number, spentMicroUsd: i.spentMicroUsd as number }));
 }
 
-export async function orgCounter(ctx: AppContext, period: string): Promise<{ limitMicroUsd: number; spentMicroUsd: number; reservedMicroUsd: number } | undefined> {
+export async function orgCounter(ctx: AppContext, period: string): Promise<{ limitMicroUsd: number; spentMicroUsd: number } | undefined> {
   const c = await ctx.store.get('ledger', 'BUDGET#org', `PERIOD#${period}`);
-  return c ? { limitMicroUsd: c.limitMicroUsd as number, spentMicroUsd: c.spentMicroUsd as number, reservedMicroUsd: c.reservedMicroUsd as number } : undefined;
-}
-
-// ---- concurrency ----
-
-/** Acquires a concurrency slot for a run (agent-stage counter with revision check). */
-export async function acquireRunSlot(ctx: AppContext, agentId: string, stage: Stage, max: number, runId: string): Promise<void> {
-  return retryOnConflict(
-    async () => {
-      const c = await ctx.store.get('ledger', `CONC#${agentId}#${stage}`, 'COUNTER');
-      const active = (c?.active as number | undefined) ?? 0;
-      if (active >= max) throw new AcpError('concurrency_limit_exceeded', `maximum ${max} concurrent runs for this agent stage`);
-      await ctx.store.transact([
-        { type: 'put', table: 'ledger', item: { pk: `CONC#${agentId}#${stage}`, sk: 'COUNTER', active: active + 1, revision: ((c?.revision as number) ?? 0) + 1 }, condition: revisionIs((c?.revision as number) ?? 0) },
-        { type: 'put', table: 'ledger', item: { pk: `CONC#${agentId}#${stage}`, sk: `SLOT#${runId}`, runId, at: ctx.clock.now().toISOString() }, condition: notExists },
-      ]);
-      return;
-    },
-    { attempts: 8, exhausted: () => new AcpError('concurrency_limit_exceeded', 'concurrency contention') },
-  );
-}
-
-/** Releases a run's slot exactly once (slot item deletion is the idempotency guard). */
-export async function releaseRunSlot(ctx: AppContext, agentId: string, stage: Stage, runId: string): Promise<void> {
-  for (let attempt = 0; attempt < 8; attempt++) {
-    const slot = await ctx.store.get('ledger', `CONC#${agentId}#${stage}`, `SLOT#${runId}`);
-    if (!slot) return;
-    const c = await ctx.store.get('ledger', `CONC#${agentId}#${stage}`, 'COUNTER');
-    if (!c) return;
-    try {
-      await ctx.store.transact([
-        { type: 'delete', table: 'ledger', pk: `CONC#${agentId}#${stage}`, sk: `SLOT#${runId}`, condition: { op: 'exists' } },
-        { type: 'put', table: 'ledger', item: { ...c, active: Math.max(0, (c.active as number) - 1), revision: (c.revision as number) + 1 }, condition: revisionIs(c.revision as number) },
-      ]);
-      return;
-    } catch (e) {
-      if (!(e instanceof ConditionFailedError)) throw e;
-    }
-  }
-}
-
-/**
- * Charges spend that no reservation covered (found by invocation-log reconciliation: unpermitted calls,
- * under-reported usage). Counters move straight to spent, so later permits see it. Idempotent per eventId.
- * Returns the agent-stage counter after the charge, or 'duplicate'.
- */
-export async function chargeAdjustment(
-  ctx: AppContext,
-  budgets: BudgetsDocument,
-  scope: BudgetScope,
-  amount: number,
-  at: Date,
-  usageEvent: Record<string, unknown> & { eventId: string },
-): Promise<{ spentMicroUsd: number; limitMicroUsd: number } | 'duplicate'> {
-  if (!Number.isSafeInteger(amount) || amount < 0) throw new AcpError('internal_error', 'invalid adjustment amount');
-  const periodId = utcMonth(at);
-  const orgLimit = budgets.organisationMonthlyLimitMicroUsd;
-  const aLimit = agentLimit(budgets, scope);
-  return retryOnConflict(
-    async () => {
-      const existing = await ctx.store.get('ledger', `USAGE#${usageEvent.eventId}`, 'META');
-      if (existing) return 'duplicate';
-      const [org, agent] = await Promise.all([readCounter(ctx, orgKey(periodId), orgLimit), readCounter(ctx, agentKeyFor(scope, periodId), aLimit)]);
-      await ctx.store.transact([
-        counterOp(org, { limitMicroUsd: orgLimit, spentMicroUsd: org.spentMicroUsd + amount }),
-        counterOp(agent, { limitMicroUsd: aLimit, spentMicroUsd: agent.spentMicroUsd + amount, agentId: scope.agentId, stage: scope.stage, gsi1pk: `BUDGETS#${periodId}`, gsi1sk: `${scope.agentId}#${scope.stage}` }),
-        { type: 'put', table: 'ledger', item: { pk: `USAGE#${usageEvent.eventId}`, sk: 'META', ...usageEvent, periodId, adjustment: true }, condition: notExists },
-      ]);
-      return { spentMicroUsd: agent.spentMicroUsd + amount, limitMicroUsd: aLimit };
-    },
-    { attempts: 8, exhausted: () => new AcpError('budget_contention', 'adjustment contention', { status: 503, retryable: true }) },
-  );
+  return c ? { limitMicroUsd: c.limitMicroUsd as number, spentMicroUsd: c.spentMicroUsd as number } : undefined;
 }

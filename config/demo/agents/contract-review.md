@@ -8,15 +8,8 @@ businessOwnerUserId: arjun.desai
 technicalOwnerUserId: mei.tanaka-ross
 risk: high
 purpose: "Extract key clauses from supplier contracts and escalate non-standard terms to legal."
-runtime:
-  provider: aws
-  service: lambda
-  managedByACP: false
-accessProfile: iam-managed
 modelRefs: [aurora-large]
-toolRefs: [contract-repo-read, report-draft]
 budgetRef: contract-review-budget
-evaluationRef: risk-evaluation
 successMetric: clause_extraction_accepted
 benefitMethod: capacity_released
 tags: [demo, fictional]
@@ -30,5 +23,4 @@ Extract key clauses from supplier contracts and escalate non-standard terms to l
 Flags clauses for legal review. It gives no legal advice and never amends or signs a contract.
 
 ## Notes
-Runs in the owning team's own workload. Agent Control Plane governs its model and tool access and does not run its
-code.
+Run by the owning team. Agent Control Plane records it in the register and does not run it.

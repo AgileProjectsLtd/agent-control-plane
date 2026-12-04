@@ -4,7 +4,7 @@
 import { LIMITS, ROUTES, routeKey, type RouteDef, type ServiceName } from '@acp/contracts';
 import type { AppContext } from './ports';
 import { AcpError, StoreUnavailableError, invalid, notFound, forbidden, unauthenticated } from './errors';
-import { checkClaims, resolveHumanPrincipal, type HumanPrincipal, type VerifiedClaims, type WorkloadPrincipal } from './rbac';
+import { checkClaims, resolveHumanPrincipal, type HumanPrincipal, type VerifiedClaims } from './rbac';
 import { loadActiveConfig } from './services/config';
 import { ulid } from './ids';
 
@@ -17,8 +17,6 @@ export interface HttpRequest {
   requestId?: string;
   /** Set by the transport adapter from verified JWT claims (human routes). */
   claims?: VerifiedClaims;
-  /** Set by the transport adapter from the API Gateway IAM context (machine routes). */
-  workload?: WorkloadPrincipal;
 }
 
 export interface HttpResponse {
@@ -35,7 +33,6 @@ export interface RouteContext {
   body: Record<string, unknown>;
   requestId: string;
   human?: HumanPrincipal;
-  workload?: WorkloadPrincipal;
 }
 
 export type RouteResult = { status?: number; data?: unknown; meta?: Record<string, unknown>; raw?: { body: string; contentType: string; filename?: string } };
@@ -113,17 +110,11 @@ export function createRouter(ctx: AppContext, opts: RouterOptions) {
         }
       }
       const rc: RouteContext = { ctx, req, route, params, body, requestId };
-      if (route.auth === 'jwt') {
-        if (!req.claims) throw unauthenticated();
-        checkClaims(req.claims, { ...opts.claimsExpectation, now: ctx.clock.now() });
-        const config = await loadActiveConfig(ctx);
-        rc.human = resolveHumanPrincipal(req.claims, config.roles);
-        if (route.permission && !rc.human.permissions.has(route.permission)) throw forbidden(`missing permission ${route.permission}`);
-      } else {
-        // Machine routes: human JWTs never grant model/tool invocation.
-        if (!req.workload) throw unauthenticated('AWS SigV4 workload authentication required');
-        rc.workload = req.workload;
-      }
+      if (!req.claims) throw unauthenticated();
+      checkClaims(req.claims, { ...opts.claimsExpectation, now: ctx.clock.now() });
+      const config = await loadActiveConfig(ctx);
+      rc.human = resolveHumanPrincipal(req.claims, config.roles);
+      if (route.permission && !rc.human.permissions.has(route.permission)) throw forbidden(`missing permission ${route.permission}`);
       const result = await handler(rc);
       if (result.raw) {
         const headers: Record<string, string> = { ...SECURITY_HEADERS, 'content-type': result.raw.contentType };

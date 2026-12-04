@@ -3,9 +3,6 @@
 // numerators and denominators, never averaged. Unknown values are null (displayed N/A).
 import { metricDefinition, type BenefitRecord, type MetricValue, type Stage } from '@acp/contracts';
 
-/** Latency histogram bucket upper bounds in milliseconds (last bucket is +Inf). */
-export const LATENCY_BUCKETS_MS = [100, 250, 500, 1000, 2000, 5000, 10000, 30000, 60000];
-
 export interface DailyRollup {
   day: string; // YYYY-MM-DD (UTC)
   agentId: string;
@@ -15,7 +12,6 @@ export interface DailyRollup {
   runs_succeeded: number;
   runs_failed: number;
   runs_cancelled: number;
-  runs_blocked: number;
   runs_with_intervention: number;
   functional_passed: number;
   functional_evaluated: number;
@@ -24,20 +20,12 @@ export interface DailyRollup {
   model_calls: number;
   input_tokens: number;
   output_tokens: number;
-  cache_read_tokens: number;
-  cache_write_tokens: number;
   model_cost_micro_usd: number;
-  cost_incomplete_events: number;
+  /** Model calls from summaries labelled synthetic (demo data). */
   synthetic_calls: number;
-  policy_blocks: number;
-  block_reasons: Record<string, number>;
-  approvals_requested: number;
-  approvals_expired: number;
-  gateway_failures: number;
-  latency_buckets: number[];
   by_model: Record<string, { calls: number; tokens: number; cost_micro_usd: number }>;
-  /** Number of imported daily summaries included (labelled history). */
-  imported_days?: number;
+  /** Number of daily summaries included. */
+  summary_days: number;
 }
 
 export function emptyRollup(day: string, agentId: string, businessUnitId: string, stage: Stage): DailyRollup {
@@ -50,7 +38,6 @@ export function emptyRollup(day: string, agentId: string, businessUnitId: string
     runs_succeeded: 0,
     runs_failed: 0,
     runs_cancelled: 0,
-    runs_blocked: 0,
     runs_with_intervention: 0,
     functional_passed: 0,
     functional_evaluated: 0,
@@ -59,37 +46,11 @@ export function emptyRollup(day: string, agentId: string, businessUnitId: string
     model_calls: 0,
     input_tokens: 0,
     output_tokens: 0,
-    cache_read_tokens: 0,
-    cache_write_tokens: 0,
     model_cost_micro_usd: 0,
-    cost_incomplete_events: 0,
     synthetic_calls: 0,
-    policy_blocks: 0,
-    block_reasons: {},
-    approvals_requested: 0,
-    approvals_expired: 0,
-    gateway_failures: 0,
-    latency_buckets: LATENCY_BUCKETS_MS.map(() => 0).concat([0]),
     by_model: {},
+    summary_days: 0,
   };
-}
-
-export function latencyBucketIndex(ms: number): number {
-  const i = LATENCY_BUCKETS_MS.findIndex((b) => ms <= b);
-  return i < 0 ? LATENCY_BUCKETS_MS.length : i;
-}
-
-/** Approximate percentile from histogram: returns the bucket upper bound. */
-export function percentileFromBuckets(buckets: number[], p: number): number | null {
-  const total = buckets.reduce((a, b) => a + b, 0);
-  if (total === 0) return null;
-  const target = Math.ceil(total * p);
-  let cum = 0;
-  for (let i = 0; i < buckets.length; i++) {
-    cum += buckets[i]!;
-    if (cum >= target) return i < LATENCY_BUCKETS_MS.length ? LATENCY_BUCKETS_MS[i]! : LATENCY_BUCKETS_MS[LATENCY_BUCKETS_MS.length - 1]! * 2;
-  }
-  return null;
 }
 
 // ---- money ----
@@ -123,7 +84,6 @@ export interface AgentSnapshot {
   agentId: string;
   businessUnitId: string;
   state: string;
-  hasActiveRelease: boolean;
   hasOwners: boolean;
   coverage: string;
 }
@@ -132,7 +92,6 @@ export interface BudgetSnapshot {
   stage: Stage;
   limitMicroUsd: number;
   spentMicroUsd: number;
-  reservedMicroUsd: number;
 }
 
 export interface MetricInputs {
@@ -140,15 +99,11 @@ export interface MetricInputs {
   benefits: BenefitRecord[];
   agents: AgentSnapshot[];
   budgets: BudgetSnapshot[];
-  pendingApprovals: Array<{ businessUnitId: string }>;
   /** Optional manually attributed recurring operating cost for the period (micro-USD). */
   attributedOperatingCostMicroUsd?: number;
 }
 
-type Sum = Omit<DailyRollup, 'day' | 'agentId' | 'businessUnitId' | 'stage' | 'block_reasons' | 'latency_buckets' | 'by_model'> & {
-  latency_buckets: number[];
-  block_reasons: Record<string, number>;
-};
+type Sum = Omit<DailyRollup, 'day' | 'agentId' | 'businessUnitId' | 'stage' | 'by_model'>;
 
 export function sumRollups(rollups: DailyRollup[]): Sum {
   const acc = emptyRollup('', '', '', 'production') as unknown as Sum & Record<string, unknown>;
@@ -156,8 +111,6 @@ export function sumRollups(rollups: DailyRollup[]): Sum {
     for (const [k, v] of Object.entries(r)) {
       if (typeof v === 'number') (acc as Record<string, number>)[k] = ((acc as Record<string, number>)[k] ?? 0) + v;
     }
-    r.latency_buckets.forEach((v, i) => (acc.latency_buckets[i] = (acc.latency_buckets[i] ?? 0) + v));
-    for (const [reason, n] of Object.entries(r.block_reasons)) acc.block_reasons[reason] = (acc.block_reasons[reason] ?? 0) + n;
   }
   return acc;
 }
@@ -175,7 +128,6 @@ const validatedAmount = (b: BenefitRecord): number => b.validation?.convertedAmo
 
 export function computeMetric(metric: string, input: MetricInputs): MetricValue {
   const s = sumRollups(input.rollups);
-  const costComplete = s.cost_incomplete_events === 0;
   const terminal = s.runs_succeeded + s.runs_failed;
   const active = input.agents.filter((a) => a.state !== 'retired');
   const validated = input.benefits.filter(monetaryValidated);
@@ -185,9 +137,9 @@ export function computeMetric(metric: string, input: MetricInputs): MetricValue 
     case 'registered_agents':
       return mv(metric, active.length);
     case 'draft_agents':
-      return mv(metric, active.filter((a) => !a.hasActiveRelease).length);
+      return mv(metric, active.filter((a) => a.state === 'draft').length);
     case 'active_production_agents':
-      return mv(metric, active.filter((a) => a.state === 'production_active' && a.hasActiveRelease).length);
+      return mv(metric, active.filter((a) => a.state === 'active').length);
     case 'suspended_agents':
       return mv(metric, active.filter((a) => a.state === 'suspended').length);
     case 'agents_missing_owners':
@@ -195,11 +147,9 @@ export function computeMetric(metric: string, input: MetricInputs): MetricValue 
     case 'run_count':
       return mv(metric, s.runs_started);
     case 'technical_success_rate':
-      return mv(metric, percent(s.runs_succeeded, terminal), true, { note: `${s.runs_blocked} blocked and ${s.runs_cancelled} cancelled runs excluded` });
+      return mv(metric, percent(s.runs_succeeded, terminal), true, { note: `${s.runs_cancelled} cancelled runs excluded` });
     case 'runs_failed':
       return mv(metric, s.runs_failed);
-    case 'runs_blocked':
-      return mv(metric, s.runs_blocked);
     case 'runs_cancelled':
       return mv(metric, s.runs_cancelled);
     case 'functional_success_rate':
@@ -219,35 +169,21 @@ export function computeMetric(metric: string, input: MetricInputs): MetricValue 
     case 'output_tokens':
       return mv(metric, s.output_tokens);
     case 'total_tokens':
-      return mv(metric, s.input_tokens + s.output_tokens + s.cache_read_tokens + s.cache_write_tokens);
+      return mv(metric, s.input_tokens + s.output_tokens);
     case 'model_cost_usd':
-      return mv(metric, s.model_cost_micro_usd, costComplete, costComplete ? { note: 'estimate; not reconciled to AWS bill' } : { note: 'incomplete: some usage has unknown pricing' });
+      return mv(metric, s.model_cost_micro_usd, true, { note: 'as recorded; not reconciled to a provider bill' });
     case 'cost_per_run':
-      return mv(metric, costComplete ? nullableRound(ratio(s.model_cost_micro_usd, s.runs_started)) : null, costComplete);
+      return mv(metric, nullableRound(ratio(s.model_cost_micro_usd, s.runs_started)));
     case 'cost_per_success':
-      return mv(metric, costComplete ? nullableRound(ratio(s.model_cost_micro_usd, s.business_success)) : null, costComplete);
+      return mv(metric, nullableRound(ratio(s.model_cost_micro_usd, s.business_success)));
     case 'budget_utilisation': {
       const limit = input.budgets.reduce((a, b) => a + b.limitMicroUsd, 0);
-      const used = input.budgets.reduce((a, b) => a + b.spentMicroUsd + b.reservedMicroUsd, 0);
+      const used = input.budgets.reduce((a, b) => a + b.spentMicroUsd, 0);
       return mv(metric, percent(used, limit));
     }
-    case 'budget_reserved_usd':
-      return mv(metric, input.budgets.reduce((a, b) => a + b.reservedMicroUsd, 0));
-    case 'policy_blocks':
-      return mv(metric, s.policy_blocks);
-    case 'approvals_requested':
-      return mv(metric, s.approvals_requested);
-    case 'approvals_pending':
-      return mv(metric, input.pendingApprovals.length);
-    case 'approvals_expired':
-      return mv(metric, s.approvals_expired);
-    case 'latency_p95_ms':
-      return mv(metric, percentileFromBuckets(s.latency_buckets, 0.95), true, { note: 'bucketed approximation' });
-    case 'gateway_failures':
-      return mv(metric, s.gateway_failures);
     case 'compliance_coverage':
-      return mv(metric, percent(active.filter((a) => a.coverage === 'managed').length, active.length), true, {
-        note: 'denominator is the registered estate, not all agents in the account',
+      return mv(metric, percent(active.filter((a) => a.coverage !== 'declared').length, active.length), true, {
+        note: 'denominator is what has been registered here, not everything in use',
       });
     case 'claimed_benefit_usd':
       return mv(metric, input.benefits.filter((b) => b.state === 'claimed' && b.monetary).reduce((a, b) => a + (b.amountMicroUsd ?? 0), 0));
@@ -263,10 +199,10 @@ export function computeMetric(metric: string, input: MetricInputs): MetricValue 
         input.benefits.filter((b) => (b.state === 'validated' || b.state === 'realised') && b.type === 'capacity_released').reduce((a, b) => a + b.quantity, 0),
       );
     case 'net_operating_benefit_usd':
-      if (!validated.length || !costComplete) return mv(metric, null, costComplete, { note: 'requires validated benefit and complete cost' });
+      if (!validated.length) return mv(metric, null, true, { note: 'requires validated benefit' });
       return mv(metric, gross - operatingCost);
     case 'operating_roi':
-      if (!validated.length || !costComplete || operatingCost <= 0) return mv(metric, null, costComplete, { note: 'N/A: insufficient validated benefit or cost data' });
+      if (!validated.length || operatingCost <= 0) return mv(metric, null, true, { note: 'N/A: insufficient validated benefit or cost data' });
       return mv(metric, Math.round(((gross - operatingCost) / operatingCost) * 10000) / 100, true, { provisional: new Set(input.rollups.map((r) => r.day)).size < 7 });
     default:
       return mv(metric, null, false, { note: 'unknown metric' });
@@ -275,7 +211,7 @@ export function computeMetric(metric: string, input: MetricInputs): MetricValue 
 
 const nullableRound = (v: number | null): number | null => (v === null ? null : Math.round(v));
 
-export type GroupBy = 'day' | 'month' | 'agent' | 'business_unit' | 'model' | 'stage' | 'reason';
+export type GroupBy = 'day' | 'month' | 'agent' | 'business_unit' | 'model' | 'stage';
 
 export interface GroupedSeries {
   key: string;
@@ -284,13 +220,6 @@ export interface GroupedSeries {
 
 /** Groups inputs by a known dimension and computes each metric per group. */
 export function computeGrouped(metrics: string[], groupBy: GroupBy, input: MetricInputs, limit = 50): GroupedSeries[] {
-  if (groupBy === 'reason') {
-    const s = sumRollups(input.rollups);
-    return Object.entries(s.block_reasons)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, limit)
-      .map(([reason, n]) => ({ key: reason, values: metrics.map((m) => mv(m, m === 'policy_blocks' ? n : null, m === 'policy_blocks')) }));
-  }
   if (groupBy === 'model') {
     const by: Record<string, { calls: number; tokens: number; cost: number }> = {};
     for (const r of input.rollups) {
@@ -341,7 +270,6 @@ export function computeGrouped(metrics: string[], groupBy: GroupBy, input: Metri
       ),
       agents: input.agents.filter((a) => (groupBy === 'agent' ? a.agentId === key : groupBy === 'business_unit' ? a.businessUnitId === key : true)),
       budgets: input.budgets.filter((b) => (groupBy === 'agent' ? b.agentId === key : groupBy === 'stage' ? b.stage === key : true)),
-      pendingApprovals: groupBy === 'business_unit' ? input.pendingApprovals.filter((p) => p.businessUnitId === key) : input.pendingApprovals,
       attributedOperatingCostMicroUsd: undefined,
     };
     return { key, values: metrics.map((m) => computeMetric(m, sub)) };

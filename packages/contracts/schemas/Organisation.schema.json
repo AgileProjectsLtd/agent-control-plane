@@ -50,9 +50,6 @@
       "maxItems": 100,
       "minItems": 1
     },
-    "requireIndependentReleaseApprover": {
-      "type": "boolean"
-    },
     "requireIndependentConfigApprover": {
       "type": "boolean"
     },
@@ -67,7 +64,6 @@
     "name",
     "currency",
     "timezone",
-    "businessUnits",
-    "requireIndependentReleaseApprover"
+    "businessUnits"
   ]
 }

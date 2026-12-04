@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Builds the per-request AppContext for one demo workspace: scoped storage, the workspace's
-// virtual clock, synthetic providers only (no Bedrock, SES, IAM or AWS clients), a fictional
-// people directory and simulated, labelled verifiers.
+// fixed virtual clock and a fictional people directory. No AWS clients.
 import type { AppContext, BlobStore, DirectoryUser, IdentityDirectory, InstallationInfo, Logger, TableStore } from '@acp/core';
-import { SimulatedDeploymentVerifier, SimulatedIamController, forbidden } from '@acp/core';
+import { forbidden } from '@acp/core';
 import { ScopedBlobStore, ScopedTableStore } from './scope';
 
 export interface Person {
@@ -42,9 +41,7 @@ export function demoInstallation(release: { version: string; sourceCommit: strin
     region: 'us-east-1',
     accountId: DEMO_ACCOUNT,
     partition: 'aws',
-    agentApiId: 'demoapi000',
     tablePrefix: 'acp-demo-',
-    secretPrefix: 'acp/demo/',
     version: release.version,
     sourceCommit: release.sourceCommit ?? undefined,
     local: false,
@@ -63,7 +60,7 @@ export interface WorkspaceContextInput {
   release: { version: string; sourceCommit: string | null };
 }
 
-export type WorkspaceContext = AppContext & { deployments: SimulatedDeploymentVerifier; setVirtualNow(d: Date): void };
+export type WorkspaceContext = AppContext & { setVirtualNow(d: Date): void };
 
 export function workspaceContext(i: WorkspaceContextInput): WorkspaceContext {
   let virtual = new Date(i.virtualNow.getTime());
@@ -74,10 +71,6 @@ export function workspaceContext(i: WorkspaceContextInput): WorkspaceContext {
     clock: { now: () => new Date(virtual.getTime()) },
     log: i.log,
     installation,
-    // No model provider exists in ACP: simulated agents report synthetic usage against their permits.
-    // Simulated, labelled verifiers. Demo coverage is never reported as AWS-managed.
-    iam: new SimulatedIamController(DEMO_ACCOUNT),
-    deployments: new SimulatedDeploymentVerifier(),
     directory: new DemoDirectory(i.people),
     setVirtualNow(d: Date) {
       virtual = new Date(d.getTime());

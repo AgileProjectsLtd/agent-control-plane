@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Shared setup for direct (non-HTTP) domain-service tests. In-memory store and simulated adapters only:
-// nothing here is AWS evidence.
+// Shared setup for direct (non-HTTP) domain-service tests. In-memory store only: nothing here is AWS evidence.
 import { createHarness, type Harness } from '../../../scripts/local/harness';
 import { agentCardMarkdown } from '../../../scripts/local/scenario';
 import { ConditionFailedError } from '../src/errors';
@@ -8,6 +7,7 @@ import { resolveHumanPrincipal, type HumanPrincipal } from '../src/rbac';
 import type { TableStore } from '../src/store';
 import * as configService from '../src/services/config';
 import * as registryService from '../src/services/registry';
+import type { DailySummaryImport } from '../src/services/imports';
 
 export { agentCardMarkdown };
 
@@ -51,12 +51,24 @@ export async function editDoc(h: Harness, docId: string, edit: (md: string) => s
   await activateDoc(h, edit(await activeMarkdown(h, docId)));
 }
 
-/** Registers an agent directly through the registry service (no permissions document unless it is invoice-review). */
-export async function registerAgent(h: Harness, id = 'invoice-review', opts: { businessUnitId?: string } = {}) {
-  let md = agentCardMarkdown({ id, businessUnitId: opts.businessUnitId ?? 'finance' });
-  if (id !== 'invoice-review') md = md.replace('permissionsRef: invoice-review-permissions\n', '');
-  return registryService.registerAgent(h.ctx, md, 'owner');
+/** Registers a draft agent directly through the registry service. */
+export async function registerAgent(h: Harness, id = 'invoice-review', opts: { businessUnitId?: string; name?: string } = {}) {
+  return registryService.registerAgent(h.ctx, agentCardMarkdown({ id, businessUnitId: opts.businessUnitId ?? 'finance', ...(opts.name ? { name: opts.name } : {}) }), 'owner');
 }
+
+/** One day of recorded activity for an agent, with overridable parts. */
+export const summary = (agentId: string, day: string, extra: Partial<DailySummaryImport> = {}): DailySummaryImport => ({
+  agentId,
+  businessUnitId: 'finance',
+  stage: 'production',
+  day,
+  source: 'external-import',
+  runs: { started: 10, succeeded: 8, failed: 1, cancelled: 1, withIntervention: 2 },
+  functional: { evaluated: 8, passed: 6 },
+  business: { verified: 8, success: 4 },
+  usage: { modelCalls: 20, inputTokens: 1000, outputTokens: 400, costMicroUsd: 250_000, modelRef: 'demo-model' },
+  ...extra,
+});
 
 /**
  * Makes the next `n` calls of `method` on the store throw ConditionFailedError (simulated contention).

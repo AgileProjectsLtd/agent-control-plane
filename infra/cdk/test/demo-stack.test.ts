@@ -149,7 +149,7 @@ describe('customer installation is unchanged by the demo', () => {
       if (e.embedDefaults) writeFileSync(join(lambdaDir, e.name, 'defaults.json'), '{"documents":[]}');
     }
     const app = new App({ context: { 'aws:cdk:bundling-stacks': [] } });
-    buildStacks(app, { installationName: 'acp', stageLabel: 'prod', logRetentionDays: 30, lambdaDir, consoleAssetDir: join(lambdaDir, 'none'), boundaryDocPath: join(__dirname, '../../../config/defaults/permissions-boundary.md'), version: '0.1.0' });
+    buildStacks(app, { installationName: 'acp', stageLabel: 'prod', logRetentionDays: 30, lambdaDir, consoleAssetDir: join(lambdaDir, 'none'), version: '0.1.0' });
     const all = app.synth().stacks.map((s) => JSON.stringify(s.template)).join('\n');
     expect(all).not.toMatch(/demo-api|\/demo\/v1|ACP_DEMO_/);
     expect(LAMBDA_ENTRIES.some((e) => e.name === 'demo-api')).toBe(false);

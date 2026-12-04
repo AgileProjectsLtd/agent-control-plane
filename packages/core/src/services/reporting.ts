@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// Idempotent daily rollups recomputed from immutable events (runs, actions, usage ledger,
-// outcomes), and the dashboard API over those rollups. No arbitrary queries.
+// Idempotent daily rollups recomputed from recorded daily summaries and the usage ledger, and the dashboard API
+// over those rollups. No arbitrary queries.
 import { DATE_PRESETS, METRIC_IDS, metricDefinition, type DashboardResponse, type DashboardWidgetData, type DatePreset, type MetricValue, type Stage, type BenefitRecord } from '@acp/contracts';
 import { computeGrouped, computeMetric, emptyRollup, formatUsd, toCsv, type DailyRollup, type GroupBy, type MetricInputs } from '@acp/metrics';
 import type { AppContext } from '../ports';
@@ -11,9 +11,9 @@ import { loadActiveConfig } from './config';
 import type { DailySummaryImport } from './imports';
 import { budgetSnapshot } from './budgets';
 import { listBenefits } from './benefits';
-import { computeCoverage, listAgentItems, type AgentItem } from './registry';
+import { coverageOf, listAgentItems, type AgentItem } from './registry';
 
-/** Recomputes rollups for a UTC day from source events. Safe to repeat; duplicates are impossible by key. */
+/** Recomputes rollups for a UTC day from that day's summaries. Safe to repeat; duplicates are impossible by key. */
 export async function computeDay(ctx: AppContext, day: string): Promise<DailyRollup[]> {
   const rollups = new Map<string, DailyRollup>();
   const get = (agentId: string, businessUnitId: string, stage: Stage) => {
@@ -23,82 +23,37 @@ export async function computeDay(ctx: AppContext, day: string): Promise<DailyRol
     return r;
   };
   const dayItems = await queryAll(ctx.store, 'runs', { index: 'gsi2', pk: `DAY#${day}` }, 100_000);
-  const runsWithActions = new Map<string, { intervention: boolean }>();
   for (const i of dayItems) {
-    const sk = i.gsi2sk as string;
-    if (sk.startsWith('RUN#')) {
-      const r = get(i.agentId as string, i.businessUnitId as string, i.stage as Stage);
-      r.runs_started++;
-      const status = i.status as string;
-      if (status === 'succeeded') r.runs_succeeded++;
-      else if (status === 'failed') r.runs_failed++;
-      else if (status === 'cancelled') r.runs_cancelled++;
-      else if (status === 'blocked') r.runs_blocked++;
-      if (i.functionalStatus === 'passed' || i.functionalStatus === 'failed') {
-        r.functional_evaluated++;
-        if (i.functionalStatus === 'passed') r.functional_passed++;
-      }
-      if ((i.interventions as number) > 0) r.runs_with_intervention++;
-    } else if (sk.startsWith('ACTION#')) {
-      const r = get(i.agentId as string, i.businessUnitId as string, i.stage as Stage);
-      const status = i.status as string;
-      if (status === 'denied') {
-        r.policy_blocks++;
-        const reason = (i.reason as string) ?? 'policy_denied';
-        r.block_reasons[reason] = (r.block_reasons[reason] ?? 0) + 1;
-      }
-      if (i.decision === 'require_approval') r.approvals_requested++;
-      if (status === 'expired') r.approvals_expired++;
-      if (status === 'failed' || status === 'outcome_unknown') r.gateway_failures++;
-      runsWithActions.set(i.runId as string, { intervention: i.decision === 'require_approval' });
-    } else if (sk.startsWith('IMPORT#')) {
-      // Imported historical summaries (labelled source); usage comes from the ledger below.
-      const r = get(i.agentId as string, i.businessUnitId as string, i.stage as Stage);
-      const runs = i.runs as DailySummaryImport['runs'];
-      r.runs_started += runs.started;
-      r.runs_succeeded += runs.succeeded;
-      r.runs_failed += runs.failed;
-      r.runs_cancelled += runs.cancelled;
-      r.runs_blocked += runs.blocked;
-      r.runs_with_intervention += runs.withIntervention;
-      const f = i.functional as DailySummaryImport['functional'];
-      r.functional_evaluated += f.evaluated;
-      r.functional_passed += f.passed;
-      const b = i.business as DailySummaryImport['business'];
-      r.business_verified += b.verified;
-      r.business_success += b.success;
-      r.approvals_requested += i.approvalsRequested as number;
-      for (const [reason, n] of Object.entries(i.policyBlocks as Record<string, number>)) {
-        r.policy_blocks += n;
-        r.block_reasons[reason] = (r.block_reasons[reason] ?? 0) + n;
-      }
-      r.imported_days = (r.imported_days ?? 0) + 1;
-    } else if (sk.startsWith('OUTCOME#')) {
-      const r = get(i.agentId as string, i.businessUnitId as string, i.stage as Stage);
-      r.business_verified++;
-      if (i.success === true) r.business_success++;
-    }
+    if (!(i.gsi2sk as string).startsWith('IMPORT#')) continue;
+    const r = get(i.agentId as string, i.businessUnitId as string, i.stage as Stage);
+    const runs = i.runs as DailySummaryImport['runs'];
+    r.runs_started += runs.started;
+    r.runs_succeeded += runs.succeeded;
+    r.runs_failed += runs.failed;
+    r.runs_cancelled += runs.cancelled;
+    r.runs_with_intervention += runs.withIntervention;
+    const f = i.functional as DailySummaryImport['functional'];
+    r.functional_evaluated += f.evaluated;
+    r.functional_passed += f.passed;
+    const b = i.business as DailySummaryImport['business'];
+    r.business_verified += b.verified;
+    r.business_success += b.success;
+    r.summary_days++;
   }
   const usage = await queryAll(ctx.store, 'ledger', { index: 'gsi1', pk: `DAY#${day}` }, 100_000);
   for (const u of usage) {
     const r = get(u.agentId as string, u.businessUnitId as string, u.stage as Stage);
-    const calls = typeof u.calls === 'number' ? u.calls : 1;
+    const calls = u.calls as number;
     r.model_calls += calls;
     r.input_tokens += u.inputTokens as number;
     r.output_tokens += u.outputTokens as number;
-    r.cache_read_tokens += u.cacheReadTokens as number;
-    r.cache_write_tokens += u.cacheWriteTokens as number;
     r.model_cost_micro_usd += u.costMicroUsd as number;
-    if (u.costIncomplete) r.cost_incomplete_events++;
-    if (u.tokensSource === 'synthetic') r.synthetic_calls += calls;
-    const b = u.latencyBucket as number;
-    if (Number.isInteger(b) && b >= 0 && b < r.latency_buckets.length) r.latency_buckets[b]! += calls;
+    if (u.synthetic) r.synthetic_calls += calls;
     const m = (r.by_model[u.modelRef as string] ??= { calls: 0, tokens: 0, cost_micro_usd: 0 });
     m.calls += calls;
-    m.tokens += (u.inputTokens as number) + (u.outputTokens as number) + (u.cacheReadTokens as number) + (u.cacheWriteTokens as number);
+    m.tokens += (u.inputTokens as number) + (u.outputTokens as number);
     m.cost_micro_usd += u.costMicroUsd as number;
   }
-  void runsWithActions;
   return [...rollups.values()];
 }
 
@@ -174,8 +129,6 @@ export async function loadMetricInputs(ctx: AppContext, range: { from: string; t
   const scoped = rollups.filter((r) => visible.has(r.agentId) && (stage === 'combined' || r.stage === stage));
   const benefits: BenefitRecord[] = (await listBenefits(ctx)).filter((b) => visible.has(b.agentId) && b.periodEnd >= range.from && b.periodStart <= range.to);
   const budgets = (await budgetSnapshot(ctx, utcMonth(ctx.clock.now()))).filter((b) => visible.has(b.agentId) && (stage === 'combined' || b.stage === stage));
-  const pending = (await queryAll(ctx.store, 'approvals', { index: 'gsi1', pk: 'PENDING' }, 2000)).filter((a) => visible.has(a.agentId as string)).map((a) => ({ businessUnitId: a.businessUnitId as string }));
-  const coverage = await Promise.all(agents.map((a) => computeCoverage(ctx, a)));
   const wm = await ctx.store.get('aggregates', 'WATERMARK', 'META');
   return {
     agents,
@@ -184,14 +137,12 @@ export async function loadMetricInputs(ctx: AppContext, range: { from: string; t
       rollups: scoped,
       benefits,
       budgets,
-      pendingApprovals: pending,
-      agents: agents.map((a, i) => ({
+      agents: agents.map((a) => ({
         agentId: a.agentId,
         businessUnitId: a.businessUnitId,
         state: a.state,
-        hasActiveRelease: Boolean(a.activeReleaseId),
         hasOwners: Boolean(a.businessOwnerUserId && a.technicalOwnerUserId),
-        coverage: coverage[i]!.overall,
+        coverage: coverageOf(a),
       })),
     },
   };
@@ -227,12 +178,9 @@ export async function buildDashboard(ctx: AppContext, dashboardId: string, query
     const alt = series.length === 0 ? `${title}: no data for this period` : `${title}: ${series.slice(0, 10).map((s) => `${s.label} — ${s.values.map(describe).join('; ')}`).join(' | ')}`;
     return { type: w.type, title, metrics, groupBy: w.groupBy, series, alternativeText: alt };
   });
-  const costComplete = input.rollups.every((r) => r.cost_incomplete_events === 0);
-  const notes: string[] = ['Costs are estimates from gateway usage × configured prices and are not an AWS bill unless reconciled.'];
-  if (!costComplete) notes.push('Some usage has unknown pricing; cost totals are incomplete.');
-  if (input.rollups.some((r) => r.synthetic_calls > 0)) notes.push('Includes synthetic model calls (no real inference; any costs shown are simulated).');
-  if (input.rollups.some((r) => (r.imported_days ?? 0) > 0)) notes.push('Includes imported historical daily summaries (source labelled); per-run detail is not available for imported days.');
-  notes.push('Agent-reported business outcomes are self-reported unless independently verified.');
+  const notes: string[] = ['Activity and cost figures come from recorded daily summaries. They are as entered or imported, not read from a provider, and are not reconciled to a bill.'];
+  if (input.rollups.some((r) => r.synthetic_calls > 0)) notes.push('Includes synthetic demonstration data.');
+  notes.push('Business outcomes are as reported by the owner unless independently verified.');
   const stale = !computedAt || ctx.clock.now().getTime() - Date.parse(computedAt) > 15 * 60_000;
   return {
     dashboardId,
@@ -241,7 +189,7 @@ export async function buildDashboard(ctx: AppContext, dashboardId: string, query
     period: { ...range, preset: query.from ? 'custom' : preset },
     widgets,
     freshness: { computedAt, stale, watermark: computedAt },
-    completeness: { costComplete, benefitDataAvailable: input.benefits.some((b) => b.state === 'validated'), notes },
+    completeness: { benefitDataAvailable: input.benefits.some((b) => b.state === 'validated' || b.state === 'realised'), notes },
     demo: config.deployment.demoMode,
   };
 }
@@ -254,6 +202,7 @@ export async function metricDrilldown(ctx: AppContext, metric: string, query: { 
   const preset = (query.preset ?? 'last_30_days') as DatePreset;
   if (!DATE_PRESETS.includes(preset)) throw invalid('unknown preset');
   const stage = (query.stage ?? 'production') as 'production' | 'sandbox' | 'combined';
+  if (!['production', 'sandbox', 'combined'].includes(stage)) throw invalid('stage must be production, sandbox or combined');
   const range = presetRange(preset, ctx.clock.now());
   const { input } = await loadMetricInputs(ctx, range, stage, scope);
   return { metric: def, groupBy, period: range, stage, total: computeMetric(metric, input), series: computeGrouped([metric], groupBy, input, 200) };

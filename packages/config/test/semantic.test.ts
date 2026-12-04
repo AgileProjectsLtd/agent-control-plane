@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
-import { docIdFor, kindForDocId, validateFrontMatter, validateMarkdown, validateToolInput } from '../src/index';
+import { docIdFor, kindForDocId, validateFrontMatter, validateMarkdown } from '../src/index';
 import { frontMatterOf, md } from './fixtures';
 
 const errors = (fm: Record<string, unknown>) => validateFrontMatter(fm).issues.filter((i) => i.severity === 'error');
@@ -10,21 +10,21 @@ const msgs = (issues: { message: string }[]) => issues.map((i) => i.message);
 describe('docIdFor / kindForDocId', () => {
   it('builds singleton and instance ids', () => {
     expect(docIdFor('Organisation')).toBe('organisation');
-    expect(docIdFor('ToolCatalogue', 'ignored')).toBe('tools');
-    expect(docIdFor('PolicySet', 'baseline')).toBe('policy.baseline');
+    expect(docIdFor('ModelCatalogue', 'ignored')).toBe('models');
+    expect(docIdFor('ScenarioProfile', 'code-review')).toBe('scenario.code-review');
     expect(docIdFor('Dashboard', 'cfo')).toBe('dashboard.cfo');
   });
 
   it('requires an id for multi-instance kinds', () => {
-    expect(() => docIdFor('PolicySet')).toThrow('PolicySet requires an id');
+    expect(() => docIdFor('Dashboard')).toThrow('Dashboard requires an id');
     expect(() => docIdFor('AgentCard', '')).toThrow('AgentCard requires an id');
   });
 
   it('maps doc ids back to kinds', () => {
     expect(kindForDocId('organisation')).toBe('Organisation');
-    expect(kindForDocId('policy.enterprise-baseline')).toBe('PolicySet');
+    expect(kindForDocId('dashboard.cfo')).toBe('Dashboard');
     expect(kindForDocId('agent-card.x.y')).toBe('AgentCard');
-    expect(kindForDocId('permissions-boundary')).toBe('PermissionsBoundary');
+    expect(kindForDocId('policy.enterprise-baseline')).toBeUndefined();
     expect(kindForDocId('unknown.thing')).toBeUndefined();
     expect(kindForDocId('')).toBeUndefined();
   });
@@ -44,9 +44,9 @@ describe('validateFrontMatter: schema errors', () => {
   });
 
   it('formats enum and const failures', () => {
-    const fm = frontMatterOf('config/defaults/policy-baseline.md');
-    fm.rules[0].effect = 'maybe';
-    expect(msgs(errors(fm))).toContainEqual(expect.stringMatching(/^must be one of: .*allow.*deny/));
+    const fm = frontMatterOf('config/defaults/agent-card-template.md');
+    fm.risk = 'maybe';
+    expect(msgs(errors(fm))).toContainEqual(expect.stringMatching(/^must be one of: .*low.*high/));
     const roles = frontMatterOf('config/defaults/roles.md');
     roles.roles[0].permissions = ['not-a-permission'];
     expect(errors(roles).some((i) => i.path === '/roles/0/permissions/0' && i.message.startsWith('must be one of:'))).toBe(true);
@@ -98,7 +98,7 @@ describe('semantic rules', () => {
       const fm = base();
       Object.assign(fm.models[1], { enabled: true, modelId: 'anthropic.example-v1:0' });
       fm.models[1].pricing.inputMicroUsdPerMillionTokens = 3_000_000;
-      expect(msgs(warnings(fm))).toEqual(['pricing unknown: cost will be marked incomplete and budget-controlled production inference is blocked']);
+      expect(msgs(warnings(fm))).toEqual(['pricing unknown: cost cannot be estimated for this model']);
       fm.models[1].pricing.outputMicroUsdPerMillionTokens = 15_000_000;
       expect(validateFrontMatter(fm).issues).toEqual([]);
     });
@@ -124,133 +124,6 @@ describe('semantic rules', () => {
     });
   });
 
-  describe('PolicySet', () => {
-    const base = () => frontMatterOf('config/defaults/policy-baseline.md');
-    it('rejects duplicate rule ids', () => {
-      const fm = base();
-      fm.rules.push({ ...fm.rules[0] });
-      expect(msgs(errors(fm))).toEqual(['duplicate rule id "deny-unregistered"']);
-    });
-
-    it.each([
-      ['business_unit', '/scope/businessUnitId', 'required for business_unit scope'],
-      ['agent', '/scope/agentId', 'required for agent scope'],
-      ['stage', '/scope/stage', 'required for stage scope'],
-    ])('requires the scope target for %s scope', (level, path, message) => {
-      const fm = base();
-      fm.scope = { level };
-      expect(errors(fm)).toEqual([{ path, message, severity: 'error' }]);
-    });
-
-    it('accepts complete scopes and a missing scope (enterprise)', () => {
-      for (const scope of [{ level: 'business_unit', businessUnitId: 'finance' }, { level: 'agent', agentId: 'a' }, { level: 'stage', stage: 'sandbox' }]) {
-        const fm = base();
-        fm.scope = scope;
-        expect(errors(fm)).toEqual([]);
-      }
-      const fm = base();
-      delete fm.scope;
-      expect(errors(fm)).toEqual([]);
-    });
-
-    it('type-checks match values for scalar, equals, in and notIn conditions', () => {
-      const fm = base();
-      fm.rules = [
-        { id: 'a', action: 'run.start', match: { registered: 'yes' }, effect: 'deny' },
-        { id: 'b', action: 'run.start', match: { registered: { equals: 'true' } }, effect: 'deny' },
-        { id: 'c', action: 'tool.invoke', match: { capability: { in: ['read_only', true] } }, effect: 'deny' },
-        { id: 'd', action: 'tool.invoke', match: { toolApproved: { notIn: ['no'] } }, effect: 'deny' },
-        { id: 'e', action: 'tool.invoke', match: { toolId: { exists: true }, stage: { equals: 'sandbox' } }, effect: 'deny' },
-      ];
-      expect(errors(fm)).toEqual([
-        { path: '/rules/0/match/registered', message: 'registered expects boolean values', severity: 'error' },
-        { path: '/rules/1/match/registered', message: 'registered expects boolean values', severity: 'error' },
-        { path: '/rules/2/match/capability', message: 'capability expects string values', severity: 'error' },
-        { path: '/rules/3/match/toolApproved', message: 'toolApproved expects boolean values', severity: 'error' },
-      ]);
-    });
-
-    it('restricts require_approval to tool.invoke and approverRole to approval rules', () => {
-      const fm = base();
-      fm.rules = [
-        { id: 'a', action: 'model.invoke', match: {}, effect: 'require_approval' },
-        { id: 'b', action: 'tool.invoke', match: {}, effect: 'deny', approverRole: 'approver' },
-        { id: 'c', action: 'tool.invoke', match: {}, effect: 'require_approval', approverRole: 'approver' },
-      ];
-      expect(errors(fm)).toEqual([
-        { path: '/rules/0/effect', message: 'require_approval is only supported for tool.invoke in V1', severity: 'error' },
-        { path: '/rules/1/approverRole', message: 'approverRole only applies to require_approval rules', severity: 'error' },
-      ]);
-    });
-
-    it('warns when an expiring exception has no reference', () => {
-      const fm = base();
-      fm.rules[0].expiresAt = '2027-01-01T00:00:00Z';
-      expect(warnings(fm)).toEqual([{ path: '/rules/0/exceptionReference', message: 'expiring exceptions should cite an exception reference', severity: 'warning' }]);
-      fm.rules[0].exceptionReference = 'EXC-1';
-      expect(validateFrontMatter(fm).issues).toEqual([]);
-    });
-  });
-
-  describe('ToolCatalogue', () => {
-    const base = () => frontMatterOf('config/defaults/tools.md');
-    const ses = (over: Record<string, unknown> = {}) => ({
-      id: 'mail',
-      name: 'Mail',
-      adapter: 'ses-email',
-      adapterVersion: 1,
-      capability: 'external_email',
-      inputSchemaRef: 'email-input',
-      timeoutMs: 1000,
-      risk: 'high',
-      stages: ['production'],
-      enabled: true,
-      idempotent: false,
-      ...over,
-    });
-
-    it('rejects duplicate tool ids and unknown input schemas', () => {
-      const fm = base();
-      fm.tools.push({ ...fm.tools[1] });
-      fm.tools[0].inputSchemaRef = 'no-such-schema';
-      expect(msgs(errors(fm))).toEqual(['duplicate tool id "draft-email"', 'unknown input schema "no-such-schema"']);
-    });
-
-    it('enforces adapter capability classification', () => {
-      const fm = base();
-      fm.tools[1].capability = 'read_only';
-      expect(errors(fm)).toEqual([{ path: '/tools/1/capability', message: 'adapter draft-outbox must be classified as draft_write or system_of_record_write', severity: 'error' }]);
-    });
-
-    it('requires sender, approval and an allowlist for real email', () => {
-      const fm = base();
-      fm.tools = [ses()];
-      expect(msgs(errors(fm))).toEqual([
-        'ses-email requires a fixed verified sender address',
-        'real outbound email requires an approval configuration',
-        'ses-email requires an allowlist of recipient addresses or @domains',
-      ]);
-      fm.tools = [ses({ allowedResourceIds: [] })];
-      expect(msgs(errors(fm))).toContain('ses-email requires an allowlist of recipient addresses or @domains');
-      fm.tools = [ses({ sender: 'noreply@example.org', approval: { approverRole: 'approver' }, allowedResourceIds: ['@example.org'] })];
-      expect(errors(fm)).toEqual([]);
-    });
-
-    it('requires a fixture set for fixture-read tools', () => {
-      const fm = base();
-      delete fm.tools[0].fixtureSet;
-      expect(errors(fm)).toEqual([{ path: '/tools/0/fixtureSet', message: 'fixture-read requires a fixtureSet', severity: 'error' }]);
-    });
-
-    it('keeps connector secrets out of sandbox', () => {
-      const fm = base();
-      fm.tools[1].secretArn = 'arn:aws:secretsmanager:us-east-1:123456789012:secret:conn-AbCdEf';
-      expect(errors(fm)).toEqual([{ path: '/tools/1/secretArn', message: 'tools with connector secrets cannot be available in sandbox', severity: 'error' }]);
-      fm.tools[1].stages = ['production'];
-      expect(errors(fm)).toEqual([]);
-    });
-  });
-
   describe('Roles', () => {
     const base = () => frontMatterOf('config/defaults/roles.md');
     it('rejects duplicate roles and group bindings', () => {
@@ -260,29 +133,39 @@ describe('semantic rules', () => {
       expect(msgs(errors(fm))).toEqual(['duplicate role "ceo"', 'duplicate group "acp-ceo"']);
     });
 
-    it('warns when the administrator can approve actions or validate benefits', () => {
-      for (const perm of ['approvals.decide', 'benefits.validate']) {
-        const fm = base();
-        fm.roles.find((r: { id: string }) => r.id === 'administrator').permissions.push(perm);
-        expect(warnings(fm)).toEqual([{ path: '/roles/6/permissions', message: 'administrator role should not approve outbound actions or validate benefits', severity: 'warning' }]);
-      }
+    it('warns when the administrator can validate benefits', () => {
+      const fm = base();
+      const i = fm.roles.findIndex((r: { id: string }) => r.id === 'administrator');
+      fm.roles[i].permissions.push('benefits.validate');
+      expect(warnings(fm)).toEqual([{ path: `/roles/${i}/permissions`, message: 'administrator role should not validate benefits', severity: 'warning' }]);
+    });
+
+    it('rejects permissions and roles outside the closed set', () => {
+      const fm = base();
+      fm.roles[0].permissions.push('approvals.decide');
+      fm.groupBindings[0].roles = ['approver'];
+      expect(errors(fm).map((i) => i.path)).toEqual(['/roles/0/permissions/2', '/groupBindings/0/roles/0']);
     });
   });
 
   describe('Budgets', () => {
-    it('warns when unconfirmed and rejects duplicate budget ids', () => {
+    it('rejects duplicate budget ids', () => {
       const fm = frontMatterOf('config/defaults/budgets.md');
-      expect(msgs(warnings(fm))).toEqual(['budgets not confirmed: live inference stays blocked until an administrator confirms amounts']);
-      fm.confirmedByAdministrator = true;
       fm.budgets.push({ ...fm.budgets[0] });
       expect(validateFrontMatter(fm).issues).toEqual([{ path: '/budgets', message: 'duplicate budget id "standard-agent"', severity: 'error' }]);
     });
 
     it('accepts a document without named budgets', () => {
       const fm = frontMatterOf('config/defaults/budgets.md');
-      fm.confirmedByAdministrator = true;
       delete fm.budgets;
       expect(validateFrontMatter(fm).issues).toEqual([]);
+    });
+
+    it('rejects the run limits and confirmation flag of the earlier model', () => {
+      const fm = frontMatterOf('config/defaults/budgets.md');
+      fm.confirmedByAdministrator = true;
+      fm.perRun = { maxModelCalls: 1 };
+      expect(msgs(errors(fm))).toEqual(['unknown field "confirmedByAdministrator"', 'unknown field "perRun"']);
     });
   });
 
@@ -320,47 +203,14 @@ describe('semantic rules', () => {
 
     it('rejects metrics that cannot be grouped by the requested dimension', () => {
       const fm = base();
-      fm.widgets = [{ type: 'bar', metrics: ['model_cost_usd'], groupBy: 'reason', title: 'x' }];
-      expect(errors(fm)).toEqual([{ path: '/widgets/0/groupBy', message: 'metric model_cost_usd cannot be grouped by reason', severity: 'error' }]);
-    });
-  });
-
-  describe('EvaluationTemplate', () => {
-    it('rejects duplicate cases and unknown required cases', () => {
-      const fm = frontMatterOf('config/defaults/evaluation-template.md');
-      fm.cases.push({ ...fm.cases[0] });
-      fm.acceptance.requiredCaseIds.push('ghost-case');
-      expect(errors(fm)).toEqual([
-        { path: '/cases', message: 'duplicate case id "schema-valid-summary"', severity: 'error' },
-        { path: '/acceptance/requiredCaseIds', message: 'unknown case "ghost-case"', severity: 'error' },
-      ]);
+      fm.widgets = [{ type: 'bar', metrics: ['registered_agents'], groupBy: 'model', title: 'x' }];
+      expect(errors(fm)).toEqual([{ path: '/widgets/0/groupBy', message: 'metric registered_agents cannot be grouped by model', severity: 'error' }]);
     });
 
-    it('accepts a template without required case ids', () => {
-      const fm = frontMatterOf('config/defaults/evaluation-template.md');
-      delete fm.acceptance.requiredCaseIds;
-      expect(errors(fm)).toEqual([]);
-    });
-  });
-
-  describe('AgentPermissions', () => {
-    const base = () => frontMatterOf('config/defaults/permissions/invoice-review-permissions.md');
-    it('accepts grants whose resources match the capability service', () => {
+    it('rejects unknown metrics', () => {
       const fm = base();
-      fm.grants = [
-        { capability: 's3-read', mode: 'direct', stages: ['production'], resources: ['arn:aws:s3:::invoices-bucket/inbox/'] },
-        { capability: 'dynamodb-read', mode: 'direct', stages: ['production'], resources: ['arn:aws:dynamodb:us-east-1:123456789012:table/Invoices'] },
-        { capability: 'sqs-consume', mode: 'direct', stages: ['sandbox', 'production'], resources: ['arn:aws:sqs:us-east-1:123456789012:invoices'] },
-      ];
-      expect(errors(fm)).toEqual([]);
-    });
-
-    it('rejects wildcards and resources of the wrong service', () => {
-      const fm = base();
-      fm.grants = [{ capability: 's3-read', mode: 'direct', stages: ['production'], resources: ['arn:aws:s3:::bucket/*', 'arn:aws:dynamodb:us-east-1:123456789012:table/T'] }];
-      const issues = errors(fm);
-      expect(issues).toContainEqual({ path: '/grants/0/resources/0', message: 'wildcard resources are not permitted', severity: 'error' });
-      expect(issues).toContainEqual({ path: '/grants/0/resources/1', message: 's3-read requires s3 resource ARNs', severity: 'error' });
+      fm.widgets = [{ type: 'kpi', metric: 'approvals_pending', title: 'x' }];
+      expect(errors(fm)).toEqual([{ path: '/widgets/0', message: 'unknown metric "approvals_pending"', severity: 'error' }]);
     });
   });
 
@@ -386,28 +236,22 @@ describe('semantic rules', () => {
       expect(new Set(msgs(errors(fm)))).toEqual(new Set(['range minimum exceeds maximum']));
     });
 
-    it('requires an explicit fallback when fallback is allowed', () => {
+    it('accepts an optional human review share and rejects fields of the earlier simulation', () => {
       const fm = base();
-      fm.model.fallback = null;
-      expect(errors(fm)).toEqual([{ path: '/model/fallback', message: 'allowFallback requires an explicitly configured fallback model', severity: 'error' }]);
-      fm.model.allowFallback = false;
+      fm.probabilities.humanReview = 40;
       expect(errors(fm)).toEqual([]);
+      fm.steps = [{ toolId: 'x', onDeny: 'fail' }];
+      expect(msgs(errors(fm))).toEqual(['unknown field "steps"']);
     });
   });
 
-  it('PermissionsBoundary: must allow the ACP agent API', () => {
-    const fm = frontMatterOf('config/defaults/permissions-boundary.md');
-    fm.allowedCapabilities = fm.allowedCapabilities.filter((c: string) => c !== 'acp-agent-api');
-    expect(errors(fm)).toEqual([{ path: '/allowedCapabilities', message: 'boundary must allow acp-agent-api', severity: 'error' }]);
-  });
-
-  it('AgentCard: warns when an IAM-managed agent has no permissions document', () => {
+  it('AgentCard: the shipped template is valid and needs only the register fields', () => {
     const fm = frontMatterOf('config/defaults/agent-card-template.md');
     expect(validateFrontMatter(fm).issues).toEqual([]);
-    delete fm.permissionsRef;
-    expect(validateFrontMatter(fm).issues).toEqual([{ path: '/permissionsRef', message: 'iam-managed agents should reference a permissions document', severity: 'warning' }]);
-    fm.accessProfile = 'registered';
+    for (const k of ['businessOwnerUserId', 'technicalOwnerUserId', 'budgetRef', 'successMetric', 'benefitMethod']) delete fm[k];
     expect(validateFrontMatter(fm).issues).toEqual([]);
+    fm.toolRefs = ['x'];
+    expect(msgs(errors(fm))).toEqual(['unknown field "toolRefs"']);
   });
 
   it('DeploymentSettings: has no semantic rules beyond the schema', () => {
@@ -424,37 +268,25 @@ describe('validateMarkdown', () => {
   });
 
   it('keeps warnings on valid documents', () => {
-    const r = validateMarkdown(md(frontMatterOf('config/defaults/budgets.md')));
+    const fm = frontMatterOf('config/defaults/models.md');
+    Object.assign(fm.models[1], { enabled: true, modelId: 'anthropic.example-v1:0' });
+    const r = validateMarkdown(md(fm));
     expect(r.valid).toBe(true);
-    expect(r.document!.docId).toBe('budgets');
+    expect(r.document!.docId).toBe('models');
     expect(r.document!.issues).toEqual(r.issues);
     expect(r.issues.map((i) => i.severity)).toEqual(['warning']);
   });
 
-  it('builds instance doc ids and Release ids from agentId@version', () => {
-    expect(validateMarkdown(md(frontMatterOf('config/defaults/policy-baseline.md'))).document!.docId).toBe('policy.enterprise-baseline');
-    const release = validateMarkdown(md(frontMatterOf('config/templates/release.md')));
-    expect(release.valid).toBe(true);
-    const fm = release.document!.data as { agentId: string; version: string };
-    expect(release.document!.docId).toBe(`release.${fm.agentId}@${fm.version}`);
+  it('builds instance doc ids from the document id', () => {
+    expect(validateMarkdown(md(frontMatterOf('config/defaults/dashboards/cfo.md'))).document!.docId).toBe('dashboard.cfo');
+    expect(validateMarkdown(md(frontMatterOf('config/defaults/agent-card-template.md'))).document!.docId).toBe('agent-card.invoice-review');
   });
 
   it('is invalid when semantic errors are present', () => {
-    const fm = frontMatterOf('config/defaults/permissions-boundary.md');
-    fm.allowedCapabilities = ['logs-write'];
+    const fm = frontMatterOf('config/defaults/organisation.md');
+    fm.businessUnits.push({ ...fm.businessUnits[0] });
     const r = validateMarkdown(md(fm));
     expect(r.valid).toBe(false);
     expect(r.document).toBeUndefined();
-  });
-});
-
-describe('validateToolInput', () => {
-  it('reports unknown schema refs', () => {
-    expect(validateToolInput('nope', {})).toEqual([{ path: '/', message: 'unknown input schema nope', severity: 'error' }]);
-  });
-
-  it('reports schema violations with instance paths', () => {
-    const issues = validateToolInput('email-input', { recipient: 5, subject: 's', body: 'b' });
-    expect(issues.some((i) => i.path === '/recipient' && i.severity === 'error')).toBe(true);
   });
 });

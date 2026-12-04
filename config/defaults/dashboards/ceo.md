@@ -3,7 +3,7 @@ kind: Dashboard
 schemaVersion: 1
 id: ceo
 requiredRole: ceo
-title: Estate, adoption and value
+title: Register, adoption and value
 period: last_30_days
 stage: production
 widgets:
@@ -12,7 +12,7 @@ widgets:
     title: Registered agents
   - type: kpi
     metric: active_production_agents
-    title: Active production agents
+    title: Active agents
   - type: kpi
     metric: verified_gross_benefit_usd
     title: Validated benefit

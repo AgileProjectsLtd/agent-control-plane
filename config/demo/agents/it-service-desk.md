@@ -8,15 +8,8 @@ businessOwnerUserId: chloe.marchetti
 technicalOwnerUserId: ravi.kapoor
 risk: medium
 purpose: "Resolve routine IT requests from the knowledge base and update the service ticket."
-runtime:
-  provider: aws
-  service: lambda
-  managedByACP: false
-accessProfile: iam-managed
 modelRefs: [meridian-70b]
-toolRefs: [kb-read, ticket-write]
 budgetRef: it-service-desk-budget
-evaluationRef: service-evaluation
 successMetric: request_resolved_without_escalation
 benefitMethod: capacity_released
 tags: [demo, fictional]
@@ -30,5 +23,4 @@ Resolve routine IT requests from the knowledge base and update the service ticke
 Handles routine requests from the knowledge base. It never changes access rights or resets credentials.
 
 ## Notes
-Runs in the owning team's own workload. Agent Control Plane governs its model and tool access and does not run its
-code.
+Run by the owning team. Agent Control Plane records it in the register and does not run it.

@@ -1,80 +1,64 @@
 # Security
 
 Threats ACP is designed to mitigate, how it handles data, and how to report a vulnerability. This is not a
-certification and implies no compliance with any standard. What ACP enforces per agent is in
-[coverage levels](overview.md#coverage-levels).
+certification and implies no compliance with any standard.
+
+ACP is a register. It holds what people declare about their AI tools and is **not connected to those tools**: it does
+not prevent, detect or stop anything an AI tool does. See
+[coverage](overview.md#coverage-declared-connected-enforced).
 
 ## Threat model
 
 | Threat | Mitigation in ACP |
 |---|---|
-| Prompt injection or hostile agent output | Model output is untrusted: deterministic, typed grants and policies; schema-validated tool inputs; models never make authorisation decisions; ACP never calls a model and never auto-executes model-suggested actions |
-| Agent or stage spoofing | SigV4 workload authentication; exact role-to-binding mapping; agent ID and stage derived server-side; role unique ID checked to detect delete-and-recreate; forged headers and body fields ignored |
-| Using an unapproved model | Prevented by IAM: each workload role may invoke only the exact model and inference-profile ARNs approved for its agent stage; asynchronous and batch inference, Bedrock agents and flows are explicitly denied; drift detection |
-| Calling an approved model without a permit, or under-reporting usage | Detected afterwards, not prevented: Bedrock invocation logs are matched to permits, the extra usage is charged and the model circuit breaker refuses new permits and adds an IAM deny (ACP-owned roles). Exposure is bounded by log delivery delay and IAM propagation, a few minutes; not yet measured on AWS |
-| Turning off invocation logging | Account administrators can; `pnpm ac doctor` and a scheduled check detect it and model coverage drops to `integrated`. Workload roles are denied changes to the logging configuration |
-| Tool gateway bypass | Scoped workload IAM with explicit denies for SES, escalation and ACP state; drift detection; coverage labels that never overclaim |
-| Approval tampering or replay | Canonical payload hash bound to the approval and resubmitted by the approver; single-use conditional transitions; expiry; policy recheck at decision and before dispatch |
-| Privilege escalation and IDOR | Server-side RBAC with business-unit and ownership scopes on every object; separate human and machine routes; out-of-scope objects return 404 |
-| Policy tampering | Immutable revisions; conditional activation against the expected revision; before/after hashes audited; configuration writes only via the control API |
-| Sandbox escape | ACP runs no agent code; fixture-backed sandbox tools; real side-effect adapters unavailable in sandbox by schema and invariant; stage-scoped identities |
-| Secret leakage | Credentials only in AWS managed services, never in Markdown; prompt, content and credential fields redacted from logs |
-| SSRF and exfiltration | No arbitrary URL or HTTP tool; fixed adapters; recipient allowlists |
-| Runaway spend | Atomic worst-case reservations at permit time, per-run and concurrency limits, unreported permits charged in full, reconciliation against invocation logs, the model circuit breaker, suspension. Not a hard cap: see [how model calls are governed](overview.md#how-model-calls-are-governed) |
-| Duplicate delivery | Idempotency keys scoped to agent, stage, route and payload; transactional outbox; conservative `outcome_unknown` handling |
-| Audit alteration | Append-only audit writes (conditional puts); no delete through the application |
-| Dependency compromise | Pinned exact versions and a lockfile; SBOM and provenance planned for releases |
-| Web injection | Escaped Markdown rendering (no raw HTML), strict CORS, CSP on the public site, CSV formula neutralisation |
-| Denial of service | Request and page size limits, API throttling, concurrency ceilings |
+| Reading or changing records outside your remit | Server-side role checks with business-unit and ownership scopes on every object; out-of-scope objects return 404; forged body fields are ignored |
+| Signing in as someone else | Amazon Cognito sign-in; the API accepts only Cognito access tokens, checked by API Gateway; no self-registration, users are invited by an administrator |
+| Marking your own homework | A benefit cannot be validated or confirmed as realised by the person who entered it; a setting can be made to need an activator other than its author |
+| Losing every administrator | The last administrator cannot be removed, and the administrators' recovery permissions cannot be taken away by editing roles |
+| Tampering with settings | Immutable revisions stored by content hash; conditional activation against the expected revision; before and after hashes audited; the API refuses to serve if an active document fails its hash |
+| Altering the audit trail | Audit writes are append-only (conditional puts); nothing in the application deletes or edits them |
+| Hostile content in a document | The YAML parser accepts a safe subset only (no anchors, tags or duplicate keys), unknown fields are rejected, bodies are rendered escaped with no raw HTML, and nothing in a document is executed or given to a model |
+| Web injection | Escaped rendering, strict CORS (one exact origin), CSV formula neutralisation on export |
+| Secret leakage | No credentials in Markdown; request bodies are not logged; no function has permission to read secrets or invoke a model |
+| Denial of service | Request, document and page size limits; API throttling |
+| Dependency compromise | Pinned exact versions and a lockfile; licence and secret scans in CI; an SBOM in each release candidate |
 
-Authentication, stage isolation, audit, approval binding and suspension are enforced in code and cannot be removed by
-editing Markdown.
+Authentication, scoping, audit and the separation-of-duties checks are enforced in code and cannot be removed by
+editing a document.
 
-**Out of scope.** Privileged AWS administrators can alter or delete resources; ACP cannot prevent this, so use
-CloudTrail and account governance (for example SCPs). Unregistered workloads are not discovered or controlled.
-In-flight external effects cannot be cancelled.
+**Out of scope.** Anyone with administrative access to the AWS account can alter or delete the data; ACP cannot
+prevent that. ACP does not discover AI tools that nobody has registered, does not check that what an owner declares
+is true, and cannot stop a tool whose entry is suspended.
 
 ## Data handling
 
-- **Your account, your data.** All data stays in your AWS account: no telemetry or phone-home, and no required
-  external service after installation.
-- **ACP never sees prompts or responses.** Agents call models themselves. A permit and its usage report hold only the
-  model, token limits and counts, latency, cost, provider request ID and status.
-- **Bedrock invocation logs are metadata only.** `pnpm ac bedrock-logging --enable` turns off text, image, embedding
-  and video delivery, so records hold the caller role, model, token counts and request metadata. They are stored in
-  the installation's bucket (`acp-<name>-mlogs-<account>-<region>`, writable only by Bedrock in your account) and
-  expire after 90 days. The reconciler keeps only what it needs and discards the rest. ACP's doctor fails if
-  content delivery is turned on.
-- **Except approval payloads.** Approvers must see the exact action, so its parameters are kept in the approvals table
-  with restricted access until retention removes them.
-- **Synthetic fixtures.** Demo and sandbox fixtures contain no personal, financial or customer data.
+- **What it holds.** The register (names, owners, purposes, risk levels), settings, benefit claims and their
+  evidence text, daily activity summaries (counts, tokens and cost per entry and day), and the audit trail. User
+  accounts (email addresses and group membership) are in Amazon Cognito.
+- **What it never holds.** Prompts, model output, documents processed by an AI tool, or credentials for any provider.
+  ACP calls no model and receives no content from one.
+- **No telemetry.** Nothing is sent to the project or any third party.
+- **Demo data is fictional.** The demo's company, people, figures and benefits are invented.
 
-Retention defaults (set in `deployment.md`; see [configuration](configuration.md#organisation-and-deployment-settings)):
+Retention defaults (set in `deployment.md`; see
+[configuration](configuration.md#organisation-and-deployment-settings)):
 
 | Data | Default |
 |---|---|
 | CloudWatch logs | 30 days |
-| Run summaries and actions | 90 days minimum |
-| Temporary payloads (idempotency records) | 7 days |
-| Bedrock invocation log objects (metadata only) | 90 days |
-| Approval payloads | 30 days after the approval closes |
-| Audit metadata | 365 days minimum |
-| Active release and configuration history | Retained for verification |
+| Register, settings history, benefits, daily activity summaries, audit trail | Kept |
 
-DynamoDB TTL deletion is asynchronous, not an exact deadline. Backups and archives follow retention you control.
+`retention.runSummaryDays` and `retention.auditDays` are recorded in the settings, but nothing deletes those records
+in this version.
 
-**Encryption.** AWS-managed encryption at rest by default; a customer-managed KMS key is optional where supported.
-Configuration buckets are private, with public access blocked and versioning enabled.
+**Encryption.** AWS-managed encryption at rest. The configuration bucket is private, with public access blocked and
+versioning on.
 
-**Region and routing.** You choose the region. Cross-region inference is denied by default; enabling it requires
-disclosed destination regions and a policy change. You remain responsible for deciding whether models, regions and
-retention suit your obligations.
+**Not yet verified.** This version has not been deployed on AWS, so none of the above has been checked there: it is
+asserted by unit, integration and security tests and by tests on the synthesised templates.
 
 ## Reporting a vulnerability
 
 Report suspected vulnerabilities privately, as described in [SECURITY.md](../.github/SECURITY.md); do not open public
 issues. Include the affected version or commit, a description, reproduction steps and the impact you observed. Avoid
-accessing data that is not yours and avoid degrading other people's installations.
-
-ACP is self-hosted: each operator patches their own installation. Fixed versions and migration notes are announced in
-release notes.
+accessing data that is not yours.

@@ -24,7 +24,8 @@ describe('reporting-api entry point', () => {
     expect(res.statusCode).toBe(200);
     expect(createAwsContext).toHaveBeenCalledWith(process.env, {}, ARN);
     expect((await handler(get('/api/v1/dashboards/ceo'))).statusCode).toBe(401);
-    expect((await handler(get('/api/v1/approvals', ceo))).statusCode).toBe(404);
+    // Register routes belong to the control API function.
+    expect((await handler(get('/api/v1/agents', ceo))).statusCode).toBe(404);
     expect(createAwsContext).toHaveBeenCalledTimes(1);
   });
 });

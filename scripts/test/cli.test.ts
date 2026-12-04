@@ -39,8 +39,6 @@ function fakeAws(over: Partial<Record<keyof Omit<AwsClients, 'region'>, Handler>
     sts: client(over.sts ?? (() => ({ Account: '123456789012', Arn: 'arn:aws:sts::123456789012:assumed-role/Installer/me', UserId: 'AROAX:me' }))),
     cfn: client(over.cfn ?? (() => { throw new Error('Stack with id x does not exist'); })),
     lambda: client(over.lambda ?? none),
-    dynamodb: client(over.dynamodb ?? none),
-    s3: client(over.s3 ?? none),
   };
 }
 const deps = (io: Io, aws: AwsClients): Deps => ({ io, aws: () => aws, now: () => new Date('2026-12-02T00:00:00Z'), repoRoot: REPO, nodeVersion: 'v22.20.0' });
@@ -70,18 +68,20 @@ describe('validate', () => {
   it('passes for shipped defaults', () => {
     const r = validateDirectory(join(REPO, 'config', 'defaults'));
     expect(r.ok).toBe(true);
-    expect(r.documents).toBeGreaterThan(10);
+    expect(r.documents).toBe(9);
+    expect(r.templates).toBe(1);
   });
   it('fails for a broken copy', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'acp-cfg-'));
     cpSync(join(REPO, 'config', 'defaults'), dir, { recursive: true });
-    const tools = join(dir, 'tools.md');
-    writeFileSync(tools, readFileSync(tools, 'utf8').replace('adapter: fixture-read', 'adapter: http-fetch'));
+    const budgets = join(dir, 'budgets.md');
+    writeFileSync(budgets, readFileSync(budgets, 'utf8').replace('dailyAlertThresholdPercent: 80', 'dailyAlertThresholdPercent: 800'));
     const card = join(dir, 'agent-card-template.md');
     writeFileSync(card, readFileSync(card, 'utf8').replace('modelRefs: [demo-model]', 'modelRefs: [ghost-model]'));
     const r = validateDirectory(dir);
     expect(r.ok).toBe(false);
-    expect(r.fileErrors.map((f) => f.file)).toContain('tools.md');
+    expect(r.fileErrors.map((f) => f.file)).toContain('budgets.md');
+    expect(r.snapshotIssues.map((i) => i.message)).toContain('dangling model reference "ghost-model"');
     const io = fakeIo();
     expect(await main(['validate', dir], deps(io, fakeAws()))).toBe(1);
     expect(io.lines.join('\n')).toMatch(/INVALID/);

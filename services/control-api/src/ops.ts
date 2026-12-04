@@ -4,15 +4,13 @@
 import { createJobHandler } from '@acp/aws-adapters';
 import { ADMIN_GROUP, type OpsAction } from '@acp/contracts';
 import { validateMarkdown } from '@acp/config';
-import { adminService, audit, configService, permissionService, registryService, reportingService, type AppContext } from '@acp/core';
+import { adminService, audit, configService, reportingService, type AppContext } from '@acp/core';
 import { loadBundledDefaults, type DefaultDocument } from './defaults';
 
 export async function runOps(ctx: AppContext, event: OpsAction, defaults: () => DefaultDocument[]): Promise<Record<string, unknown>> {
   switch (event?.action) {
     case 'seed':
       return { ...(await configService.seedDefaults(ctx, defaults(), 'system')) };
-    case 'doctor':
-      return adminService.health(ctx);
     case 'export-config':
       return { documents: await configService.exportActive(ctx) };
     case 'import-config': {
@@ -27,8 +25,8 @@ export async function runOps(ctx: AppContext, event: OpsAction, defaults: () => 
           results.push({ status: 'invalid', issues: v.issues });
           continue;
         }
-        if (v.document.kind === 'AgentCard' || v.document.kind === 'Release') {
-          results.push({ docId: v.document.docId, status: 'skipped', issues: 'Agent Cards and releases are imported through the registry API' });
+        if (v.document.kind === 'AgentCard') {
+          results.push({ docId: v.document.docId, status: 'skipped', issues: 'Agent Cards are imported through the registry API' });
           continue;
         }
         if (manifest?.documents[v.document.docId]?.hash === v.document.hash) {
@@ -45,19 +43,6 @@ export async function runOps(ctx: AppContext, event: OpsAction, defaults: () => 
       if (!report.valid) return { activated: false, results, issues: report.issues };
       const m = await configService.activate(ctx, candidates, manifest?.revision ?? 0, actor, { reason: 'operator import' });
       return { activated: true, manifestRevision: m.revision, results };
-    }
-    case 'reconcile-all': {
-      const agents = await registryService.listAgentItems(ctx);
-      const out: Record<string, unknown> = {};
-      for (const a of agents) {
-        if (a.state === 'retired') continue;
-        try {
-          out[a.agentId] = await permissionService.reconcile(ctx, a.agentId, 'system');
-        } catch (e) {
-          out[a.agentId] = { error: e instanceof Error ? e.message : 'failed' };
-        }
-      }
-      return { reconciled: Object.keys(out).length, results: out };
     }
     case 'aggregate': {
       const days = Number.isInteger(event.days) && event.days! > 0 && event.days! <= 366 ? event.days! : 2;
@@ -84,4 +69,4 @@ export async function createAdmin(ctx: AppContext, email: string): Promise<Recor
   return { userId: user.userId, created: true, status: user.status };
 }
 
-export const handler = createJobHandler({ iam: true, directory: true }, (ctx, event: OpsAction) => runOps(ctx, event, loadBundledDefaults));
+export const handler = createJobHandler({ directory: true }, (ctx, event: OpsAction) => runOps(ctx, event, loadBundledDefaults));

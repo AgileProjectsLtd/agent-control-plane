@@ -9,7 +9,7 @@ stage: production
 widgets:
   - type: kpi
     metric: model_cost_usd
-    title: Model inference spend (estimate)
+    title: AI running cost (recorded)
   - type: kpi
     metric: verified_gross_benefit_usd
     title: Validated benefit
@@ -22,13 +22,13 @@ widgets:
   - type: line
     metrics: [model_cost_usd]
     groupBy: day
-    title: Model inference spend by day (estimate)
+    title: AI running cost by day (recorded)
   - type: line
     metrics: [model_cost_usd, verified_gross_benefit_usd]
     groupBy: month
     title: Spend and validated benefit by month
   - type: table
-    metrics: [model_cost_usd, budget_utilisation, budget_reserved_usd]
+    metrics: [model_cost_usd, budget_utilisation]
     groupBy: agent
     title: Spend and budget utilisation by agent
   - type: bar
@@ -46,6 +46,6 @@ widgets:
 ---
 # CFO dashboard
 
-Costs are attributed estimates unless reconciled to provider billing. Model inference cost is shown separately from
-infrastructure cost. Capacity released is reported in hours and is not counted as cash unless Finance converts it.
-ROI is N/A when cost or validated benefit data is insufficient.
+Costs are as recorded in daily activity summaries; they are not reconciled to provider billing. Capacity released is
+reported in hours and is not counted as cash unless Finance converts it. ROI is N/A when cost or validated benefit
+data is insufficient.

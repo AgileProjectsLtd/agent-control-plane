@@ -2,16 +2,13 @@
 // Demo entry point (separate from the production router and only deployed in an explicitly
 // enabled demo installation). Resolves the workspace and effective role from the session
 // cookie on EVERY request, then serves the real product API (`/api/v1`, same handlers, RBAC
-// and services) on a workspace-scoped context, plus `/demo/v1` session and simulation routes.
-// `/agent/v1` and `/deploy/v1` do not exist here: simulated agents act only through the
-// in-process scenario driver.
+// and services) on a workspace-scoped context, plus `/demo/v1` session routes. Every
+// workspace starts as a copy of the same fictional baseline, fixed at one "as of" date.
 import { DEMO_BANNER, DEMO_COOKIE, DEMO_CSRF_HEADER, DEMO_LIMITS, DEMO_ROLES, DEMO_ROUTES, type DemoRole, type DemoSessionView } from '@acp/contracts';
-import { AcpError, asClientError, audit, createRouter, errorResponse, forbidden, handlers, invalid, matchRoute, notFound, queryAll, releaseService, type HttpResponse } from '@acp/core';
-import { buildBaseline, cloneBaseline, simAgents, simulateExternalDeployment, type Baseline, type DemoContent } from './baseline';
-import { EventLog, listEvents, loadState } from './driver';
+import { AcpError, asClientError, audit, createRouter, errorResponse, forbidden, handlers, invalid, matchRoute, notFound, type HttpResponse } from '@acp/core';
+import { buildBaseline, cloneBaseline, type Baseline, type DemoContent } from './baseline';
 import { scopePrefix } from './scope';
 import { DemoSessions, type SessionRecord, type WorkspaceRecord } from './session';
-import { advance, control, stateView } from './simulation';
 import type { DemoAppOptions, DemoHttpRequest, DemoHttpResponse } from './types';
 import { workspaceContext, type WorkspaceContext } from './workspace';
 
@@ -58,18 +55,18 @@ export function createDemoApp(opts: DemoAppOptions & { content: DemoContent }): 
     `${DEMO_COOKIE}=${token}; Path=${cookiePath}; HttpOnly; SameSite=Strict; Max-Age=${Math.max(0, Math.floor(maxAgeSeconds))}${opts.secureCookies ? '; Secure' : ''}`;
   const clearCookie = () => `${DEMO_COOKIE}=; Path=${cookiePath}; HttpOnly; SameSite=Strict; Max-Age=0${opts.secureCookies ? '; Secure' : ''}`;
 
-  async function wsContext(ws: WorkspaceRecord): Promise<WorkspaceContext> {
+  const asOf = new Date(opts.content.seed.virtualEpoch);
+
+  /** The workspace clock is fixed at the baseline's "as of" date, so figures do not drift between visits. */
+  function wsContext(ws: WorkspaceRecord): WorkspaceContext {
     const prefix = scopePrefix(ws.workspaceId, ws.generation);
     const ttl = Math.floor(Date.parse(ws.absoluteExpiresAt) / 1000) + 86400;
-    const ctx = workspaceContext({ store: opts.store, blobs: opts.blobs, log: opts.log, prefix, ttlEpochSeconds: ttl, virtualNow: now(), people, release: opts.release });
-    const state = await loadState(ctx);
-    if (state) ctx.setVirtualNow(new Date(state.virtualNow));
-    return ctx;
+    return workspaceContext({ store: opts.store, blobs: opts.blobs, log: opts.log, prefix, ttlEpochSeconds: ttl, virtualNow: asOf, people, release: opts.release });
   }
 
   async function newWorkspace(generation: number): Promise<WorkspaceRecord> {
     const ws = await sessions.createWorkspace(generation);
-    const ctx = await wsContext(ws);
+    const ctx = wsContext(ws);
     await cloneBaseline(await baseline(), { store: ctx.store, blobs: ctx.blobs });
     return ws;
   }
@@ -82,27 +79,11 @@ export function createDemoApp(opts: DemoAppOptions & { content: DemoContent }): 
       roleLabel: ROLE_LABEL[session.role],
       actor: { userId: `demo-${session.role}`, displayName: actor?.displayName ?? ROLE_LABEL[session.role] },
       workspace: { generation: ws.generation, createdAt: ws.createdAt, expiresAt: ws.absoluteExpiresAt, idleExpiresAt: idle },
+      asOf: asOf.toISOString(),
       csrfToken: csrf,
       release: opts.release,
       banner: DEMO_BANNER,
     };
-  }
-
-  async function agentsFor(ctx: WorkspaceContext) {
-    const items = await queryAll(ctx.store, 'registry', { index: 'gsi1', pk: 'AGENTS' }, 200);
-    return simAgents(opts.content, new Map(items.map((i) => [i.agentId as string, i.activeVersion as string | undefined])));
-  }
-
-  /** Simulated external CI/CD: after independent approval, deploy and report labelled simulated evidence. */
-  async function simulatePipelines(ctx: WorkspaceContext, realNow: Date): Promise<void> {
-    const c = opts.content.seed.candidateRelease;
-    const versions = await releaseService.listVersions(ctx, c.agentId);
-    const log = new EventLog(ctx, () => realNow, new Map(opts.content.cards.map((x) => [x.card.id, x.card.name])));
-    for (const v of versions) {
-      if (v.state !== 'approved' || v.deployment) continue;
-      await simulateExternalDeployment(ctx, c.agentId, v.version, v.releaseId);
-      await log.add({ key: `pipeline:${v.releaseId}`, agentId: c.agentId, kind: 'action.allowed', summary: `Simulated external pipeline deployed ${v.version} and reported evidence (verification method: simulated, not AWS evidence). A CTO can now activate it.` });
-    }
   }
 
   type Resolved = NonNullable<Awaited<ReturnType<DemoSessions['resolve']>>>;
@@ -137,8 +118,7 @@ export function createDemoApp(opts: DemoAppOptions & { content: DemoContent }): 
     }
     if (!resolved) return noSession(requestId);
     if (route.csrf && !csrfOk(resolved, req)) return csrfRefused(requestId);
-    const ctx = await wsContext(resolved.workspace);
-    const env = { ctx, agents: await agentsFor(ctx), realNow: now, limits };
+    const ctx = wsContext(resolved.workspace);
     switch (`${req.method} ${req.path}`) {
       case 'GET /demo/v1/session':
         return json(200, { data: view(resolved.session, resolved.workspace, resolved.csrf) });
@@ -151,31 +131,11 @@ export function createDemoApp(opts: DemoAppOptions & { content: DemoContent }): 
         const before = resolved.session.role;
         const next = await sessions.setRole(resolved.session, role);
         await audit(ctx, { actor: { type: 'human', id: `demo-${role}` }, action: 'demo.role.switch', target: { type: 'demo-session', id: 'current' }, outcome: 'success', details: { from: before, to: role } });
-        await new EventLog(ctx, now, new Map()).add({ key: `role:${now().getTime()}`, agentId: '-', kind: 'role.switched', summary: `Now viewing as ${ROLE_LABEL[role as DemoRole]}` });
         return json(200, { data: view(next, resolved.workspace, resolved.csrf) });
       }
       case 'POST /demo/v1/session/reset':
         if (body.confirm !== true) return fail(invalid('reset requires {"confirm": true}'), requestId);
         return resetWorkspace(resolved);
-      case 'GET /demo/v1/simulation': {
-        const s = await loadState(ctx);
-        return json(200, { data: s ? stateView(s, limits) : null });
-      }
-      case 'POST /demo/v1/simulation/control': {
-        const s = await control(env, body as { action?: string; speed?: number });
-        return json(200, { data: stateView(s, limits) });
-      }
-      case 'POST /demo/v1/simulation/tick':
-      case 'POST /demo/v1/simulation/step': {
-        await sessions.rateLimit(resolved.workspace.workspaceId, 'tick');
-        await simulatePipelines(ctx, now());
-        const r = await advance(env, req.path.endsWith('/step') ? 'step' : 'tick');
-        return json(200, { data: { state: stateView(r.state, limits), newEvents: r.events, busy: r.busy, events: await listEvents(ctx, 20) } });
-      }
-      case 'GET /demo/v1/events': {
-        const limit = Number(req.query.limit ?? 50);
-        return json(200, { data: await listEvents(ctx, Number.isInteger(limit) ? limit : 50) });
-      }
     }
     return fail(notFound('route'), requestId);
   }
@@ -209,8 +169,8 @@ export function createDemoApp(opts: DemoAppOptions & { content: DemoContent }): 
         if (!match || match === 'method_not_allowed' || match.route.auth !== 'jwt') return fail(notFound('route'), requestId);
         if (!resolved) return noSession(requestId);
         if (MUTATING.has(method) && !csrfOk(resolved, req)) return csrfRefused(requestId);
-        await sessions.rateLimit(resolved.workspace.workspaceId, 'request');
-        const ctx = await wsContext(resolved.workspace);
+        await sessions.rateLimit(resolved.workspace.workspaceId);
+        const ctx = wsContext(resolved.workspace);
         const router = createRouter(ctx, { handlers });
         // The effective role is a fixed fictional user per role; never an administrator.
         const claims = { sub: `demo-${resolved.session.role}`, username: `demo-${resolved.session.role}`, token_use: 'access', groups: [`acp-${resolved.session.role}`] };

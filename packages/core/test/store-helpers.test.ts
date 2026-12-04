@@ -294,10 +294,10 @@ describe('errors', () => {
     expect(invalid('bad')).toMatchObject({ code: 'validation_failed', status: 422 });
   });
   it('AcpError defaults status from the code table and retryability from the retryable set', () => {
-    expect(new AcpError('budget_contention', 'x')).toMatchObject({ status: 429, retryable: true, name: 'AcpError' });
+    expect(new AcpError('rate_limited', 'x')).toMatchObject({ status: 429, retryable: true, name: 'AcpError' });
     expect(new AcpError('dependency_unavailable', 'x')).toMatchObject({ status: 503, retryable: true });
-    expect(new AcpError('outcome_unknown', 'x')).toMatchObject({ status: 502, retryable: false });
-    expect(new AcpError('policy_denied', 'x')).toMatchObject({ status: 403, retryable: false });
+    expect(new AcpError('payload_too_large', 'x')).toMatchObject({ status: 413, retryable: false });
+    expect(new AcpError('forbidden', 'x')).toMatchObject({ status: 403, retryable: false });
     expect(new AcpError('rate_limited', 'x', { status: 400, retryable: false })).toMatchObject({ status: 400, retryable: false });
   });
   it('store errors carry index and cause', () => {

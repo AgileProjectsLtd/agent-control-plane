@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Human principals, role resolution from roles.md, and object-level scope checks.
-import { ADMIN_GROUP, ADMIN_RECOVERY_PERMISSIONS, type BuiltinRole, type Permission, type RolesDocument, type Stage } from '@acp/contracts';
-import { AcpError, invalid, notFound, forbidden, unauthenticated } from './errors';
+import { ADMIN_GROUP, ADMIN_RECOVERY_PERMISSIONS, type BuiltinRole, type Permission, type RolesDocument } from '@acp/contracts';
+import { notFound, forbidden, unauthenticated } from './errors';
 
 export interface RoleGrant {
   role: BuiltinRole;
@@ -19,18 +19,6 @@ export interface HumanPrincipal {
   roles: BuiltinRole[];
   permissions: Set<Permission>;
 }
-
-export interface WorkloadPrincipal {
-  kind: 'workload';
-  accountId: string;
-  partition: string;
-  roleName: string;
-  /** Role unique ID (AROA...) from the authenticated caller ID, if present. */
-  roleId?: string;
-  sourceArn: string;
-}
-
-export type Principal = HumanPrincipal | WorkloadPrincipal;
 
 /** Verified claims from the Cognito access token (validated by API Gateway + re-checked here). */
 export interface VerifiedClaims {
@@ -136,27 +124,3 @@ export function visibleUnits(p: HumanPrincipal, permission: Permission): '*' | S
   }
   return units;
 }
-
-/**
- * Parses an authenticated assumed-role caller from the API Gateway IAM context.
- * Never trusts caller-supplied agent ID, stage or ARNs.
- */
-export function parseWorkloadCaller(iam: { userArn?: string; userId?: string; accountId?: string; callerId?: string }): WorkloadPrincipal {
-  const arn = iam.userArn ?? '';
-  const m = /^arn:(aws|aws-cn|aws-us-gov):sts::(\d{12}):assumed-role\/([\w+=,.@-]{1,64})\/([\w+=,.@-]{2,64})$/.exec(arn);
-  if (!m) throw new AcpError('unregistered_principal', 'caller is not an assumed IAM role session');
-  const [, partition, accountId, roleName] = m;
-  if (iam.accountId && iam.accountId !== accountId) throw new AcpError('unregistered_principal', 'caller account mismatch');
-  const caller = iam.userId ?? iam.callerId;
-  const roleId = caller && /^AROA[A-Z0-9]{8,}:/.test(caller) ? caller.split(':')[0] : undefined;
-  return { kind: 'workload', partition: partition!, accountId: accountId!, roleName: roleName!, roleId, sourceArn: arn };
-}
-
-/** Parses an IAM role ARN (with optional path) into account, name and partition. */
-export function parseRoleArn(roleArn: string): { partition: string; accountId: string; roleName: string; path: string } {
-  const m = /^arn:(aws|aws-cn|aws-us-gov):iam::(\d{12}):role(\/(?:[\w+=,.@-]+\/)*)?([\w+=,.@-]{1,64})$/.exec(roleArn);
-  if (!m) throw invalid(`invalid IAM role ARN ${roleArn}`);
-  return { partition: m[1]!, accountId: m[2]!, path: m[3] ?? '/', roleName: m[4]! };
-}
-
-export const stageShort = (s: Stage) => (s === 'production' ? 'prod' : 'sbx');

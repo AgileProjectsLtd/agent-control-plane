@@ -1,22 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useCallback, useEffect, useState } from 'react';
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
-import type { ApprovalRecord, MeResponse, Permission } from '@acp/contracts';
-import { Alert, Avatar, Button, ErrorState, Field, Icon, Spinner, useAsync, type IconName } from '@acp/ui';
+import type { MeResponse, Permission } from '@acp/contracts';
+import { Alert, Avatar, Button, ErrorState, Field, Icon, Spinner, type IconName } from '@acp/ui';
 import { api } from './api';
 import { websiteUrl, withBase } from './base';
 import { completeSignIn, getConfig, getDevUser, listDemoUsers, loadRuntimeConfig, setDevUser, signIn, signOut, type DemoUser } from './auth';
 import { makeSession, SessionContext, type Session } from './session';
-import { DemoBar, DemoGate, EventFeed, Tour, useDemo } from './demo';
+import { DemoBar, DemoGate, Tour, useDemo } from './demo';
 import { useBackgroundRefresh } from './refresh';
 import { OverviewPage } from './pages/Overview';
 import { AgentsPage } from './pages/Agents';
 import { AgentDetailPage } from './pages/AgentDetail';
-import { RunDetailPage } from './pages/RunDetail';
-import { ReleasesPage } from './pages/Releases';
-import { ApprovalsPage } from './pages/Approvals';
-import { ModelsToolsPage } from './pages/ModelsTools';
-import { PoliciesPage } from './pages/Policies';
 import { FinancePage } from './pages/Finance';
 import { AuditPage } from './pages/Audit';
 import { SettingsPage } from './pages/Settings';
@@ -30,30 +25,9 @@ interface NavItem {
 
 const DASHBOARD_PERMS: Permission[] = ['dashboards.ceo', 'dashboards.cfo', 'dashboards.cto', 'dashboards.compliance'];
 
-/**
- * How many approvals are waiting, beside the navigation entry, so that nobody has to open the screen
- * to find out. It is the same list the Approvals screen shows this person, and it refreshes with the
- * screen in view. Nothing is shown when none is waiting or the count cannot be read.
- */
-function PendingApprovals() {
-  const { data } = useAsync(() => api.data<ApprovalRecord[]>('/api/v1/approvals?state=pending&limit=200'), []);
-  const n = data?.length ?? 0;
-  if (n === 0) return null;
-  return (
-    <span className="app__nav-count" data-testid="pending-approvals">
-      <span aria-hidden="true">{n >= 200 ? '199+' : n}</span>
-      <span className="acp-visually-hidden"> ({n >= 200 ? 'more than 199' : n} waiting)</span>
-    </span>
-  );
-}
-
 export const NAV: NavItem[] = [
   { to: '/overview', label: 'Overview', icon: 'grid', allowed: () => true },
   { to: '/agents', label: 'Agents', icon: 'bot', allowed: (s) => s.can('agents.read') },
-  { to: '/releases', label: 'Sandbox & Releases', icon: 'flask', allowed: (s) => s.canAny('releases.submit', 'releases.approve', 'releases.activate') },
-  { to: '/approvals', label: 'Approvals', icon: 'approve', allowed: (s) => s.canAny('approvals.read', 'approvals.decide') },
-  { to: '/models', label: 'Models & Tools', icon: 'cpu', allowed: (s) => s.can('config.read') },
-  { to: '/policies', label: 'Policies', icon: 'shield', allowed: (s) => s.can('config.read') },
   { to: '/finance', label: 'Finance', icon: 'wallet', allowed: (s) => s.can('benefits.validate') },
   { to: '/audit', label: 'Audit', icon: 'list', allowed: (s) => s.can('audit.read') },
   { to: '/settings', label: 'Settings', icon: 'sliders', allowed: (s) => s.canAny('users.admin', 'setup.admin', 'health.read') },
@@ -200,9 +174,8 @@ export function App() {
 
 function Shell({ me, reload }: { me: MeResponse; reload: () => void }) {
   const demo = useDemo();
-  // The interactive demo refreshes on its simulation clock; everywhere else each screen keeps itself current.
+  // The interactive demo's figures are fixed and only its visitor changes anything; everywhere else each screen keeps itself current.
   const refresh = useBackgroundRefresh(!demo);
-  const [feedOpen, setFeedOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
   const session = makeSession(me, reload, getConfig()?.mode === 'local');
   const nav = NAV.filter((n) => n.allowed(session));
@@ -231,43 +204,43 @@ function Shell({ me, reload }: { me: MeResponse; reload: () => void }) {
               <NavLink key={n.to} to={n.to} className={({ isActive }) => (isActive ? 'active' : undefined)}>
                 <Icon name={n.icon} />
                 {n.label}
-                {n.to === '/approvals' ? <PendingApprovals /> : null}
               </NavLink>
             ))}
           </nav>
           <div className="app__meta">
             <strong>{inst.installationName}</strong>
-            {inst.region} · {inst.stageLabel}
-            <br />
             {demo ? (
               <span data-testid="demo-release">
                 Release {demo.session.release.version} ({demo.session.release.sourceCommit ? demo.session.release.sourceCommit.slice(0, 7) : 'unknown commit'})
               </span>
             ) : (
               <>
-                v{inst.version} · config rev {inst.configRevision}
+                Version {inst.version} · settings revision {inst.configRevision}
               </>
             )}
           </div>
         </aside>
         <div className="app__main">
           {demo ? (
-            <DemoBar onTour={() => setTourOpen(true)} onFeed={() => setFeedOpen((o) => !o)} feedOpen={feedOpen} />
+            <DemoBar onTour={() => setTourOpen(true)} />
           ) : (
             <>
               {inst.demoMode ? (
                 <div className="app__banner" role="status" data-testid="demo-banner">
-                  Demo mode — records shown include clearly labelled synthetic demo data. Not live customer metrics.
+                Demo mode — the entries and figures shown are synthetic examples, not your organisation’s data.
                 </div>
               ) : null}
-              {session.local ? <div className="app__local">Local demo server: in-memory store, simulated AWS adapters, header-based identity (not authentication).</div> : null}
+              {session.local ? <div className="app__local">Local demo server: in-memory store, header-based identity (not authentication).</div> : null}
               <header className="app__top">
                 <div className="app__status">
-                  <Icon name="cpu" size={16} />
-                  <span>
-                    Inference: <strong>{inst.inferenceMode}</strong>
-                    {inst.degraded.length ? ` · ${inst.degraded.length} degraded feature${inst.degraded.length > 1 ? 's' : ''}` : ''}
-                  </span>
+                  {inst.degraded.length ? (
+                    <>
+                      <Icon name="alert" size={16} />
+                      <span>
+                        {inst.degraded.length} degraded feature{inst.degraded.length > 1 ? 's' : ''}
+                      </span>
+                    </>
+                  ) : null}
                 </div>
                 <div className="app__top-group">
                   {session.local ? <IdentitySwitcher /> : null}
@@ -303,12 +276,6 @@ function Shell({ me, reload }: { me: MeResponse; reload: () => void }) {
               <Route path="/overview" element={<OverviewPage hasDashboards={firstDashboard} />} />
               <Route path="/agents" element={<AgentsPage />} />
               <Route path="/agents/:id" element={<AgentDetailPage />} />
-              <Route path="/runs/:id" element={<RunDetailPage />} />
-              <Route path="/releases" element={<ReleasesPage />} />
-              <Route path="/approvals" element={<ApprovalsPage />} />
-              <Route path="/approvals/:id" element={<ApprovalsPage />} />
-              <Route path="/models" element={<ModelsToolsPage />} />
-              <Route path="/policies" element={<PoliciesPage />} />
               <Route path="/finance" element={<FinancePage />} />
               <Route path="/audit" element={<AuditPage />} />
               <Route path="/settings" element={<SettingsPage />} />
@@ -317,7 +284,6 @@ function Shell({ me, reload }: { me: MeResponse; reload: () => void }) {
           </main>
         </div>
       </div>
-      {demo ? <EventFeed open={feedOpen} onClose={() => setFeedOpen(false)} /> : null}
       {demo ? <Tour open={tourOpen} onClose={() => setTourOpen(false)} /> : null}
     </SessionContext.Provider>
   );

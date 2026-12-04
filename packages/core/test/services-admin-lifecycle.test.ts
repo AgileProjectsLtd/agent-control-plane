@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-// Direct tests of the admin (users, setup, status, health) and lifecycle (suspend/resume/retire) services.
+// Direct tests of the admin (users, setup, status, health) and lifecycle (activate/suspend/resume/retire) services.
 import { describe, expect, it } from 'vitest';
 import { ADMIN_GROUP } from '@acp/contracts';
 import { createLocalContext } from '../src/local-context';
 import * as adminService from '../src/services/admin';
 import * as lifecycleService from '../src/services/lifecycle';
 import * as registryService from '../src/services/registry';
-import * as approvalService from '../src/services/approvals';
 import { listAudit } from '../src/services/audit';
-import { governedReleaseScenario, externalAgentRun } from '../../../scripts/local/scenario';
 import { editDoc, errorOf, registerAgent, setup, testClock } from './service-fixtures';
 
 const TODAY = '2026-12-02';
@@ -51,19 +49,19 @@ describe('admin: users', () => {
     const dup = await errorOf(adminService.inviteUser(h.ctx, { email: 'CEO@Example.org', groups: ['acp-ceo'] }, 'admin'));
     expect(dup).toMatchObject({ code: 'conflict', status: 409 });
     expect(h.ctx.directory.users.get('ceo')!.groups).toEqual(['acp-ceo']);
-    expect(h.ctx.directory.users.size).toBe(8);
+    expect(h.ctx.directory.users.size).toBe(7);
   });
 
   it('invites a user into mapped groups (or none) and audits it', async () => {
     const h = await setup({ clock: testClock(`${TODAY}T10:00:00.000Z`) });
-    const u = await adminService.inviteUser(h.ctx, { email: 'new.person@example.org', groups: ['acp-approvers', ADMIN_GROUP] }, 'admin');
-    expect(u).toMatchObject({ email: 'new.person@example.org', status: 'FORCE_CHANGE_PASSWORD', groups: ['acp-approvers', ADMIN_GROUP] });
+    const u = await adminService.inviteUser(h.ctx, { email: 'new.person@example.org', groups: ['acp-compliance', ADMIN_GROUP] }, 'admin');
+    expect(u).toMatchObject({ email: 'new.person@example.org', status: 'FORCE_CHANGE_PASSWORD', groups: ['acp-compliance', ADMIN_GROUP] });
     expect(h.ctx.directory.users.get(u.userId)).toBeDefined();
     const noGroups = await adminService.inviteUser(h.ctx, { email: 'other@example.org', groups: 'nope' as never }, 'admin');
     expect(noGroups.groups).toEqual([]);
     const events = (await listAudit(h.ctx, { from: TODAY, to: TODAY, action: 'user.invite', limit: 10 }, () => true)).items;
     expect(events.map((e) => e.target.id).sort()).toEqual([noGroups.userId, u.userId].sort());
-    expect(events.find((e) => e.target.id === u.userId)!.details).toEqual({ groups: `acp-approvers,${ADMIN_GROUP}` });
+    expect(events.find((e) => e.target.id === u.userId)!.details).toEqual({ groups: `acp-compliance,${ADMIN_GROUP}` });
   });
 
   it('validates group changes and refuses to remove the last enabled administrator', async () => {
@@ -111,22 +109,15 @@ describe('admin: setup wizard', () => {
 });
 
 describe('admin: installation status', () => {
-  it('reports degraded features for the default seeded installation', async () => {
+  it('reports the seeded installation and follows the deployment settings', async () => {
     const h = await setup();
     const s = await adminService.installationStatus(h.ctx);
-    expect(s).toMatchObject({ installationName: 'acp', region: 'us-east-1', inferenceMode: 'demo', stageLabel: 'prod', setupComplete: false, demo: false });
+    expect(s).toMatchObject({ installationName: 'acp', region: 'us-east-1', stageLabel: 'prod', demoMode: false, setupComplete: false, demo: false, degraded: [] });
     expect(s.configRevision).toBeGreaterThan(0);
-    expect(s.degraded.map((d) => d.feature)).toEqual(['live-inference', 'budgets', 'real-email', 'iam-controller']);
-    expect(s.degraded[0]!.reason).toMatch(/demo inference mode/);
-  });
-
-  it('reports live mode without an enabled Bedrock model, and no IAM simulation finding without a simulated controller', async () => {
-    const h = await setup();
-    await editDoc(h, 'deployment', (md) => md.replace('inferenceMode: demo', 'inferenceMode: live').replace('sesEnabled: false', 'sesEnabled: true'));
-    await editDoc(h, 'budgets', (md) => md.replace('confirmedByAdministrator: false', 'confirmedByAdministrator: true'));
-    const s = await adminService.installationStatus({ ...h.ctx, iam: undefined });
-    expect(s.inferenceMode).toBe('live');
-    expect(s.degraded).toEqual([{ feature: 'live-inference', reason: 'no Bedrock model enabled' }]);
+    await editDoc(h, 'deployment', (md) => md.replace('demoMode: false', 'demoMode: true'));
+    const edited = await adminService.installationStatus(h.ctx);
+    expect(edited).toMatchObject({ stageLabel: 'prod', demoMode: true });
+    expect(edited.configRevision).toBeGreaterThan(s.configRevision);
   });
 
   it('falls back to a fail-closed status when the active configuration is unavailable', async () => {
@@ -137,11 +128,10 @@ describe('admin: installation status', () => {
       region: 'us-east-1',
       version: '0.1.0-local',
       stageLabel: 'unknown',
-      inferenceMode: 'demo',
       demoMode: false,
       configRevision: 0,
       setupComplete: false,
-      degraded: [{ feature: 'configuration', reason: 'active configuration unavailable; controlled actions fail closed' }],
+      degraded: [{ feature: 'configuration', reason: 'active configuration unavailable' }],
     });
   });
 });
@@ -151,56 +141,27 @@ describe('admin: health', () => {
     const clock = testClock(`${TODAY}T10:00:00.000Z`);
     const h = await setup({ clock });
     const r = await adminService.health(h.ctx);
+    expect(r.checks.map((c) => c.name)).toEqual(['config-manifest', 'config-verification', 'aggregates']);
     const byName = Object.fromEntries(r.checks.map((c) => [c.name, c]));
     expect(byName['config-manifest']).toMatchObject({ ok: true });
     expect(byName['config-manifest']!.detail).toMatch(/^revision \d+, \d+ documents$/);
-    expect(byName['config-verification']).toMatchObject({ ok: true });
+    expect(byName['config-verification']).toEqual({ name: 'config-verification', ok: true, detail: 'all active documents verified by hash' });
     expect(byName.aggregates).toEqual({ name: 'aggregates', ok: false, detail: 'never computed' });
-    expect(byName['ambiguous-reservations']).toMatchObject({ ok: true, detail: '0 reservations await operator reconciliation' });
-    expect(byName.outbox).toMatchObject({ ok: true, detail: '0 pending dispatches' });
-    expect(byName['iam-controller']).toEqual({ name: 'iam-controller', ok: true, detail: 'simulated' });
-    expect(byName['bedrock-invocation-logging']).toMatchObject({ ok: true, detail: 'not needed in demo inference mode' });
-    expect(byName['bedrock-log-reconciliation']).toMatchObject({ ok: true, detail: 'no invocation-log objects processed yet' });
     expect(r.ok).toBe(false);
-    expect(r.bedrockLogs).toBeNull();
     expect(r.status.installationName).toBe('acp');
   });
 
-  it('turns healthy with fresh aggregates and flags ambiguous reservations, pending outbox entries and missing IAM', async () => {
+  it('turns healthy with fresh aggregates and unhealthy again once they are stale', async () => {
     const clock = testClock(`${TODAY}T10:00:00.000Z`);
     const h = await setup({ clock });
     await h.ctx.store.put('aggregates', { pk: 'WATERMARK', sk: 'META', computedAt: `${TODAY}T09:55:00.000Z` });
-    await h.ctx.store.put('registry', { pk: 'INSTALLATION', sk: 'BEDROCK_LOGS', lastRecordAt: `${TODAY}T09:00:00.000Z`, lastSummary: { records: 3 } });
     const healthy = await adminService.health(h.ctx);
     expect(healthy.checks.find((c) => c.name === 'aggregates')).toMatchObject({ ok: true, detail: 'last computed 5 minutes ago' });
     expect(healthy.ok).toBe(true);
-    expect(healthy.bedrockLogs).toEqual({ lastRecordAt: `${TODAY}T09:00:00.000Z`, lastSummary: { records: 3 } });
-    expect(healthy.checks.find((c) => c.name === 'bedrock-log-reconciliation')!.detail).toBe(`last log object processed ${TODAY}T09:00:00.000Z`);
-
     clock.advance(20 * 60_000);
-    await h.ctx.store.put('ledger', { pk: 'RES#x', sk: 'META', gsi1pk: 'RES#ambiguous', gsi1sk: 'x' });
-    await h.ctx.store.put('outbox', { pk: 'OUTBOX#a', sk: 'META', status: 'pending', gsi1pk: 'OUTBOX#pending', gsi1sk: 'a' });
-    await h.ctx.store.put('outbox', { pk: 'OUTBOX#b', sk: 'META', status: 'done', gsi1pk: 'OUTBOX#pending', gsi1sk: 'b' });
-    const r = await adminService.health({ ...h.ctx, iam: undefined });
-    const byName = Object.fromEntries(r.checks.map((c) => [c.name, c]));
-    expect(byName.aggregates).toMatchObject({ ok: false, detail: 'last computed 25 minutes ago' });
-    expect(byName['ambiguous-reservations']).toMatchObject({ ok: false, detail: '1 reservations await operator reconciliation' });
-    expect(byName.outbox).toMatchObject({ ok: false, detail: '1 pending dispatches' });
-    expect(byName['iam-controller']).toEqual({ name: 'iam-controller', ok: false, detail: 'unavailable' });
-    expect(r.ok).toBe(false);
-  });
-
-  it('requires verified Bedrock invocation logging in live inference mode', async () => {
-    const h = await setup();
-    await editDoc(h, 'deployment', (md) => md.replace('inferenceMode: demo', 'inferenceMode: live'));
-    const never = await adminService.health(h.ctx);
-    expect(never.checks.find((c) => c.name === 'bedrock-invocation-logging')).toMatchObject({ ok: false, detail: 'never checked' });
-    await h.ctx.store.put('registry', { pk: 'INSTALLATION', sk: 'BEDROCK_LOGGING', verified: false, simulated: true, detail: 'sim' });
-    const unverified = await adminService.health(h.ctx);
-    expect(unverified.checks.find((c) => c.name === 'bedrock-invocation-logging')).toMatchObject({ ok: false, detail: 'not verified (simulated): sim' });
-    await h.ctx.store.put('registry', { pk: 'INSTALLATION', sk: 'BEDROCK_LOGGING', verified: true, detail: 'ok' });
-    const verified = await adminService.health(h.ctx);
-    expect(verified.checks.find((c) => c.name === 'bedrock-invocation-logging')).toMatchObject({ ok: true, detail: 'verified: ok' });
+    const stale = await adminService.health(h.ctx);
+    expect(stale.checks.find((c) => c.name === 'aggregates')).toMatchObject({ ok: false, detail: 'last computed 25 minutes ago' });
+    expect(stale.ok).toBe(false);
   });
 
   it('reports a missing manifest and failed verification without throwing', async () => {
@@ -220,8 +181,38 @@ describe('admin: health', () => {
     const byName = Object.fromEntries(r.checks.map((c) => [c.name, c]));
     expect(byName['config-verification']).toMatchObject({ ok: false, detail: 'authoritative storage unavailable' });
     expect(byName.aggregates).toMatchObject({ ok: false, detail: 'never computed' });
-    expect(byName['ambiguous-reservations']!.ok).toBe(true);
     expect(r.status.degraded[0]!.feature).toBe('configuration');
+    expect(r.ok).toBe(false);
+  });
+});
+
+describe('lifecycle: activate', () => {
+  it('marks a draft entry active and audits the decision', async () => {
+    const h = await setup({ clock: testClock(`${TODAY}T10:00:00.000Z`) });
+    await registerAgent(h);
+    const a = await lifecycleService.activateAgent(h.ctx, 'invoice-review', 'owner', 'req-1');
+    expect(a).toMatchObject({ state: 'active', revision: 2 });
+    expect(await auditActions(h, 'invoice-review')).toContain('agent.activate');
+    expect(await errorOf(lifecycleService.activateAgent(h.ctx, 'ghost', 'owner'))).toMatchObject({ code: 'not_found' });
+  });
+
+  it('refuses anything that is not a draft', async () => {
+    const h = await setup();
+    await registerAgent(h);
+    await lifecycleService.activateAgent(h.ctx, 'invoice-review', 'owner');
+    expect(await errorOf(lifecycleService.activateAgent(h.ctx, 'invoice-review', 'owner'))).toMatchObject({ code: 'conflict', message: 'only a draft entry can be activated; this one is active' });
+    await lifecycleService.suspendAgent(h.ctx, 'invoice-review', 'incident 42', 'cto');
+    expect(await errorOf(lifecycleService.activateAgent(h.ctx, 'invoice-review', 'owner'))).toMatchObject({ message: 'only a draft entry can be activated; this one is suspended' });
+    await lifecycleService.retireAgent(h.ctx, 'invoice-review', 'cto');
+    expect(await errorOf(lifecycleService.activateAgent(h.ctx, 'invoice-review', 'owner'))).toMatchObject({ message: 'only a draft entry can be activated; this one is retired' });
+  });
+
+  it('requires a business owner', async () => {
+    const h = await setup();
+    const a = await registerAgent(h);
+    await h.ctx.store.put('registry', { ...a, businessOwnerUserId: undefined });
+    expect(await errorOf(lifecycleService.activateAgent(h.ctx, 'invoice-review', 'cto'))).toMatchObject({ code: 'conflict', message: 'a business owner is required before activation' });
+    expect((await registryService.requireAgent(h.ctx, 'invoice-review')).state).toBe('draft');
   });
 });
 
@@ -241,7 +232,6 @@ describe('lifecycle: suspend', () => {
     await registerAgent(h);
     const r = await lifecycleService.suspendAgent(h.ctx, 'invoice-review', 'incident 42', 'cto', 'req-1');
     expect(r.agent).toMatchObject({ state: 'suspended', previousState: 'draft', suspendedReason: 'incident 42', suspendedAt: `${TODAY}T10:00:00.000Z`, revision: 2 });
-    expect(r.cancelledApprovals).toBe(0);
     expect(r.notice).toBe(lifecycleService.SUSPENSION_NOTICE);
     const again = await lifecycleService.suspendAgent(h.ctx, 'invoice-review', 'second reason', 'cto');
     expect(again.agent).toMatchObject({ state: 'suspended', suspendedReason: 'incident 42', revision: 2 });
@@ -255,21 +245,6 @@ describe('lifecycle: suspend', () => {
     await lifecycleService.retireAgent(h.ctx, 'invoice-review', 'cto');
     expect(await errorOf(lifecycleService.suspendAgent(h.ctx, 'invoice-review', 'reason', 'cto'))).toMatchObject({ code: 'conflict', message: 'agent is retired' });
   });
-
-  it('cancels pending approvals and their actions', async () => {
-    const h = await setup();
-    const s = await governedReleaseScenario(h);
-    const run = await externalAgentRun(h, s.prodRoleArn, s.prodRoleId, 'k');
-    const r = await lifecycleService.suspendAgent(h.ctx, s.agentId, 'stop now', 'cto');
-    expect(r.cancelledApprovals).toBe(1);
-    const ap = await approvalService.getApprovalItem(h.ctx, run.approvalId!);
-    expect(ap).toMatchObject({ state: 'cancelled', dispatch: { status: 'cancelled', reason: 'agent_suspended' } });
-    const action = await h.ctx.store.get('runs', `RUN#${run.runId}`, `ACTION#${run.approvalActionId}`);
-    expect(action).toMatchObject({ status: 'cancelled', reason: 'agent_suspended' });
-    // Resume restores the previous state.
-    const resumed = await lifecycleService.resumeAgent(h.ctx, s.agentId, 'cto');
-    expect(resumed).toMatchObject({ state: 'production_active', previousState: undefined, suspendedReason: undefined });
-  });
 });
 
 describe('lifecycle: resume and retire', () => {
@@ -280,19 +255,13 @@ describe('lifecycle: resume and retire', () => {
     expect(await errorOf(lifecycleService.resumeAgent(h.ctx, 'ghost', 'cto'))).toMatchObject({ code: 'not_found' });
   });
 
-  it('blocks resume on critical IAM drift and when configuration cannot load', async () => {
+  it('returns a suspended entry to the state it was in', async () => {
     const h = await setup({ clock: testClock(`${TODAY}T10:00:00.000Z`) });
     await registerAgent(h);
-    await lifecycleService.suspendAgent(h.ctx, 'invoice-review', 'drift found', 'cto');
-    await h.ctx.store.put('registry', { pk: 'AGENT#invoice-review', sk: 'IAM#production', agentId: 'invoice-review', stage: 'production', drift: { status: 'drifted', critical: true, findings: [] }, revision: 1 });
-    expect(await errorOf(lifecycleService.resumeAgent(h.ctx, 'invoice-review', 'cto'))).toMatchObject({ code: 'conflict', message: 'cannot resume: critical IAM drift on production role; reconcile first' });
-    await h.ctx.store.put('registry', { pk: 'AGENT#invoice-review', sk: 'IAM#production', agentId: 'invoice-review', stage: 'production', drift: { status: 'in_sync', critical: false, findings: [] }, revision: 2 });
-    const manifest = await h.ctx.store.get('config', 'MANIFEST', 'ACTIVE');
-    await h.ctx.store.delete('config', 'MANIFEST', 'ACTIVE');
-    expect(await errorOf(lifecycleService.resumeAgent(h.ctx, 'invoice-review', 'cto'))).toMatchObject({ code: 'config_unavailable' });
-    await h.ctx.store.put('config', manifest!);
+    await lifecycleService.activateAgent(h.ctx, 'invoice-review', 'owner');
+    await lifecycleService.suspendAgent(h.ctx, 'invoice-review', 'incident 42', 'cto');
     const resumed = await lifecycleService.resumeAgent(h.ctx, 'invoice-review', 'cto', 'req');
-    expect(resumed).toMatchObject({ state: 'draft', suspendedAt: undefined });
+    expect(resumed).toMatchObject({ state: 'active', previousState: undefined, suspendedReason: undefined, suspendedAt: undefined, revision: 4 });
     expect(await auditActions(h, 'invoice-review')).toContain('agent.resume');
   });
 
@@ -320,7 +289,7 @@ describe('lifecycle: bulk suspend', () => {
     for (const sel of [{}, { businessUnitId: 'finance', modelRef: 'demo-model' }, null as never, { businessUnitId: undefined }]) {
       expect(await errorOf(lifecycleService.bulkSuspend(h.ctx, sel, 'reason', 'cto', () => true))).toMatchObject({
         code: 'validation_failed',
-        message: 'exactly one of businessUnitId, modelRef or toolId is required',
+        message: 'exactly one of businessUnitId or modelRef is required',
       });
     }
   });
@@ -343,10 +312,10 @@ describe('lifecycle: bulk suspend', () => {
     expect((await registryService.requireAgent(h.ctx, 'ops-a')).state).toBe('draft');
     expect((await registryService.requireAgent(h.ctx, 'fin-retired')).state).toBe('retired');
 
-    const byTool = await lifecycleService.bulkSuspend(h.ctx, { toolId: 'fixture-invoices' }, 'tool incident', 'cto', () => true);
-    expect(byTool.suspended.sort()).toEqual(['fin-b', 'ops-a']);
-    expect(byTool.skipped.sort()).toEqual(['fin-a', 'fin-suspended']);
-    const byModel = await lifecycleService.bulkSuspend(h.ctx, { modelRef: 'no-such-model' }, 'model incident', 'cto', () => true);
-    expect(byModel).toMatchObject({ suspended: [], skipped: [] });
+    const byModel = await lifecycleService.bulkSuspend(h.ctx, { modelRef: 'demo-model' }, 'model incident', 'cto', () => true);
+    expect(byModel.suspended.sort()).toEqual(['fin-b', 'ops-a']);
+    expect(byModel.skipped.sort()).toEqual(['fin-a', 'fin-suspended']);
+    const none = await lifecycleService.bulkSuspend(h.ctx, { modelRef: 'no-such-model' }, 'model incident', 'cto', () => true);
+    expect(none).toMatchObject({ suspended: [], skipped: [] });
   });
 });

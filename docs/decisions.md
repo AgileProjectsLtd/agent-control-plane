@@ -3,52 +3,64 @@
 The decisions that shape ACP, with the reasoning a contributor needs. Add a section here when you make a decision that
 future changes must respect.
 
-## ACP controls agents; it never runs them
-No agent runner, agent hosting, job queue for agent work, workflow interpreter or arbitrary code execution. The tool
-gateway executes individual authorised tool requests only, and ACP never calls a model (see below); queues and
-schedules exist only for ACP's own work (approval dispatch, telemetry, aggregation, permit expiry, invocation-log
-reconciliation, IAM reconciliation). `POST /agent/v1/runs` records a run; it
-starts nothing. Evaluations run in your pipeline and are submitted as evidence; deployment and rollback are done by your
-CI/CD. CDK assertions check that ACP stacks contain no ECS, Batch, Step Functions or CodeBuild resources and that no ACP
-role can create agent functions. The reference agent is a separate CDK application (`examples/standalone-lambda-agent`).
+## Register first: nothing in the path of an AI tool
+The first version was a self-hosted control plane that sat in the path of each agent: an agent asked for a permit
+before every model call, tool calls went through a gateway, a policy engine answered allow, deny or needs approval,
+releases were verified, and a scoped IAM role per agent was compiled and checked for drift. It governed agents that an
+organisation built itself, on AWS, calling Amazon Bedrock under their own IAM roles.
 
-## ACP never calls a model
-Agents call Amazon Bedrock themselves, with their own workload role; no ACP function holds any model invocation
-permission, and ACP never sees prompts or outputs. Four controls replace calling the model on the agent's behalf:
+Most organisations do not use AI that way. They use AI from several providers, most of it bought rather than built,
+and what they lack first is one place that says what is in use, who owns it, what it costs and what it is worth.
+The enforcement machinery covered none of that estate, and it was most of the code.
 
-1. **Model allowlist as IAM.** The IAM compiler grants each agent stage `bedrock:InvokeModel` and
-   `bedrock:InvokeModelWithResponseStream` (which also authorise Converse and ConverseStream) only on the exact
-   foundation-model ARNs, and inference-profile ARN with a `bedrock:InferenceProfileArn` condition, of models that
-   are granted, enabled, approved in the catalogue and allowed by policy. Other models are simply absent. The
-   permissions boundary has a `bedrock-invoke` ceiling instead of denying the `bedrock` prefix, and still denies
-   asynchronous and batch inference, agents, flows, RetrieveAndGenerate, inference-profile creation, logging
-   changes, Bedrock API keys and the OpenAI-compatible endpoint (see
-   [inference paths](#inference-paths-are-denied-by-what-aws-authorises-not-by-operation-name)). Model or policy
-   changes change the desired role, so they show as drift until applied.
-2. **Permits.** `POST /agent/v1/runs/{id}/model-permits` checks identity, release, suspension, the circuit breaker,
-   grant, catalogue approval, policy and per-run limits, reserves the worst-case cost and returns a permit for one call
-   with request metadata to pass to Bedrock. The agent reports usage to settle it; unreported permits expire after
-   15 minutes and are charged in full.
-3. **Independent check.** Bedrock model invocation logging, set account-wide per Region by an explicit operator
-   command to deliver metadata only to an installation bucket, is reconciled against permits: unreported permits are
-   settled from the log, extra usage and unpermitted calls are charged. Calls by roles not bound to an ACP agent are
-   ignored.
-4. **Circuit breaker.** Any violation refuses new permits for the agent stage and, for ACP-owned roles, applies an
-   explicit IAM deny on model invocation until an operator resets it.
+So this version removes the enforcement path and keeps the register: Agent Cards, owners, lifecycle, budgets,
+benefits, the four role views, roles and audit. Removed: model permits and usage reconciliation, the tool gateway,
+the policy engine and policy documents, approvals, releases and evaluations, the IAM compiler and controller, workload
+identity and the agent and deploy APIs, the SDK, the installer and its backup, upgrade and doctor commands, and the
+fleet test. Approvals and rules were on the list to keep, but they existed only to answer permit and tool requests;
+they are expected to return as approval of a use case before it goes live and as plain rule settings.
 
-`managed` model coverage needs both verified IAM and verified invocation logging; simulated evidence never counts.
+**Consequence.** ACP now prevents nothing. That is stated wherever it matters (see the next three sections) rather
+than implied away. Enforcement returns only through connections to providers, one provider at a time.
 
-**Why.** Calling the model put ACP on the critical path of every agent's inference: its availability and latency
-became the agent's, streaming, tool use and multimodal content had to be re-implemented in ACP and always lagged
-Bedrock, and one ACP function needed broad Bedrock invocation permission. With permits, ACP decides and accounts but
-never handles prompts or responses.
+## ACP records and reports; it never runs an AI tool
+No agent runner, agent hosting, job queue for agent work, workflow interpreter or arbitrary code execution, and no
+function with permission to invoke a model. The only schedule is ACP's own aggregation. CDK assertions check that the
+stacks contain no ECS, Batch, Step Functions, CodeBuild, SQS or SNS resources and that no function's role allows
+Bedrock, IAM writes or invoking other functions.
 
-**Trade-off.** Calling the model on the agent's behalf gave a hard cap: no call happened without a reservation. Now a
-misbehaving agent can overspend for the few minutes it takes Bedrock to deliver logs and IAM to propagate; per-call
-output limits are trusted and then verified; the permit step is cooperative, so skipping it is caught afterwards,
-not prevented; and invocation logging is account-wide and can be turned off by account administrators, which doctor
-and maintenance detect but cannot prevent. Log delivery with all content delivery off, IAM enforcement and propagation
-timing have not yet been verified on AWS.
+## Coverage is declared, connected or enforced, and never overstated
+Every entry carries one coverage label. `declared`: recorded here by its owner, nothing checked. `connected`: activity
+is read from the provider. `enforced`: a decision made here is applied at the provider. `coverageOf()` returns
+`declared` for every entry, because no connection exists; the other two labels are in the vocabulary so that the
+console, the API and the dashboards already say what is missing. A label may only rise on evidence from a real
+connection: fixtures, demo data and anything a person types never count.
+
+## Lifecycle changes are recorded decisions
+An entry is `draft`, `active`, `suspended` or `retired`. Activating needs a business owner; suspending needs a reason;
+resuming returns the entry to its earlier state. These are records of what a named person decided. Suspending returns
+the entry together with a notice in words that the tool has not been switched off and must be switched off with its
+provider or owner, and the console must show that notice rather than a bare success. When an entry becomes
+`enforced`, suspension will act at the provider and the notice will change with it.
+
+## Dashboards are computed from daily activity summaries only
+One record per entry, stage and day holds runs, outcomes, model calls, tokens and cost, with its source. Summaries are
+idempotent per entry, stage and day. They are the only source of activity and cost figures: there are no runs, events
+or usage reports from agents any more. In this version only the demo baseline and the test harness write them; a way
+for people to enter or import them is the next step, and reading them from a provider is what `connected` will mean.
+Counts of entries come from the register itself.
+
+## Budgets are thresholds on recorded spend
+Money is integer micro-USD. A budget is a monthly limit per entry and for the organisation; importing a summary adds
+its cost to that month's counters, and utilisation is spend over limit for the current UTC month. Nothing is reserved,
+refused or stopped. The first version's worst-case reservations existed because ACP issued permits; without permits
+they have nothing to bound.
+
+## One API, for signed-in people
+Every route is under `/api/v1`, authorised by a Cognito access token, and checked on the server against the caller's
+permissions, business units and ownership; out-of-scope objects are reported as not found. The IAM-authenticated agent
+and deploy APIs are gone, so there is no machine caller. Roles are a closed set of six (`ceo`, `cfo`, `cto`,
+`compliance`, `agent_owner`, `administrator`) mapped from sign-in groups.
 
 ## TypeScript monorepo with a pinned toolchain
 pnpm workspaces with exact versions and a committed lockfile. TypeScript 6.0.x (typescript-eslint and other tools do
@@ -57,100 +69,57 @@ and Lambdas are bundled by esbuild. JSON Schema (2020-12) with Ajv; types are ge
 fails if they are stale. Workspace packages use the private `@acp/*` namespace and are not published yet; rename the SDK
 before publishing it.
 
+
 ## Serverless, with separate DynamoDB tables
-Eight on-demand tables (`registry`, `config`, `runs`, `approvals`, `ledger`, `audit`, `aggregates`, `outbox`) so that
-retention and IAM boundaries differ where they should: point-in-time recovery for registry, config and ledger; TTL for
-runs, closed approvals and the outbox; the audit table is append-only for writers. Generic `pk`/`sk` keys with optional
-sparse indexes that are never used for enforcement. A single-table design was rejected because it hides IAM and
-retention boundaries; RDS and ECS were rejected for idle cost and administration.
+Six on-demand tables (`registry`, `config`, `runs`, `ledger`, `audit`, `aggregates`) so that retention and IAM
+boundaries differ where they should: point-in-time recovery for everything except `aggregates`, which is recomputed;
+the audit table is append-only for writers. Generic `pk`/`sk` keys with optional sparse indexes that are never used to
+decide access. `runs` now holds only daily activity summaries and keeps its name from the first version. A
+single-table design was rejected because it hides IAM and retention boundaries; RDS and ECS were rejected for idle
+cost and administration.
 
 ## Storage port with optimistic concurrency
 Domain services use a narrow `TableStore` port (get, put, delete, query, transact) with a closed condition language.
 Every mutable record carries a `revision`; updates are conditional on it, with bounded retries, and multi-item
-invariants use transactions. Budget admission reads counters consistently, checks limits in code and commits with
-revision conditions, so committed reservations never exceed a limit. An in-memory implementation with identical
+invariants use transactions. An in-memory implementation with identical
 semantics backs tests and the local server; the DynamoDB implementation lives in `@acp/aws-adapters`.
+
 
 ## Markdown configuration with immutable revisions
 Every document has a stable id; uploads create immutable revisions (content in S3 by hash, metadata in the `config`
 table). Activation validates the whole candidate snapshot, including every registered Agent Card, then swaps a single
-manifest pointer conditioned on its expected revision (409 on conflict) and audits old and new hashes; rollback is a new
-activation of an older revision. Enforcement reads the pointer strongly consistently on every request and fails closed
-(503) on a missing or mismatched hash. Agent Cards use the same revision store but releases pin an exact revision, so
-draft edits never change production. The parser accepts YAML 1.2 core only: unique string keys, no anchors, aliases or
-custom tags, 256 KiB limit, unknown fields rejected.
+manifest pointer conditioned on its expected revision (409 on conflict) and audits old and new hashes; rollback is a
+new activation of an older revision. The API reads the pointer strongly consistently on every request and answers 503
+on a missing or mismatched hash. Agent Cards use the same revision store. The parser accepts YAML 1.2 core only: unique
+string keys, no anchors, aliases or custom tags, 256 KiB limit, unknown fields rejected. The console writes Agent
+Cards from a form; the server stays the only validator, and a test holds the console's writer to the server's parser.
+The other documents have no editing screens yet and are changed through the API.
 
-## Policy layering and fail-safe matching
-Platform invariants run first and cannot be edited. The enterprise layer is the ceiling: an action must match an
-enterprise `allow` or `require_approval` rule or it is denied; lower layers may only add `deny` or `require_approval`.
-Precedence is deny, then require approval, then allow. Operators are equality, `in`, `notIn` and `exists`; no regular
-expressions or expressions. Missing or `unknown` values never match `in` or equality, and match `notIn`/`exists: false`
-only for restrictive rules, so a deny on unlisted jurisdictions also denies unknown ones. Exceptions are explicit,
-expiring enterprise rules and can never override a deny. `require_approval` applies to tool calls.
+## Daily rollups recomputed from the records
+Aggregation recomputes rollups from the stored summaries and benefits every few minutes and overwrites them, which is
+idempotent by construction. Dashboards read rollups and small snapshots only. Aggregation failing never affects the
+register. Very large estates will need incremental rollups.
 
-## Workload identity from the IAM request context
-Agent and deploy routes use API Gateway `AWS_IAM` authorisation; the handler reads only the IAM request context. The
-caller must be an assumed-role session; bindings are keyed by account and role name, and the role's unique ID must
-match the one recorded at binding, so a deleted-and-recreated role is denied. A role binds to exactly one agent and
-stage, and each agent stage has at most one active workload binding. The request-context fields must still be
-confirmed on AWS; if they prove unstable, a Lambda authorizer will do the same resolution.
+## Fictional data is always labelled
+`synthetic-demo` is a model provider with no model behind it, and a summary source. Every summary written by the demo
+or the local server carries that source, demo installations show a persistent marker, and `ScenarioProfile` documents
+are rejected outside them. Fictional figures are never presented as an organisation's own.
 
-## Budget reservations
-Money is integer micro-USD. When it issues a model permit ACP reserves a worst-case amount (the permit's maximum input
-and output tokens, each capped per model, at catalogue prices) against organisation and agent-stage monthly counters.
-Unknown prices deny the permit, and live models require administrator-confirmed budgets. The usage report settles the
-reservation idempotently; `not_called` releases it; an unreported permit is charged in full at expiry.
-Reconciliation with Bedrock's invocation logs settles unreported permits from the log and charges extra usage and
-unpermitted calls as adjustments, which may take spend past a limit and then trip the circuit breaker. This bounds
-permitted spend; it is not an AWS account spending cap.
-
-## Approvals bound to the exact payload, dispatched via an outbox
-An approval stores the normalised payload and its hash; the approver submits the hash they reviewed. State changes are
-conditional, and only the delivery that wins `approved → dispatching` executes, so duplicate queue messages are
-harmless. Before dispatch the worker re-checks agent state, release, tool version, payload hash and current policy; a
-current deny cancels dispatch. A maintenance schedule republishes stuck approvals and marks dispatches stuck for more
-than 15 minutes as `outcome_unknown` rather than retrying. Suspension cancels pending approvals.
-
-## Daily rollups recomputed from events
-Aggregation recomputes today's and yesterday's rollups from immutable source items every few minutes and overwrites
-them, which is idempotent by construction; `reconcileDay` checks totals against the ledger. Dashboards read rollups and
-small snapshots only. Aggregation failure never affects enforcement. Very large estates will need incremental rollups.
-
-## Synthetic providers are always labelled
-`synthetic-demo` models are usable only in demo inference mode; there is no model behind them, permits for them are
-marked synthetic and cost zero, and every usage event is labelled synthetic. Simulated adapters (IAM controller,
-deployment verifier, directory, email, queues) report `simulated: true`, and simulated IAM evidence never yields
-`managed` coverage. The local server is labelled "local demo" and is never packaged into an AWS deployment.
-
-## Idempotency without storing model output
-Idempotency records store the request hash and a result envelope, never prompts or model output (ACP never has
-them). Replaying a permit request returns the same permit, so a retried request never reserves twice or grants a
-second call; reporting usage again returns `already_settled`. The same key with a different payload returns 409.
-Transient failures before any side effect delete the record so the client can retry.
-
-## Release verification through the Lambda code hash
-A release records the SHA-256 of its deployment package; ACP compares it with the hash reported by your pipeline and
-the hash it observes on the published Lambda version, and checks the execution role is the bound production role. The
-approved production manifest is hashed, so a changed manifest needs re-approval. Runtime requests cannot attest the
-running version, so ACP relies on the exclusive production binding and your deployment controls. Rollback re-approves an
-earlier digest and requires fresh deployment evidence.
-
-## Interactive demo is opt-in and workspace-scoped
+## Interactive demo is opt-in, workspace-scoped and a fixed picture
 `packages/demo` is a separate entry point deployed only by the demo stack; its routes are kept out of the product route
-table, so customer installations never expose anonymous or role-switching endpoints. The demo serves the unchanged
-product API on per-visitor workspaces isolated in the storage layer (every key prefixed, foreign cursors rejected, TTL
-capped), with HttpOnly session cookies, CSRF tokens, exact allowed origins, quotas and a kill switch. A seeded scenario
-driver produces synthetic activity through the real services on bounded ticks requested by the browser; it executes no
-code. See [demo](demo.md).
+table, so installations never expose anonymous or role-switching endpoints. The demo serves the unchanged product API
+on per-visitor workspaces isolated in the storage layer (every key prefixed, foreign cursors rejected, TTL capped),
+with HttpOnly session cookies, CSRF tokens, exact allowed origins, quotas and a kill switch.
 
-## Console shows each fact once, and the demo carries a single marker
-The console presents an agent through one Agent Card (name, owners, purpose, risk, coverage, models, tools and
-month-to-date performance) that is both the mini card in the Agents list and the header of the agent page; the Markdown
-source is reachable through "Edit card" and "Export" rather than shown beside the rendered card. Lists default to
-sortable cards with a list view whose columns sort. Per-agent figures come from the existing metrics drill-down
-(`groupBy=agent`), so cards add no API. In the interactive demo the header keeps one persistent "Demo" marker whose
-tooltip and accessible text carry the full notice; display names in `config/demo` carry no "(fictional)" suffix, while
-model IDs keep the `fictional.` prefix and simulated or synthetic adapters stay labelled in the data they produce.
+The first version's demo drove simulated agents through permits, tools and approvals on a clock the visitor could
+speed up. With those gone, the demo is a baseline built once: the fictional company's register and 30 days of
+summaries generated from seeded scenario profiles, as of one fixed date. Visitors change the register and see the
+result; no new activity arrives. A live simulation belongs with the rewrite of the public demo. See [demo](demo.md).
+
+## Release candidates are built here and published nowhere
+`pnpm ac release` builds a candidate (bundles, templates, SBOM, a manifest of hashes) from a clean tree and
+`verify-release` checks one against its manifest. Public CI builds candidates and never holds cloud credentials. This
+stayed through the strip because the hosted demo is deployed from a verified candidate, not from a branch.
 
 ## Dashboard charts are drawn at their measured size
 Charts are drawn in the pixel size of their container rather than scaled from a fixed drawing, so chart text is one
@@ -160,89 +129,5 @@ lists, long labels and narrow screens become ranked horizontal bars; one value i
 period is a set of figures, not isolated dots. A period still in progress is a dashed tail labelled "so far". Series
 colours are four fixed tokens per theme (cobalt, amber, teal, violet), checked for colour-vision deficiency and contrast
 against the card surface; a fifth series takes a neutral. Every chart has a hover and arrow-key readout and the same
-data as a table. The default CFO dashboard gains a daily spend trend, and the demo's synthetic history spreads policy
-blocks across four policy reasons (the totals are unchanged) so "by reason" has something to compare.
+data as a table.
 
-## The console polls on a per-screen cadence
-The installed console re-reads each screen on a timer matched to how soon someone must act on it: 15 seconds for
-approvals, releases and runs, 30 for an agent's page, 60 for lists and dashboards, and only on return to the tab for
-configuration screens. One schedule in the shell drives the existing quiet-refresh signal, so pages add no timers of
-their own. It runs only while the tab is visible, refreshes at once on return, backs off to at most every 5 minutes
-while refreshes fail (saying the page may be out of date) and stops when the API answers 401, so polling can never
-keep a session alive. Requests are numbered so an older response cannot replace a newer one. Polling was chosen over
-a push channel: the console has few concurrent users, dashboard figures change only every 5 minutes, and a WebSocket
-API would add connection state and infrastructure for no visible gain. ACP does not notify approvers outside the
-console today; a request that cannot wait 15 seconds is a case for that, not for a faster poll. The interactive demo
-keeps its own clock-driven refresh.
-
-## Policy is read and amended as rules, with the Markdown behind it
-The console shows a policy set as rules in plain words ("Needs approval when the tool's capability is external email")
-grouped by action and ordered by precedence, because the people who own policy are not the people who write YAML. Rules
-are amended through forms limited to the closed policy vocabulary and to things the installation knows; reviewing
-saves a draft revision, validates it on the server and lists the changes as sentences; publishing activates that draft
-and records the same summary as the audit reason. The page needs no new API: it reads the parsed document the
-configuration API already returns and writes ordinary Markdown revisions, so the document stays the source of truth
-and the server stays the only validator. The sentences and summaries are deterministic functions of the document;
-no model writes or interprets policy. A "not in" condition on a restrictive rule is read out as also matching an
-unknown value, as the evaluator treats it. The YAML is shown, downloaded and edited as text only on request, and
-other configuration documents keep the text editor. A test holds the console's document writer to the server parser:
-the shipped policies rewritten by it must parse to the same front matter, body and hash. Publishing through the forms
-rewrites the front matter, so YAML comments there are not preserved. A review is published against the configuration
-it was made against: if anything was activated in between, the server refuses and the draft is reviewed again.
-
-## Inference paths are denied by what AWS authorises, not by operation name
-The workload role and boundary used to deny `bedrock:StartAsyncInvoke`. AWS's service authorization reference lists no
-such action: the `StartAsyncInvoke` operation is authorised as `bedrock:InvokeModel` on an `async-invoke` resource. A
-role limited to exact model ARNs has no allow on that resource, so asynchronous invocation was already refused, but
-by omission, not by the explicit deny the documentation described. The deny list now drops the name that is not an
-action and adds a statement denying `bedrock:InvokeModel` on `async-invoke/*`. Two paths that a role could otherwise
-gain from another policy are also denied outright: Bedrock API keys (`bedrock:CallWithBearerToken`), so a workload
-signs requests with its role only, and the OpenAI-compatible endpoint's own IAM namespace (`bedrock-mantle:*`), whose
-calls are not in the invocation logs ACP's independent check reads.
-
-AWS's pages disagree on whether synchronous invocation also needs permission on the account's default Bedrock
-project. Adding it to every role would widen each role on the strength of one page, so it is an opt-in boundary
-capability, `bedrock-default-project`, off by default and conditioned on the model being one of the agent's approved
-models (see [permissions](configuration.md#permissions)).
-
-These changes alter every compiled role and the boundary. After upgrading, deployed roles show as drifted until
-permissions are applied again. None of this has been verified on AWS: it follows AWS's published reference.
-
-## Agents are added and edited through a form; the role is read out, not written
-An agent used to be registered by pasting an Agent Card, and its control type was a code under "Record". The people
-who own agents do not write YAML, and "is this agent's IAM managed or not" is the first thing a reader needs. The
-console now adds and edits agents through a form that writes the card's Markdown, as the policy builder does for
-policy; the server stays the only validator and a test holds the writer to the server's parser for every shipped card.
-The agent detail response carries the parsed card so the browser never parses YAML.
-
-There is deliberately no editor for IAM policy. A role is compiled from three things people do decide: the control
-type, the approved models, and the data grants in the agent's permissions document. The "builder" is therefore the
-form (control type and models, with a preview of what the role will contain) and the agent's IAM role tab, which
-reads the compiled role out in words, shows the JSON on request and is where the role is created, checked or an
-existing one bound. A test checks that every statement the compiler writes has words, so none is shown as raw
-actions. Data grants are still edited as a permissions document; a form for them is the natural next step.
-
-Control is shown wherever an agent is: a filled shield and "IAM managed by ACP" with the state of the role, or
-"Registered only". The state comes from a new `coverage.iam` value (`verified`, `simulated`, `unverified`,
-`not_managed`) so that a simulated check is never worded as verified. Three demo agents are registered only, so both
-kinds are visible there. Changing an agent's control type takes effect when the card is saved, as it already did
-through the API; the form says so.
-
-## A screen asks once for what it shows; too many requests is not "at capacity"
-Sandbox & Releases asked for every agent's versions and runs one agent at a time, about fifty requests each time
-it refreshed. In the interactive demo, where each visitor has 120 requests a minute, leaving that screen open used
-the allowance, and the next page load failed. `GET /api/v1/releases` now returns the versions of every agent the
-caller may read, and their runs in progress when the caller may read runs, in one response; the screen makes two
-requests. The allowance itself is unchanged: it protects a public, anonymous service.
-
-The demo also reported any 429 while starting as "at capacity", which was untrue when the cause was the visitor's
-own request allowance. Capacity is now said only when the demo service refuses a new session (every workspace
-taken, or the hourly admission quota used). Any other 429 while starting reads "Too many requests in the last
-minute. Retrying in a few seconds." and is retried every five seconds without a button, for a little over the
-minute the allowance is counted in. Inside the console, a refused first load of a screen says the same in words
-with a Retry button; a refused background refresh keeps the data already shown, as before.
-
-The navigation shows how many approvals are waiting. That is the list the Approvals screen already reads, so the
-console shares identical reads that are asked for at the same moment: one request, both callers answered. Nothing
-is kept after the response arrives, and a read made after a change (or as another identity) never shares a request
-that began before it, so nobody is shown what was true before their own action.

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// E2E tests run against the LOCAL DEMO server (in-memory store, simulated AWS,
-// header-based identity). They do not certify an AWS installation.
+// E2E tests run against the LOCAL DEMO server (in-memory store, header-based identity).
+// They do not certify a hosted installation.
 import { defineConfig, devices } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';

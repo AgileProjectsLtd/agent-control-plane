@@ -9,14 +9,11 @@ import { ApiError } from './api';
 
 /** Seconds between refreshes of each screen; the first match wins. No match: refresh only on return to the tab. */
 const CADENCE: ReadonlyArray<readonly [screen: RegExp, seconds: number]> = [
-  [/^\/approvals(\/|$)/, 15], // someone is waiting for a decision
-  [/^\/releases(\/|$)/, 15], // the release queue and runs in progress
-  [/^\/runs\//, 15],
-  [/^\/agents\/[^/]/, 30], // one agent's status, suspension and drift
+  [/^\/agents\/[^/]/, 30], // one agent's status: a suspension should be seen soon
   [/^\/agents\/?$/, 60],
   [/^\/audit(\/|$)/, 60],
   [/^\/(overview|finance)(\/|$)/, 60], // the figures behind these are recomputed every few minutes
-  // Models, tools, policies and settings change only when someone edits them.
+  // Settings change only when someone edits them.
 ];
 
 export function refreshSeconds(pathname: string): number | null {
@@ -143,7 +140,7 @@ export async function refreshScreen(): Promise<RefreshOutcome> {
 
 /**
  * Keeps the current screen's data fresh while `enabled`, and reports whether it is. The interactive demo
- * passes `false`: there the simulation clock decides when data has changed.
+ * passes `false`: its figures are fixed, and only the visitor's own actions change anything.
  */
 export function useBackgroundRefresh(enabled: boolean): RefreshStatus {
   const { pathname } = useLocation();

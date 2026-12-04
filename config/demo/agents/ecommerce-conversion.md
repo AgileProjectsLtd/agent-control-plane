@@ -8,15 +8,8 @@ businessOwnerUserId: tomas.reyes
 technicalOwnerUserId: omar.siddiq
 risk: low
 purpose: "Recommend product bundles and offers from the catalogue for online sessions."
-runtime:
-  provider: aws
-  service: lambda
-  managedByACP: false
-accessProfile: registered
 modelRefs: [meridian-8b]
-toolRefs: [catalogue-read]
 budgetRef: ecommerce-conversion-budget
-evaluationRef: sales-evaluation
 successMetric: recommendation_converted
 benefitMethod: revenue_uplift
 tags: [demo, fictional]

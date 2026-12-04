@@ -3,12 +3,11 @@
 // and the server parses and validates it, exactly as it does for a card someone pastes.
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { BENEFIT_TYPES, RISK_LEVELS, type AgentDetail, type AgentSummary } from '@acp/contracts';
-import { Alert, Badge, Button, Dialog, ErrorState, Field, Icon } from '@acp/ui';
+import { Alert, Button, Dialog, ErrorState, Field, Icon } from '@acp/ui';
 import { api, issuesOf } from '../api';
-import { BENEFIT_TEXT, CONTROL, CONTROL_ORDER, RUNTIME_TEXT, blankCard, cardBody, cardMarkdown, cardNotes, cardProblems, rolePreview, suggestAgentId, tidyCard, type AgentCardData } from '../agentText';
+import { BENEFIT_TEXT, blankCard, cardBody, cardMarkdown, cardNotes, cardProblems, markdownBody, suggestAgentId, tidyCard, type AgentCardData } from '../agentText';
 import { IssueList } from '../components/IssueList';
 import { title } from '../format';
-import { markdownBody } from '../policyText';
 import { useSession } from '../session';
 
 /** A starting point for people who would rather paste or type an Agent Card. */
@@ -22,15 +21,8 @@ businessOwnerUserId: owner
 technicalOwnerUserId: techowner
 risk: low
 purpose: Describe what this agent does.
-runtime:
-  provider: aws
-  service: lambda
-  managedByACP: false
-accessProfile: iam-managed
 modelRefs: [demo-model]
-toolRefs: [fixture-invoices]
 budgetRef: standard-agent
-evaluationRef: invoice-review-basic
 ---
 # My Agent
 
@@ -46,14 +38,11 @@ interface References {
   takenIds: string[];
   units?: Array<{ id: string; name?: string }>;
   models?: string[];
-  tools?: string[];
   budgets?: string[];
-  evaluations?: string[];
-  permissions?: string[];
   /** Values already used by agents the viewer can see: suggestions, never a restriction. */
-  hints: { units: string[]; owners: string[]; models: string[]; tools: string[] };
+  hints: { units: string[]; owners: string[]; models: string[] };
 }
-const NO_REFERENCES: References = { takenIds: [], hints: { units: [], owners: [], models: [], tools: [] } };
+const NO_REFERENCES: References = { takenIds: [], hints: { units: [], owners: [], models: [] } };
 
 const sorted = (xs: Iterable<string | undefined>): string[] => [...new Set([...xs].filter((x): x is string => Boolean(x)))].sort();
 
@@ -72,26 +61,19 @@ async function loadReferences(canReadConfig: boolean): Promise<References> {
       units: sorted(agents.map((a) => a.businessUnitId)),
       owners: sorted(agents.flatMap((a) => [a.businessOwnerUserId, a.technicalOwnerUserId])),
       models: sorted(agents.flatMap((a) => a.modelRefs)),
-      tools: sorted(agents.flatMap((a) => a.toolRefs)),
     },
   };
   if (!canReadConfig) return refs;
-  const [organisation, models, tools, budgets, documents] = await Promise.all([
+  const [organisation, models, budgets] = await Promise.all([
     quiet<{ data: { businessUnits?: Array<{ id: string; name?: string }> } }>('/api/v1/config/organisation'),
     quiet<{ data: { models?: Array<{ id: string }> } }>('/api/v1/config/models'),
-    quiet<{ data: { tools?: Array<{ id: string }> } }>('/api/v1/config/tools'),
     quiet<{ data: { budgets?: Array<{ id: string }> } }>('/api/v1/config/budgets'),
-    quiet<Array<{ docId: string }>>('/api/v1/config'),
   ]);
-  const withPrefix = (prefix: string) => (documents ? sorted(documents.filter((d) => d.docId.startsWith(prefix)).map((d) => d.docId.slice(prefix.length))) : undefined);
   return {
     ...refs,
     units: organisation?.data.businessUnits,
     models: models?.data.models ? sorted(models.data.models.map((m) => m.id)) : undefined,
-    tools: tools?.data.tools ? sorted(tools.data.tools.map((t) => t.id)) : undefined,
     budgets: budgets?.data.budgets ? sorted(budgets.data.budgets.map((b) => b.id)) : undefined,
-    evaluations: withPrefix('evaluation.'),
-    permissions: withPrefix('permissions.'),
   };
 }
 
@@ -106,14 +88,14 @@ function PickList({ label, values, options, hints, placeholder, onChange }: { la
   };
   const remaining = options?.filter((o) => !values.includes(o)) ?? [];
   return (
-    <div className="policy-values">
+    <div className="pick-list">
       {values.length ? (
-        <ul className="policy-values__chosen" aria-label={`${label}: chosen`}>
+        <ul className="pick-list__chosen" aria-label={`${label}: chosen`}>
           {values.map((v) => (
             <li key={v}>
               <span className="acp-chip">
                 {v}
-                <button type="button" className="policy-values__remove" aria-label={`Remove ${v}`} onClick={() => onChange(values.filter((x) => x !== v))}>
+                <button type="button" className="pick-list__remove" aria-label={`Remove ${v}`} onClick={() => onChange(values.filter((x) => x !== v))}>
                   <Icon name="x" size={12} />
                 </button>
               </span>
@@ -133,7 +115,7 @@ function PickList({ label, values, options, hints, placeholder, onChange }: { la
           </select>
         ) : null
       ) : (
-        <div className="policy-values__free">
+        <div className="pick-list__free">
           <input
             className="acp-input"
             aria-label={`${label}: add`}
@@ -205,14 +187,14 @@ function Section({ heading, children }: { heading: string; children: ReactNode }
 }
 
 /**
- * The add and edit form. With `agent` it edits that agent's card (a new draft revision); without, it registers
- * a new draft agent. Either way nothing is deployed and no permission is granted by saving.
+ * The add and edit form. With `agent` it edits that agent's card (a new card revision); without, it registers
+ * a new draft entry. Either way saving only changes the register: nothing is connected, started or stopped.
  */
 export function AgentFormDialog({ agent, onClose, onSaved }: { agent?: AgentDetail; onClose: () => void; onSaved: (saved: AgentDetail) => void }) {
   const s = useSession();
   const uid = useId();
   const isNew = !agent;
-  const [card, setCard] = useState<AgentCardData>(() => (agent ? { ...agent.card, runtime: { ...agent.card.runtime }, modelRefs: [...agent.card.modelRefs], toolRefs: [...agent.card.toolRefs] } : blankCard()));
+  const [card, setCard] = useState<AgentCardData>(() => (agent ? { ...agent.card, modelRefs: [...agent.card.modelRefs], ...(agent.card.tags ? { tags: [...agent.card.tags] } : {}) } : blankCard()));
   const [notes, setNotes] = useState(() => (agent ? cardNotes(markdownBody(agent.cardMarkdown)) : ''));
   const [idTouched, setIdTouched] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -240,7 +222,6 @@ export function AgentFormDialog({ agent, onClose, onSaved }: { agent?: AgentDeta
     setCard((c) => ({ ...c, ...patch }));
   };
   const setName = (name: string) => set(isNew && !idTouched ? { name, id: suggestAgentId(name, refs.takenIds) } : { name });
-  const managed = CONTROL[card.accessProfile].managed;
   const written = () => {
     const tidy = tidyCard(card);
     return cardMarkdown(tidy, cardBody(tidy, notes));
@@ -274,7 +255,7 @@ export function AgentFormDialog({ agent, onClose, onSaved }: { agent?: AgentDeta
   };
 
   const f = (name: string) => `${uid}-${name}`;
-  const saveLabel = mode === 'markdown' ? (isNew ? 'Register draft agent' : 'Save draft revision') : isNew ? 'Save draft agent' : 'Save draft revision';
+  const saveLabel = isNew ? (mode === 'markdown' ? 'Register draft agent' : 'Save draft agent') : 'Save changes';
   return (
     <Dialog
       open
@@ -293,8 +274,8 @@ export function AgentFormDialog({ agent, onClose, onSaved }: { agent?: AgentDeta
       <div className="agent-form" data-testid="agent-form">
         <p className="acp-muted acp-small agent-form__lead">
           {isNew
-            ? 'Saved as a draft. It grants no permissions and deploys nothing: Agent Control Plane records and controls agents, it never runs them.'
-            : 'Saving creates a new card revision. The active production release stays pinned to the revision it was approved with.'}
+            ? 'Saved as a draft entry in the register. Agent Control Plane keeps the record of this AI tool: it does not run it and is not connected to it.'
+            : 'Saving creates a new revision of the card. It changes the record only, not the tool itself.'}
         </p>
         {mode === 'markdown' ? (
           <>
@@ -315,7 +296,7 @@ export function AgentFormDialog({ agent, onClose, onSaved }: { agent?: AgentDeta
                 <Field label="Name" htmlFor={f('name')}>
                   <input id={f('name')} className="acp-input" value={card.name} maxLength={200} onChange={(e) => setName(e.target.value)} />
                 </Field>
-                <Field label="Agent ID" htmlFor={f('id')} hint={isNew ? 'Used in role names and API calls. It cannot be changed later.' : 'An agent’s ID cannot be changed.'}>
+                <Field label="Agent ID" htmlFor={f('id')} hint={isNew ? 'Used in links and exports. It cannot be changed later.' : 'An agent’s ID cannot be changed.'}>
                   <input
                     id={f('id')}
                     className="acp-input"
@@ -341,7 +322,7 @@ export function AgentFormDialog({ agent, onClose, onSaved }: { agent?: AgentDeta
                     ))}
                   </select>
                 </Field>
-                <Field label="Business owner" htmlFor={f('bowner')} hint="A user ID from your directory. Accountable for what the agent is for.">
+                <Field label="Business owner" htmlFor={f('bowner')} hint="A user ID from your directory. Accountable for what the agent is for. Needed before it can be activated.">
                   <Choice id={f('bowner')} value={card.businessOwnerUserId} hints={refs.hints.owners} none="" onChange={(v) => set({ businessOwnerUserId: v })} />
                 </Field>
                 <Field label="Technical owner" htmlFor={f('towner')} hint="A user ID from your directory. Accountable for how it runs.">
@@ -353,91 +334,20 @@ export function AgentFormDialog({ agent, onClose, onSaved }: { agent?: AgentDeta
               </Field>
             </Section>
 
-            <Section heading="How it is controlled">
-              <fieldset className="agent-form__control" data-testid="agent-control">
-                <legend className="acp-visually-hidden">How Agent Control Plane controls this agent</legend>
-                {CONTROL_ORDER.map((p) => (
-                  <label key={p} className={`agent-form__option${card.accessProfile === p ? ' is-chosen' : ''}`}>
-                    <input type="radio" name={f('control')} checked={card.accessProfile === p} onChange={() => set({ accessProfile: p })} data-testid={`control-${p}`} />
-                    <span>
-                      <strong>{CONTROL[p].label}</strong>
-                      {p === 'iam-managed' ? <Badge tone="ok">Recommended</Badge> : null}
-                      <span className="agent-form__option-text">{CONTROL[p].summary}</span>
-                    </span>
-                  </label>
-                ))}
-              </fieldset>
-              {agent && card.accessProfile !== agent.accessProfile ? (
-                <Alert tone="warn">
-                  <p className="acp-small" data-testid="control-change-note">
-                    Changing how this agent is controlled takes effect as soon as you save. Roles that already exist in AWS are not changed or removed.
-                  </p>
-                </Alert>
-              ) : null}
-              <Field label="Where it runs" htmlFor={f('runtime')} hint="Recorded only. You deploy and run the agent; Agent Control Plane never does.">
-                <select id={f('runtime')} className="acp-select" value={card.runtime.service} onChange={(e) => set({ runtime: { ...card.runtime, service: e.target.value as AgentCardData['runtime']['service'] } })}>
-                  {(Object.keys(RUNTIME_TEXT) as Array<AgentCardData['runtime']['service']>).map((k) => (
-                    <option key={k} value={k}>
-                      {RUNTIME_TEXT[k]}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-            </Section>
-
-            <Section heading="What it may use">
-              <div className="agent-form__grid">
-                <div className="acp-field">
-                  <span className="agent-form__label">Models</span>
-                  <PickList label="Models" values={card.modelRefs} options={refs.models} hints={refs.hints.models} placeholder={refs.models ? 'Choose a model…' : 'Model ID'} onChange={(modelRefs) => set({ modelRefs })} />
-                  <span className="acp-hint">From the model catalogue. A model must also be approved there before the agent can call it.</span>
-                </div>
-                <div className="acp-field">
-                  <span className="agent-form__label">Tools</span>
-                  <PickList label="Tools" values={card.toolRefs} options={refs.tools} hints={refs.hints.tools} placeholder={refs.tools ? 'Choose a tool…' : 'Tool ID'} onChange={(toolRefs) => set({ toolRefs })} />
-                  <span className="acp-hint">From the tool catalogue. Policy decides each call, including which need approval.</span>
-                </div>
+            <Section heading="Which AI it uses">
+              <div className="acp-field">
+                <span className="agent-form__label">Models</span>
+                <PickList label="Models" values={card.modelRefs} options={refs.models} hints={refs.hints.models} placeholder={refs.models ? 'Choose a model…' : 'Model ID'} onChange={(modelRefs) => set({ modelRefs })} />
+                <span className="acp-hint">From your organisation’s model list. Recorded as declared by you: Agent Control Plane does not check which model the tool really calls.</span>
               </div>
-              {managed ? (
-                <div className="agent-form__preview" data-testid="role-preview">
-                  <p className="agent-form__label">The IAM role Agent Control Plane will build for each stage</p>
-                  <ul>
-                    {rolePreview(card).map((line) => (
-                      <li key={line.text}>
-                        {line.text}
-                        {line.items?.length ? <span className="agent-form__items">{line.items.join(', ')}</span> : null}
-                      </li>
-                    ))}
-                  </ul>
-                  <p className="acp-small acp-muted">
-                    Every other way of calling a model, changes to IAM, sending email and Agent Control Plane’s own data are explicitly denied. Data the agent may read (S3, DynamoDB, SQS) comes from its
-                    permissions document, under More details. After saving, the agent’s IAM role tab shows the exact policy and is where the role is created in AWS.
-                  </p>
-                </div>
-              ) : (
-                <Alert tone="info">
-                  <p className="acp-small" data-testid="role-preview">
-                    Agent Control Plane will not build a role for this agent. On its IAM role tab you can bind the role it already uses, so that its requests are recognised. Calls it makes without asking are not
-                    prevented.
-                  </p>
-                </Alert>
-              )}
             </Section>
 
             <details className="agent-form__more">
               <summary>More details</summary>
               <div className="agent-form__grid">
-                <Field label="Budget" htmlFor={f('budget')} hint="Without one, the default budget applies.">
+                <Field label="Budget" htmlFor={f('budget')} hint="A monthly limit that recorded spend is compared with. Without one, the default budget applies.">
                   <Choice id={f('budget')} value={card.budgetRef} options={refs.budgets?.map((b) => ({ id: b }))} none="Default budget" onChange={(v) => set({ budgetRef: v })} />
                 </Field>
-                <Field label="Evaluation suite" htmlFor={f('evaluation')} hint="The tests a release must pass before review.">
-                  <Choice id={f('evaluation')} value={card.evaluationRef} options={refs.evaluations?.map((e) => ({ id: e }))} none="None" onChange={(v) => set({ evaluationRef: v })} />
-                </Field>
-                {managed ? (
-                  <Field label="Permissions document" htmlFor={f('permissions')} hint="Lists the data this agent may read. Edited under Policies.">
-                    <Choice id={f('permissions')} value={card.permissionsRef} options={refs.permissions?.map((p) => ({ id: p }))} none="None: no data access" onChange={(v) => set({ permissionsRef: v })} />
-                  </Field>
-                ) : null}
                 <Field label="How its benefit is measured" htmlFor={f('benefit')}>
                   <select id={f('benefit')} className="acp-select" value={card.benefitMethod ?? ''} onChange={(e) => set({ benefitMethod: (e.target.value || undefined) as AgentCardData['benefitMethod'] })}>
                     <option value="">Not set</option>
@@ -448,7 +358,7 @@ export function AgentFormDialog({ agent, onClose, onSaved }: { agent?: AgentDeta
                     ))}
                   </select>
                 </Field>
-                <Field label="Success metric" htmlFor={f('metric')} hint="A short name the agent reports, such as invoices_matched.">
+                <Field label="Success metric" htmlFor={f('metric')} hint="A short name for what counts as success, such as invoices_matched.">
                   <input id={f('metric')} className="acp-input" value={card.successMetric ?? ''} spellCheck={false} onChange={(e) => set({ successMetric: e.target.value.trim() || undefined })} />
                 </Field>
                 <div className="acp-field">

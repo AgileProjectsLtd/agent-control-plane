@@ -4,9 +4,12 @@ import { Link } from 'react-router-dom';
 import type { BenefitRecord } from '@acp/contracts';
 import { Button, EmptyState, ErrorState, Field, Spinner, Table, useAsync } from '@acp/ui';
 import { api, qs } from '../api';
+import { BENEFIT_TEXT } from '../agentText';
 import { useAgentNames } from '../components/agentNames';
 import { personName } from '../components/AgentCard';
 import { label, title, usd } from '../format';
+
+const DECISION_TEXT: Record<string, string> = { approve: 'Validated', reject: 'Rejected', request_correction: 'Correction requested' };
 
 function Review({ b, onDone }: { b: BenefitRecord; onDone: () => void }) {
   const [comment, setComment] = useState('');
@@ -68,13 +71,13 @@ export function FinancePage() {
       <div className="page-head">
         <div>
           <h1>Finance</h1>
-          <p className="acp-muted acp-small">Only validated benefits count towards verified value and ROI. Capacity released stays in hours unless you convert it; validators must be independent of the claimant.</p>
+          <p className="acp-muted acp-small">Benefits are claimed by owners and count towards validated benefit and ROI only once Finance validates them. Capacity released stays in hours unless you convert it; a claim cannot be validated by the person who made it.</p>
         </div>
         <Field label="State" htmlFor="ben-state">
           <select id="ben-state" className="acp-select" value={state} onChange={(e) => setState(e.target.value)}>
             {['claimed', 'validated', 'rejected', 'correction_requested'].map((x) => (
               <option key={x} value={x}>
-                {label(x)}
+                {title(x)}
               </option>
             ))}
           </select>
@@ -89,7 +92,7 @@ export function FinancePage() {
           empty={<EmptyState title={`No ${label(state)} benefits`} />}
           columns={[
             { key: 'agent', header: 'Agent', sortValue: (b) => names.get(b.agentId) ?? b.agentId, render: (b) => <Link to={`/agents/${b.agentId}`}>{names.get(b.agentId) ?? b.agentId}</Link> },
-            { key: 'type', header: 'Type', sortValue: (b) => b.type, render: (b) => title(b.type) },
+            { key: 'type', header: 'Type', sortValue: (b) => b.type, render: (b) => BENEFIT_TEXT[b.type] ?? title(b.type) },
             { key: 'period', header: 'Period', sortValue: (b) => b.periodStart, render: (b) => (
                 <>
                   <span className="nowrap">{b.periodStart} →</span> <span className="nowrap">{b.periodEnd}</span>
@@ -130,7 +133,7 @@ export function FinancePage() {
                   )
                 ) : b.validation ? (
                   <span className="acp-small">
-                    {label(b.validation.decision)} by {b.validation.by}
+                    {DECISION_TEXT[b.validation.decision] ?? label(b.validation.decision)} by {personName(b.validation.by)}
                   </span>
                 ) : (
                   '—'

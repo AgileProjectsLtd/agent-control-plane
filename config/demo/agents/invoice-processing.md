@@ -8,15 +8,8 @@ businessOwnerUserId: hannah.kowal
 technicalOwnerUserId: daniel.mensah
 risk: medium
 purpose: "Extract supplier invoice fields, match them to purchase orders and post matched invoices to the ERP."
-runtime:
-  provider: aws
-  service: lambda
-  managedByACP: false
-accessProfile: iam-managed
 modelRefs: [aurora-small]
-toolRefs: [erp-read, erp-write]
 budgetRef: invoice-processing-budget
-evaluationRef: finance-evaluation
 successMetric: invoice_posted_without_rework
 benefitMethod: capacity_released
 tags: [demo, fictional]
@@ -30,5 +23,4 @@ Extract supplier invoice fields, match them to purchase orders and post matched 
 Posts only invoices that match a purchase order. Unmatched invoices go to accounts payable.
 
 ## Notes
-Runs in the owning team's own workload. Agent Control Plane governs its model and tool access and does not run its
-code.
+Run by the owning team. Agent Control Plane records it in the register and does not run it.

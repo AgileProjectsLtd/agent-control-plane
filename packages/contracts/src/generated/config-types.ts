@@ -17,7 +17,6 @@ export interface OrganisationDocument {
     id: string;
     name: string;
   }[];
-  requireIndependentReleaseApprover: boolean;
   requireIndependentConfigApprover?: boolean;
   requireIndependentBenefitValidator?: boolean;
 }
@@ -32,23 +31,11 @@ export interface AgentCardDocument {
   technicalOwnerUserId?: string;
   risk: "low" | "medium" | "high" | "critical";
   purpose: string;
-  runtime: {
-    provider: "aws";
-    service: "lambda" | "ecs" | "agentcore" | "other";
-    managedByACP: false;
-  };
-  accessProfile: "registered" | "iam-managed" | "restricted-network";
-  permissionsRef?: string;
   /**
    * @maxItems 20
    */
   modelRefs: string[];
-  /**
-   * @maxItems 50
-   */
-  toolRefs: string[];
   budgetRef?: string;
-  evaluationRef?: string;
   successMetric?: string;
   benefitMethod?:
     | "realised_cost_saving"
@@ -104,433 +91,9 @@ export interface ModelCatalogueDocument {
   }[];
 }
 
-export interface PolicySetDocument {
-  kind: "PolicySet";
-  schemaVersion: 1;
-  id: string;
-  description?: string;
-  scope?: {
-    level: "enterprise" | "business_unit" | "agent" | "stage";
-    businessUnitId?: string;
-    agentId?: string;
-    stage?: "sandbox" | "production";
-  };
-  /**
-   * @maxItems 500
-   */
-  rules: {
-    id: string;
-    description?: string;
-    action: "run.start" | "model.invoke" | "tool.invoke";
-    match: {
-      registered?:
-        | (string | boolean)
-        | {
-            equals: string | boolean;
-          }
-        | {
-            /**
-             * @minItems 1
-             * @maxItems 100
-             */
-            in: (string | boolean)[];
-          }
-        | {
-            /**
-             * @minItems 1
-             * @maxItems 100
-             */
-            notIn: (string | boolean)[];
-          }
-        | {
-            exists: boolean;
-          };
-      stage?:
-        | (string | boolean)
-        | {
-            equals: string | boolean;
-          }
-        | {
-            /**
-             * @minItems 1
-             * @maxItems 100
-             */
-            in: (string | boolean)[];
-          }
-        | {
-            /**
-             * @minItems 1
-             * @maxItems 100
-             */
-            notIn: (string | boolean)[];
-          }
-        | {
-            exists: boolean;
-          };
-      agentId?:
-        | (string | boolean)
-        | {
-            equals: string | boolean;
-          }
-        | {
-            /**
-             * @minItems 1
-             * @maxItems 100
-             */
-            in: (string | boolean)[];
-          }
-        | {
-            /**
-             * @minItems 1
-             * @maxItems 100
-             */
-            notIn: (string | boolean)[];
-          }
-        | {
-            exists: boolean;
-          };
-      businessUnitId?:
-        | (string | boolean)
-        | {
-            equals: string | boolean;
-          }
-        | {
-            /**
-             * @minItems 1
-             * @maxItems 100
-             */
-            in: (string | boolean)[];
-          }
-        | {
-            /**
-             * @minItems 1
-             * @maxItems 100
-             */
-            notIn: (string | boolean)[];
-          }
-        | {
-            exists: boolean;
-          };
-      risk?:
-        | (string | boolean)
-        | {
-            equals: string | boolean;
-          }
-        | {
-            /**
-             * @minItems 1
-             * @maxItems 100
-             */
-            in: (string | boolean)[];
-          }
-        | {
-            /**
-             * @minItems 1
-             * @maxItems 100
-             */
-            notIn: (string | boolean)[];
-          }
-        | {
-            exists: boolean;
-          };
-      accessProfile?:
-        | (string | boolean)
-        | {
-            equals: string | boolean;
-          }
-        | {
-            /**
-             * @minItems 1
-             * @maxItems 100
-             */
-            in: (string | boolean)[];
-          }
-        | {
-            /**
-             * @minItems 1
-             * @maxItems 100
-             */
-            notIn: (string | boolean)[];
-          }
-        | {
-            exists: boolean;
-          };
-      modelRef?:
-        | (string | boolean)
-        | {
-            equals: string | boolean;
-          }
-        | {
-            /**
-             * @minItems 1
-             * @maxItems 100
-             */
-            in: (string | boolean)[];
-          }
-        | {
-            /**
-             * @minItems 1
-             * @maxItems 100
-             */
-            notIn: (string | boolean)[];
-          }
-        | {
-            exists: boolean;
-          };
-      modelProvider?:
-        | (string | boolean)
-        | {
-            equals: string | boolean;
-          }
-        | {
-            /**
-             * @minItems 1
-             * @maxItems 100
-             */
-            in: (string | boolean)[];
-          }
-        | {
-            /**
-             * @minItems 1
-             * @maxItems 100
-             */
-            notIn: (string | boolean)[];
-          }
-        | {
-            exists: boolean;
-          };
-      modelApproved?:
-        | (string | boolean)
-        | {
-            equals: string | boolean;
-          }
-        | {
-            /**
-             * @minItems 1
-             * @maxItems 100
-             */
-            in: (string | boolean)[];
-          }
-        | {
-            /**
-             * @minItems 1
-             * @maxItems 100
-             */
-            notIn: (string | boolean)[];
-          }
-        | {
-            exists: boolean;
-          };
-      modelOriginJurisdiction?:
-        | (string | boolean)
-        | {
-            equals: string | boolean;
-          }
-        | {
-            /**
-             * @minItems 1
-             * @maxItems 100
-             */
-            in: (string | boolean)[];
-          }
-        | {
-            /**
-             * @minItems 1
-             * @maxItems 100
-             */
-            notIn: (string | boolean)[];
-          }
-        | {
-            exists: boolean;
-          };
-      modelHostingJurisdiction?:
-        | (string | boolean)
-        | {
-            equals: string | boolean;
-          }
-        | {
-            /**
-             * @minItems 1
-             * @maxItems 100
-             */
-            in: (string | boolean)[];
-          }
-        | {
-            /**
-             * @minItems 1
-             * @maxItems 100
-             */
-            notIn: (string | boolean)[];
-          }
-        | {
-            exists: boolean;
-          };
-      modelWeightAvailability?:
-        | (string | boolean)
-        | {
-            equals: string | boolean;
-          }
-        | {
-            /**
-             * @minItems 1
-             * @maxItems 100
-             */
-            in: (string | boolean)[];
-          }
-        | {
-            /**
-             * @minItems 1
-             * @maxItems 100
-             */
-            notIn: (string | boolean)[];
-          }
-        | {
-            exists: boolean;
-          };
-      crossRegionInference?:
-        | (string | boolean)
-        | {
-            equals: string | boolean;
-          }
-        | {
-            /**
-             * @minItems 1
-             * @maxItems 100
-             */
-            in: (string | boolean)[];
-          }
-        | {
-            /**
-             * @minItems 1
-             * @maxItems 100
-             */
-            notIn: (string | boolean)[];
-          }
-        | {
-            exists: boolean;
-          };
-      toolId?:
-        | (string | boolean)
-        | {
-            equals: string | boolean;
-          }
-        | {
-            /**
-             * @minItems 1
-             * @maxItems 100
-             */
-            in: (string | boolean)[];
-          }
-        | {
-            /**
-             * @minItems 1
-             * @maxItems 100
-             */
-            notIn: (string | boolean)[];
-          }
-        | {
-            exists: boolean;
-          };
-      toolAdapter?:
-        | (string | boolean)
-        | {
-            equals: string | boolean;
-          }
-        | {
-            /**
-             * @minItems 1
-             * @maxItems 100
-             */
-            in: (string | boolean)[];
-          }
-        | {
-            /**
-             * @minItems 1
-             * @maxItems 100
-             */
-            notIn: (string | boolean)[];
-          }
-        | {
-            exists: boolean;
-          };
-      capability?:
-        | (string | boolean)
-        | {
-            equals: string | boolean;
-          }
-        | {
-            /**
-             * @minItems 1
-             * @maxItems 100
-             */
-            in: (string | boolean)[];
-          }
-        | {
-            /**
-             * @minItems 1
-             * @maxItems 100
-             */
-            notIn: (string | boolean)[];
-          }
-        | {
-            exists: boolean;
-          };
-      toolApproved?:
-        | (string | boolean)
-        | {
-            equals: string | boolean;
-          }
-        | {
-            /**
-             * @minItems 1
-             * @maxItems 100
-             */
-            in: (string | boolean)[];
-          }
-        | {
-            /**
-             * @minItems 1
-             * @maxItems 100
-             */
-            notIn: (string | boolean)[];
-          }
-        | {
-            exists: boolean;
-          };
-      realSideEffect?:
-        | (string | boolean)
-        | {
-            equals: string | boolean;
-          }
-        | {
-            /**
-             * @minItems 1
-             * @maxItems 100
-             */
-            in: (string | boolean)[];
-          }
-        | {
-            /**
-             * @minItems 1
-             * @maxItems 100
-             */
-            notIn: (string | boolean)[];
-          }
-        | {
-            exists: boolean;
-          };
-    };
-    effect: "allow" | "deny" | "require_approval";
-    approverRole?: "ceo" | "cfo" | "cto" | "compliance" | "agent_owner" | "approver" | "administrator";
-    expiresAt?: string;
-    exceptionReference?: string;
-  }[];
-}
-
 export interface BudgetsDocument {
   kind: "Budgets";
   schemaVersion: 1;
-  confirmedByAdministrator: boolean;
   organisationMonthlyLimitMicroUsd: number;
   defaults: {
     production: {
@@ -540,13 +103,6 @@ export interface BudgetsDocument {
       monthlyLimitMicroUsd: number;
     };
   };
-  perRun: {
-    maxModelCalls: number;
-    maxToolCalls: number;
-    maxTotalTokens: number;
-    timeoutSeconds: number;
-  };
-  maxConcurrentRunsPerAgentStage: number;
   dailyAlertThresholdPercent?: number;
   /**
    * @maxItems 200
@@ -566,34 +122,25 @@ export interface RolesDocument {
   kind: "Roles";
   schemaVersion: 1;
   /**
-   * @maxItems 7
+   * @maxItems 6
    */
   roles: {
-    id: "ceo" | "cfo" | "cto" | "compliance" | "agent_owner" | "approver" | "administrator";
+    id: "ceo" | "cfo" | "cto" | "compliance" | "agent_owner" | "administrator";
     description?: string;
     /**
-     * @maxItems 29
+     * @maxItems 20
      */
     permissions: (
       | "agents.read"
       | "agents.write"
+      | "agents.activate"
       | "agents.suspend"
       | "agents.retire"
-      | "releases.submit"
-      | "releases.approve"
-      | "releases.activate"
-      | "permissions.read"
-      | "permissions.apply"
       | "config.read"
       | "config.write"
       | "config.activate"
-      | "config.activate.policy"
       | "config.activate.budget"
       | "config.activate.models"
-      | "approvals.read"
-      | "approvals.decide"
-      | "runs.read"
-      | "models.manage"
       | "benefits.write"
       | "benefits.validate"
       | "audit.read"
@@ -614,101 +161,14 @@ export interface RolesDocument {
     group: string;
     /**
      * @minItems 1
-     * @maxItems 7
+     * @maxItems 6
      */
-    roles: ("ceo" | "cfo" | "cto" | "compliance" | "agent_owner" | "approver" | "administrator")[];
+    roles: ("ceo" | "cfo" | "cto" | "compliance" | "agent_owner" | "administrator")[];
     /**
      * @minItems 1
      * @maxItems 100
      */
     businessUnits: string[];
-  }[];
-}
-
-export interface ToolCatalogueDocument {
-  kind: "ToolCatalogue";
-  schemaVersion: 1;
-  /**
-   * @maxItems 200
-   */
-  tools: {
-    id: string;
-    name: string;
-    adapter: "fixture-read" | "draft-outbox" | "simulated-email" | "ses-email" | "synthetic-read" | "synthetic-write";
-    adapterVersion: number;
-    capability: "read_only" | "draft_write" | "external_email" | "system_of_record_write";
-    inputSchemaRef: string;
-    outputSchemaRef?: string;
-    /**
-     * @maxItems 100
-     */
-    allowedResourceIds?: string[];
-    timeoutMs: number;
-    risk: "low" | "medium" | "high" | "critical";
-    /**
-     * @minItems 1
-     * @maxItems 2
-     */
-    stages: ("sandbox" | "production")[];
-    enabled: boolean;
-    secretArn?: string | null;
-    idempotent: boolean;
-    fixtureSet?: string;
-    sender?: string;
-    approval?: {
-      approverRole: "ceo" | "cfo" | "cto" | "compliance" | "agent_owner" | "approver" | "administrator";
-      ttlSeconds?: number;
-      allowAgentOwnerApproval?: boolean;
-    };
-  }[];
-}
-
-export interface EvaluationTemplateDocument {
-  kind: "EvaluationTemplate";
-  schemaVersion: 1;
-  id: string;
-  version: number;
-  description?: string;
-  evaluatorVersion?: string;
-  requiredHumanReview?: boolean;
-  acceptance: {
-    minPassRatePercent: number;
-    minCases: number;
-    /**
-     * @maxItems 500
-     */
-    requiredCaseIds?: string[];
-  };
-  /**
-   * @minItems 1
-   * @maxItems 1000
-   */
-  cases: {
-    id: string;
-    description?: string;
-    fixtureRef?: string;
-    /**
-     * @minItems 1
-     * @maxItems 50
-     */
-    assertions: {
-      type:
-        | "schema_valid"
-        | "required_fields"
-        | "exact_match"
-        | "contains"
-        | "max_latency_ms"
-        | "max_cost_micro_usd"
-        | "policy_denied"
-        | "approval_required"
-        | "no_real_side_effects";
-      field?: string;
-      value?: string | number | boolean;
-      /**
-       * @maxItems 50
-       */
-      values?: string[];
-    }[];
   }[];
 }
 
@@ -733,64 +193,9 @@ export interface DashboardDocument {
      */
     metrics?: string[];
     title?: string;
-    groupBy?: "day" | "month" | "agent" | "business_unit" | "model" | "stage" | "reason";
+    groupBy?: "day" | "month" | "agent" | "business_unit" | "model" | "stage";
     limit?: number;
   }[];
-}
-
-export interface PermissionsBoundaryDocument {
-  kind: "PermissionsBoundary";
-  schemaVersion: 1;
-  id: "workload-boundary";
-  /**
-   * @maxItems 20
-   */
-  allowedCapabilities: (
-    | "s3-read"
-    | "dynamodb-read"
-    | "sqs-consume"
-    | "logs-write"
-    | "xray-write"
-    | "acp-agent-api"
-    | "bedrock-invoke"
-    | "bedrock-default-project"
-  )[];
-  /**
-   * @maxItems 50
-   */
-  deniedServicePrefixes?: string[];
-}
-
-export interface AgentPermissionsDocument {
-  kind: "AgentPermissions";
-  schemaVersion: 1;
-  id: string;
-  agentId: string;
-  /**
-   * @maxItems 50
-   */
-  grants: {
-    capability: "s3-read" | "dynamodb-read" | "sqs-consume";
-    mode: "direct";
-    /**
-     * @minItems 1
-     * @maxItems 50
-     */
-    resources: string[];
-    /**
-     * @minItems 1
-     * @maxItems 2
-     */
-    stages: ("sandbox" | "production")[];
-  }[];
-  /**
-   * @maxItems 2
-   */
-  mediated?: ("model.invoke" | "tool.invoke")[];
-  /**
-   * @maxItems 50
-   */
-  prohibited?: string[];
 }
 
 export interface DeploymentSettingsDocument {
@@ -799,33 +204,13 @@ export interface DeploymentSettingsDocument {
   installationName: string;
   region: string;
   stageLabel: "dev" | "uat" | "prod";
-  inferenceMode: "demo" | "live";
   demoMode: boolean;
-  sesEnabled: boolean;
   logRetentionDays?: 7 | 14 | 30 | 60 | 90 | 180 | 365;
   retention: {
     runSummaryDays: number;
-    temporaryPayloadDays: number;
-    approvalPayloadDaysAfterClosure: number;
     auditDays: number;
   };
   aggregationIntervalMinutes?: number;
-  staleRunMinutes?: number;
-}
-
-export interface ReleaseDocument {
-  kind: "Release";
-  schemaVersion: 1;
-  agentId: string;
-  version: string;
-  artifactDigest: string;
-  sourceCommit: string;
-  stage?: "sandbox" | "production";
-  promptHash?: string;
-  /**
-   * @maxItems 50
-   */
-  evaluationRefs?: string[];
 }
 
 export interface ScenarioProfileDocument {
@@ -836,18 +221,8 @@ export interface ScenarioProfileDocument {
   description?: string;
   seed: number;
   stage: "sandbox" | "production";
-  cadence: {
-    runsPerHour: number;
-    /**
-     * @minItems 2
-     * @maxItems 2
-     */
-    activeHoursUtc?: number[];
-  };
   model: {
     primary: string;
-    fallback?: string | null;
-    allowFallback: boolean;
   };
   /**
    * @minItems 2
@@ -866,40 +241,12 @@ export interface ScenarioProfileDocument {
      */
     output: number[];
   };
-  operatingCostMicroUsdPerRun?: number;
-  /**
-   * @maxItems 10
-   */
-  steps: {
-    toolId: string;
-    onDeny: "fail" | "escalate" | "skip";
-  }[];
   probabilities: {
     technical: number;
     functional: number;
     business: number;
+    humanReview?: number;
   };
-  outcome: {
-    type: string;
-    benefitType:
-      | "realised_cost_saving"
-      | "capacity_released"
-      | "revenue_uplift"
-      | "avoided_cost"
-      | "working_capital"
-      | "quality"
-      | "risk";
-    unit: string;
-    valuePerSuccessMicroUsd?: number;
-    marginPercent?: number;
-    hoursPerSuccess?: number;
-    attribution: string;
-  };
-  humanReviewDelayMinutes?: number;
-  /**
-   * @maxItems 10
-   */
-  dependencies?: string[];
   history: {
     days: number;
     /**

@@ -8,15 +8,8 @@ businessOwnerUserId: sofia.lindqvist
 technicalOwnerUserId: chloe.marchetti
 risk: low
 purpose: "Classify incoming support tickets, set priority and route them to the right queue."
-runtime:
-  provider: aws
-  service: lambda
-  managedByACP: false
-accessProfile: iam-managed
 modelRefs: [meridian-8b, tessera-mini]
-toolRefs: [ticket-read, ticket-write]
 budgetRef: customer-support-triage-budget
-evaluationRef: service-evaluation
 successMetric: ticket_routed_correctly
 benefitMethod: capacity_released
 tags: [demo, fictional]
@@ -30,5 +23,4 @@ Classify incoming support tickets, set priority and route them to the right queu
 Sets priority and queue only. It never replies to customers or closes tickets.
 
 ## Notes
-Runs in the owning team's own workload. Agent Control Plane governs its model and tool access and does not run its
-code.
+Run by the owning team. Agent Control Plane records it in the register and does not run it.

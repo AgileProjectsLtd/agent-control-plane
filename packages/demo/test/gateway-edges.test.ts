@@ -51,6 +51,10 @@ describe('demo gateway', () => {
       ['GET', '/api/v1/not-a-route'],
       ['DELETE', '/api/v1/agents'],
       ['POST', '/deploy/v1/agents/x/releases/1/evidence'],
+      ['POST', '/agent/v1/runs'],
+      ['GET', '/demo/v1/simulation'],
+      ['POST', '/demo/v1/simulation/tick'],
+      ['GET', '/demo/v1/events'],
     ]) {
       const res = await raw(env.app, method!, path!);
       expect(res.status, `${method} ${path}`).toBe(404);
@@ -76,7 +80,7 @@ describe('demo gateway', () => {
   it('requires a session for demo and API routes and clears stale cookies', async () => {
     for (const [method, path] of [
       ['GET', '/demo/v1/session'],
-      ['GET', '/demo/v1/simulation'],
+      ['DELETE', '/demo/v1/session'],
       ['GET', '/api/v1/agents'],
     ]) {
       const res = await raw(env.app, method!, path!, { cookie: 'acp_demo=not-a-real-token-but-long-enough-to-look-plausible-xx' });
@@ -95,13 +99,14 @@ describe('demo gateway', () => {
     expect((await raw(env.app, 'GET', '/demo/v1/session', { origin: 'https://evil.example' })).status).toBe(401);
   });
 
-  it('runs the session lifecycle: resume, view, role CSRF, reset, events and end', async () => {
+  it('runs the session lifecycle: resume, view, role CSRF, reset, audit and end', async () => {
     const b = browser(env.app);
     const created = await b.post('/demo/v1/session');
     expect(created.status).toBe(201);
     expect(created.cookies[0]).not.toMatch(/Secure/);
     expect(created.body.data).toMatchObject({ role: 'ceo', roleLabel: 'CEO', workspace: { generation: 1 }, release: { version: '0.1.0-test', sourceCommit: null } });
     expect(created.body.data.actor.userId).toBe('demo-ceo');
+    expect(created.body.data.asOf).toBe(new Date(content().seed.virtualEpoch).toISOString());
 
     // Resuming returns the same workspace and does not set a new cookie.
     const resumed = await b.post('/demo/v1/session');
@@ -121,47 +126,55 @@ describe('demo gateway', () => {
     expect((await b.post('/demo/v1/session', { fresh: true })).status).toBe(403);
     b.csrf = csrf;
 
-    const role = await b.put('/demo/v1/session/role', { role: 'cfo' });
-    expect(role.body.data).toMatchObject({ role: 'cfo', roleLabel: 'CFO', actor: { userId: 'demo-cfo' } });
+    const role = await b.put('/demo/v1/session/role', { role: 'cto' });
+    expect(role.body.data).toMatchObject({ role: 'cto', roleLabel: 'CTO', actor: { userId: 'demo-cto' } });
     expect((await b.put('/demo/v1/session/role', {})).status).toBe(422);
+    expect((await b.put('/demo/v1/session/role', { role: 'administrator' })).status).toBe(422);
+    // Role switches are audited in the workspace they happened in, stamped with the workspace's fixed date.
+    const switched = (await b.get('/api/v1/audit?limit=100')).body.data.filter((e: { action: string }) => e.action === 'demo.role.switch');
+    expect(switched).toHaveLength(1);
+    expect(switched[0]).toMatchObject({ actor: { type: 'human', id: 'demo-cto' }, details: { from: 'ceo', to: 'cto' } });
+    expect(switched[0].at.slice(0, 10)).toBe(content().seed.virtualEpoch.slice(0, 10));
 
     expect((await b.post('/demo/v1/session/reset', {})).status).toBe(422);
     expect((await b.post('/demo/v1/session/reset', { confirm: 'yes' })).status).toBe(422);
     const fresh = await b.post('/demo/v1/session', { fresh: true });
     expect(fresh.status).toBe(200);
     expect(fresh.body.data.workspace.generation).toBe(2);
-    expect(fresh.body.data.role).toBe('cfo');
-
-    // Role switches are recorded in the feed of the workspace they happened in; the fresh one has only baseline events.
-    const events = await b.get('/demo/v1/events?limit=abc');
-    expect(events.status).toBe(200);
-    expect(events.body.data.length).toBeLessThanOrEqual(50);
-    expect(events.body.data.some((e: { kind: string }) => e.kind === 'role.switched')).toBe(false);
+    expect(fresh.body.data.role).toBe('cto');
+    // The fresh workspace starts from the baseline again: the switch above is not in its audit trail.
+    expect((await b.get('/api/v1/audit?limit=100')).body.data.some((e: { action: string }) => e.action === 'demo.role.switch')).toBe(false);
 
     const ended = await b.del('/demo/v1/session');
     expect(ended.status).toBe(200);
     expect(ended.body.data).toEqual({ ended: true });
     expect(ended.cookies[0]).toMatch(/Max-Age=0/);
-    expect((await b.get('/demo/v1/simulation')).status).toBe(401);
+    expect((await b.get('/demo/v1/session')).status).toBe(401);
+    expect((await b.get('/api/v1/agents')).status).toBe(401);
   }, 60_000);
 
-  it('controls and steps the simulation', async () => {
+  it('never grants a demo visitor administrator rights, whatever role is selected', async () => {
     const b = browser(env.app);
     await b.post('/demo/v1/session');
-    const sim = await b.get('/demo/v1/simulation');
-    expect(sim.body.data).toMatchObject({ playing: true, speed: 5, eventsGenerated: 0 });
-    expect((await b.post('/demo/v1/simulation/control', { action: 'rewind' })).status).toBe(422);
-    expect((await b.post('/demo/v1/simulation/step')).status).toBe(409);
-    expect((await b.post('/demo/v1/simulation/control', { action: 'pause' })).body.data.playing).toBe(false);
-    const idle = await b.post('/demo/v1/simulation/tick');
-    expect(idle.body.data).toMatchObject({ newEvents: 0, busy: false });
-    const before = Date.parse(sim.body.data.virtualNow);
-    const step = await b.post('/demo/v1/simulation/step');
-    expect(step.status).toBe(200);
-    expect(Date.parse(step.body.data.state.virtualNow) - before).toBe(5 * 60_000);
-    expect(step.body.data.events.length).toBe(Math.min(step.body.data.state.eventsGenerated, 20));
-    const feed = await b.get('/demo/v1/events?limit=1');
-    expect(feed.body.data.length).toBeLessThanOrEqual(1);
+    for (const role of ['ceo', 'cfo', 'cto', 'compliance']) {
+      await b.put('/demo/v1/session/role', { role });
+      expect((await b.get('/api/v1/users')).status, role).toBe(403);
+      expect((await b.post('/api/v1/users', { email: 'new@example.org', groups: ['acp-administrators'] })).status, role).toBe(403);
+    }
+  }, 60_000);
+
+  it('requires the CSRF token for product API mutations', async () => {
+    const b = browser(env.app);
+    await b.post('/demo/v1/session');
+    await b.put('/demo/v1/session/role', { role: 'cto' });
+    const id = content().cards[0]!.card.id;
+    const csrf = b.csrf;
+    b.csrf = 'wrong';
+    const refused = await b.post(`/api/v1/agents/${id}/suspend`, { reason: 'no token' });
+    expect(refused.status).toBe(403);
+    expect(refused.body.error.message).toBe('missing or invalid CSRF token');
+    b.csrf = csrf;
+    expect((await b.get(`/api/v1/agents/${id}`)).body.data.state).toBe('active');
   }, 60_000);
 
   it('keeps existing sessions readable but refuses everything else under the kill switch', async () => {
@@ -170,14 +183,14 @@ describe('demo gateway', () => {
     env.kill.on = true;
     try {
       expect((await b.get('/demo/v1/session')).status).toBe(200);
-      for (const res of [await b.get('/demo/v1/simulation'), await b.post('/demo/v1/simulation/tick'), await b.get('/api/v1/agents')]) {
+      for (const res of [await b.put('/demo/v1/session/role', { role: 'cfo' }), await b.post('/demo/v1/session/reset', { confirm: true }), await b.get('/api/v1/agents'), await browser(env.app).post('/demo/v1/session')]) {
         expect(res.status).toBe(503);
         expect(res.body.error).toMatchObject({ code: 'dependency_unavailable', message: 'The interactive demo is temporarily unavailable.' });
       }
     } finally {
       env.kill.on = false;
     }
-    expect((await b.get('/demo/v1/simulation')).status).toBe(200);
+    expect((await b.get('/api/v1/agents')).status).toBe(200);
   }, 60_000);
 
   it('turns unexpected failures into an opaque 500 and logs only the error type', async () => {
@@ -199,8 +212,8 @@ describe('demo gateway', () => {
 });
 
 describe('demo gateway limits', () => {
-  it('rate-limits API requests and ticks per workspace', async () => {
-    const { app, clock } = makeApp({ limits: { requestsPerMinutePerWorkspace: 2, ticksPerMinutePerWorkspace: 1 }, secureCookies: true });
+  it('rate-limits API requests per workspace', async () => {
+    const { app, clock } = makeApp({ limits: { requestsPerMinutePerWorkspace: 2 }, secureCookies: true });
     const b = browser(app);
     const s = await b.post('/demo/v1/session');
     expect(s.cookies[0]).toMatch(/; Secure$/);
@@ -209,34 +222,23 @@ describe('demo gateway limits', () => {
     const limited = await b.get('/api/v1/agents');
     expect(limited.status).toBe(429);
     expect(limited.body.error).toMatchObject({ code: 'rate_limited', retryable: true });
-    expect((await b.post('/demo/v1/simulation/tick')).status).toBe(200);
-    expect((await b.post('/demo/v1/simulation/tick')).status).toBe(429);
+    // Session routes are not counted, and another visitor has their own budget.
+    expect((await b.get('/demo/v1/session')).status).toBe(200);
+    const other = browser(app);
+    await other.post('/demo/v1/session');
+    expect((await other.get('/api/v1/agents')).status).toBe(200);
     clock.t += 60_000;
     expect((await b.get('/api/v1/agents')).status).toBe(200);
   }, 60_000);
 
-  it('defers due runs beyond the per-tick event cap to the next tick and stops at the workspace cap', async () => {
-    const { app, clock } = makeApp({ limits: { eventsPerTick: 1, eventsPerWorkspace: 3, ticksPerMinutePerWorkspace: 1000 } });
-    const b = browser(app);
-    await b.post('/demo/v1/session');
-    await b.post('/demo/v1/simulation/control', { action: 'speed', speed: 20 });
-    let total = 0;
-    let state: any;
-    for (let i = 0; i < 20 && !(state && !state.playing); i++) {
-      clock.t += 15_000;
-      const t = await b.post('/demo/v1/simulation/tick');
-      expect(t.status).toBe(200);
-      // A tick may overshoot the cap by the events of the run it was processing, but stops further runs.
-      total += t.body.data.newEvents;
-      state = t.body.data.state;
-    }
-    expect(state.playing).toBe(false);
-    expect(state.eventsGenerated).toBe(total);
-    expect(state.eventsGenerated).toBeGreaterThanOrEqual(3);
-    expect(state.eventsRemaining).toBe(0);
-    // Play cannot restart a spent workspace.
-    expect((await b.post('/demo/v1/simulation/control', { action: 'play' })).body.data.playing).toBe(false);
-    clock.t += 15_000;
-    expect((await b.post('/demo/v1/simulation/tick')).body.data.newEvents).toBe(0);
-  }, 120_000);
+  it('refuses new sessions beyond the workspace and hourly limits', async () => {
+    const { app } = makeApp({ limits: { maxActiveWorkspaces: 1 } });
+    expect((await browser(app).post('/demo/v1/session')).status).toBe(201);
+    const full = await browser(app).post('/demo/v1/session');
+    expect(full.status).toBe(429);
+    expect(full.body.error.code).toBe('rate_limited');
+    const hourly = makeApp({ limits: { newSessionsPerHour: 1 } });
+    expect((await browser(hourly.app).post('/demo/v1/session')).status).toBe(201);
+    expect((await browser(hourly.app).post('/demo/v1/session')).status).toBe(429);
+  }, 60_000);
 });

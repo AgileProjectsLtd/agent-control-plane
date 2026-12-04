@@ -31,16 +31,14 @@ describe('buildOpenApi', () => {
     expect(new Set(ops.map((o) => o.operationId)).size).toBe(ROUTES.length);
   });
 
-  it('maps auth kinds to tags and security schemes', () => {
+  it('tags every operation as human, secured by the Cognito JWT scheme', () => {
     for (const r of ROUTES) {
       const op = doc.paths[r.path]![r.method.toLowerCase()]!;
-      const tag = r.auth === 'jwt' ? 'human' : r.auth === 'iam-workload' ? 'agent' : 'deploy';
-      expect(op.tags).toEqual([tag]);
-      expect(op.security).toEqual(r.auth === 'jwt' ? [{ cognitoJwt: [] }] : [{ sigv4: [] }]);
+      expect(op.tags).toEqual(['human']);
+      expect(op.security).toEqual([{ cognitoJwt: [] }]);
       expect(op['x-acp-permission']).toBe(r.permission ?? null);
     }
-    const auths = new Set(ROUTES.map((r) => r.auth));
-    expect(auths).toEqual(new Set(['jwt', 'iam-workload', 'iam-deployer']));
+    expect(new Set(ROUTES.map((r) => r.auth))).toEqual(new Set(['jwt']));
   });
 
   it('declares path parameters and a request body only for write methods', () => {

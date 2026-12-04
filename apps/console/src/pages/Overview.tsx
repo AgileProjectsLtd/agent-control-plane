@@ -43,13 +43,6 @@ const KPI_ICONS: Record<string, IconName> = {
   cost_per_run: 'dollar',
   cost_per_success: 'dollar',
   budget_utilisation: 'gauge',
-  budget_reserved_usd: 'lock',
-  policy_blocks: 'shield',
-  approvals_requested: 'approve',
-  approvals_pending: 'approve',
-  approvals_expired: 'clock',
-  latency_p95_ms: 'clock',
-  gateway_failures: 'alert',
   compliance_coverage: 'shield',
   claimed_benefit_usd: 'dollar',
   verified_gross_benefit_usd: 'trend',
@@ -69,7 +62,7 @@ function drillLink(groupBy: string | undefined, key: string): string | null {
 
 /** Groupings whose labels are already display text or identifiers that must stay exact. */
 const VERBATIM_GROUPS = new Set(['model', 'day', 'week', 'month']);
-const AXIS_SUFFIX: Record<string, string> = { percent: '%', ms: ' ms', hours: ' h' };
+const AXIS_SUFFIX: Record<string, string> = { percent: '%', hours: ' h' };
 
 type AgentNames = ReadonlyMap<string, string>;
 type Series = NonNullable<DashboardWidgetData['series']>[number];
@@ -171,8 +164,7 @@ function wideWidgets(panels: DashboardWidgetData[]): Set<string> {
 
 function Dashboard({ role }: { role: string }) {
   const [preset, setPreset] = useState('');
-  const [stage, setStage] = useState('');
-  const query = qs({ preset, stage });
+  const query = qs({ preset });
   const { data, error, loading, reload } = useAsync(() => api.data<DashboardResponse>(`/api/v1/dashboards/${role}${query}`), [role, query]);
   const names = useAgentNames();
   const [exportError, setExportError] = useState<unknown>();
@@ -198,13 +190,7 @@ function Dashboard({ role }: { role: string }) {
               </option>
             ))}
           </select>
-          <select className="acp-select" aria-label="Stage" value={stage} onChange={(e) => setStage(e.target.value)}>
-            <option value="">Default stage</option>
-            <option value="production">Production</option>
-            <option value="sandbox">Sandbox</option>
-            <option value="combined">Combined</option>
-          </select>
-          <Button onClick={() => download(`/api/v1/metrics-export${qs({ dashboard: role, preset, stage })}`, `acp-${role}.csv`).catch(setExportError)}>
+          <Button onClick={() => download(`/api/v1/metrics-export${qs({ dashboard: role, preset })}`, `acp-${role}.csv`).catch(setExportError)}>
             <Icon name="download" size={16} />
             Export CSV
           </Button>
@@ -217,7 +203,7 @@ function Dashboard({ role }: { role: string }) {
         <>
           {data.freshness.stale ? (
             <Alert tone="warn" role="status">
-              <p>Figures may be out of date (last computed {data.freshness.computedAt ? dateTime(data.freshness.computedAt) : 'never'}). Enforcement is unaffected.</p>
+              <p>Figures may be out of date (last computed {data.freshness.computedAt ? dateTime(data.freshness.computedAt) : 'never'}).</p>
             </Alert>
           ) : null}
           <div className="acp-grid acp-grid--fit">
@@ -232,15 +218,15 @@ function Dashboard({ role }: { role: string }) {
               <Widget key={w.title} w={w} index={0} names={names} wide={wideTitles.has(w.title)} computedAt={data.freshness.computedAt} />
             ))}
           </div>
-          <details className="notice">
-            <summary>Data completeness and definitions</summary>
+          <div className="notice" data-testid="dashboard-notes">
+            <strong>About these figures</strong>
             <ul>
               {data.completeness.notes.map((n) => (
                 <li key={n}>{n}</li>
               ))}
-              <li>Unknown values are shown as N/A, never as zero. Ratios are computed from summed numerators and denominators.</li>
+              <li>Unknown values are shown as N/A, never as zero.</li>
             </ul>
-          </details>
+          </div>
         </>
       ) : null}
     </div>
@@ -278,7 +264,7 @@ export function OverviewPage({ hasDashboards }: { hasDashboards: boolean }) {
         {!inst.setupComplete && s.can('setup.admin') ? (
           <Alert tone="info">
             <p>
-              Setup is not complete. <Link to="/settings">Continue the setup wizard</Link>.
+              Setup is not complete. <Link to="/settings">Continue the setup steps</Link>.
             </p>
           </Alert>
         ) : null}

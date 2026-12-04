@@ -25,9 +25,8 @@ const base = () => getConfig()?.apiUrl ?? '';
 /** Demo sessions use an HttpOnly cookie; other modes never send cookies. */
 export const credentialsMode = (): RequestCredentials => (getConfig()?.mode === 'demo' ? (base() ? 'include' : 'same-origin') : 'omit');
 
-// Identical reads asked for at the same moment share one request: the navigation's count of waiting
-// approvals and the Approvals screen ask for the same list on every refresh. Nothing is kept once the
-// response has arrived. A read never shares a request that began before a change was sent, or under
+// Identical reads asked for at the same moment share one request: the cards on a screen and the screen
+// itself often ask for the same list on every refresh. Nothing is kept once the response has arrived. A read never shares a request that began before a change was sent, or under
 // another identity, so nobody is shown what was true before their own action.
 const inFlight = new Map<string, Promise<Envelope<unknown>>>();
 /** Forget reads in progress: call when who is asking has changed in a way the request headers do not show. */

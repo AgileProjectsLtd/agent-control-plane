@@ -6,7 +6,6 @@ import { AcpError, conflict, invalid, notFound } from '../errors';
 import { audit } from './audit';
 import { getManifest, loadActiveConfig } from './config';
 import { listAgentItems } from './registry';
-import { queryAll } from '../store';
 
 const GROUP_RE = /^[A-Za-z0-9_.-]{1,128}$/;
 /** Plausible email address (shape only). Shared with the operator `create-admin` action. */
@@ -57,7 +56,7 @@ export async function setUserGroups(ctx: AppContext, userId: string, groups: str
   return user;
 }
 
-export const SETUP_STEPS = ['confirm-organisation', 'review-baseline', 'configure-model', 'inference-mode', 'sandbox-example', 'invite-users', 'register-agent'] as const;
+export const SETUP_STEPS = ['confirm-organisation', 'review-budgets', 'invite-users', 'register-agent'] as const;
 
 export async function getSetup(ctx: AppContext) {
   const item = await ctx.store.get('registry', 'INSTALLATION', 'SETUP');
@@ -80,7 +79,6 @@ export async function completeSetupStep(ctx: AppContext, step: string, actor: st
 }
 
 export async function installationStatus(ctx: AppContext): Promise<InstallationStatus> {
-  const degraded: InstallationStatus['degraded'] = [];
   const base = { installationName: ctx.installation.installationName, region: ctx.installation.region, version: ctx.installation.version };
   let config;
   try {
@@ -89,28 +87,20 @@ export async function installationStatus(ctx: AppContext): Promise<InstallationS
     return {
       ...base,
       stageLabel: 'unknown',
-      inferenceMode: 'demo',
       demoMode: false,
       configRevision: 0,
       setupComplete: false,
-      degraded: [{ feature: 'configuration', reason: 'active configuration unavailable; controlled actions fail closed' }],
+      degraded: [{ feature: 'configuration', reason: 'active configuration unavailable' }],
     };
   }
-  const bedrockModels = config.models.models.filter((m) => m.provider === 'aws-bedrock' && m.enabled);
-  if (config.deployment.inferenceMode === 'demo') degraded.push({ feature: 'live-inference', reason: 'demo inference mode: only the synthetic model is available' });
-  else if (bedrockModels.length === 0) degraded.push({ feature: 'live-inference', reason: 'no Bedrock model enabled' });
-  if (!config.budgets.confirmedByAdministrator) degraded.push({ feature: 'budgets', reason: 'budget amounts not yet confirmed by an administrator; live inference blocked' });
-  if (!config.deployment.sesEnabled) degraded.push({ feature: 'real-email', reason: 'SES disabled (simulated email only)' });
-  if (ctx.iam?.simulated) degraded.push({ feature: 'iam-controller', reason: 'simulated IAM controller (local/demo): no AWS enforcement evidence' });
   const setup = await getSetup(ctx);
   return {
     ...base,
     stageLabel: config.deployment.stageLabel,
-    inferenceMode: config.deployment.inferenceMode,
     demoMode: config.deployment.demoMode,
     configRevision: config.revision,
     setupComplete: setup.complete,
-    degraded,
+    degraded: [],
     sourceCommit: ctx.installation.sourceCommit,
     demo: ctx.installation.demo === true,
   };
@@ -129,25 +119,9 @@ export async function health(ctx: AppContext) {
   const wm = await ctx.store.get('aggregates', 'WATERMARK', 'META').catch(() => undefined);
   const age = wm ? (ctx.clock.now().getTime() - Date.parse(wm.computedAt as string)) / 60000 : null;
   checks.push({ name: 'aggregates', ok: age !== null && age < 15, detail: age === null ? 'never computed' : `last computed ${Math.round(age)} minutes ago` });
-  const ambiguous = await queryAll(ctx.store, 'ledger', { index: 'gsi1', pk: 'RES#ambiguous' }, 100).catch(() => []);
-  checks.push({ name: 'ambiguous-reservations', ok: ambiguous.length === 0, detail: `${ambiguous.length} reservations await operator reconciliation` });
-  const stuck = await queryAll(ctx.store, 'outbox', { index: 'gsi1', pk: 'OUTBOX#pending' }, 100).catch(() => []);
-  checks.push({ name: 'outbox', ok: stuck.filter((o) => o.status === 'pending').length === 0, detail: `${stuck.filter((o) => o.status === 'pending').length} pending dispatches` });
-  checks.push({ name: 'iam-controller', ok: Boolean(ctx.iam), detail: ctx.iam ? (ctx.iam.simulated ? 'simulated' : 'AWS IAM') : 'unavailable' });
-  // Bedrock invocation logging feeds the independent check of model calls. It only matters with live inference.
-  const live = await loadActiveConfig(ctx).then((c) => c.deployment.inferenceMode === 'live').catch(() => false);
-  const logging = await ctx.store.get('registry', 'INSTALLATION', 'BEDROCK_LOGGING').catch(() => undefined);
-  checks.push({
-    name: 'bedrock-invocation-logging',
-    ok: !live || logging?.verified === true,
-    detail: logging ? `${logging.verified ? 'verified' : 'not verified'}${logging.simulated ? ' (simulated)' : ''}: ${String(logging.detail ?? '')}` : live ? 'never checked' : 'not needed in demo inference mode',
-  });
-  const bedrockLogs = await ctx.store.get('registry', 'INSTALLATION', 'BEDROCK_LOGS').catch(() => undefined);
-  checks.push({ name: 'bedrock-log-reconciliation', ok: true, detail: bedrockLogs ? `last log object processed ${String(bedrockLogs.lastRecordAt)}` : 'no invocation-log objects processed yet' });
   return {
     ok: checks.every((c) => c.ok),
     checks,
     status: await installationStatus(ctx),
-    bedrockLogs: bedrockLogs ? { lastRecordAt: bedrockLogs.lastRecordAt as string, lastSummary: bedrockLogs.lastSummary } : null,
   };
 }

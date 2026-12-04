@@ -20,7 +20,6 @@ businessUnits:
     name: "Technology"
   - id: risk
     name: "Risk & Compliance"
-requireIndependentReleaseApprover: true
 requireIndependentConfigApprover: false
 requireIndependentBenefitValidator: true
 ---

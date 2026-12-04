@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // API Gateway HTTP API (payload v2) adapter. Identity comes exclusively from the API
-// Gateway authorizer context (JWT claims or SigV4 IAM caller). Headers are never trusted
-// for identity, agent, stage or role.
+// Gateway authorizer context (verified JWT claims). Headers are never trusted for identity.
 import { LAMBDA_ENV, type ServiceName } from '@acp/contracts';
-import { createRouter, handlers, parseWorkloadCaller, AcpError, errorResponse, type AppContext, type HttpRequest, type HttpResponse, type VerifiedClaims, type WorkloadPrincipal } from '@acp/core';
+import { createRouter, handlers, AcpError, errorResponse, type AppContext, type HttpRequest, type HttpResponse, type VerifiedClaims } from '@acp/core';
 import type { Env } from './context';
 
 /** Minimal subset of the API Gateway HTTP API payload v2 event (avoids a runtime dependency). */
@@ -26,7 +25,6 @@ export interface LambdaContextLike {
 
 interface AuthorizerContext {
   jwt?: { claims?: Record<string, unknown> };
-  iam?: { userArn?: string; userId?: string; accountId?: string; callerId?: string };
 }
 
 /** Parses `cognito:groups`, which API Gateway may deliver as an array or as "[a b c]". */
@@ -69,13 +67,6 @@ export function toHttpRequest(event: APIGatewayProxyEventV2): HttpRequest {
   };
   const claims = claimsFromAuthorizer(rc.authorizer?.jwt?.claims);
   if (claims) req.claims = claims;
-  if (rc.authorizer?.iam?.userArn) {
-    try {
-      req.workload = parseWorkloadCaller(rc.authorizer.iam) as WorkloadPrincipal;
-    } catch {
-      // Leave unauthenticated: the router answers 401/403 without revealing details.
-    }
-  }
   return req;
 }
 

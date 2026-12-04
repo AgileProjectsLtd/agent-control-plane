@@ -20,7 +20,7 @@ describe('config: revisions', () => {
   it('validates uploads', async () => {
     const h = await setup();
     expect(await errorOf(configService.uploadRevision(h.ctx, '# no front matter', 'admin'))).toMatchObject({ code: 'validation_failed', message: 'document failed validation' });
-    expect(await errorOf(configService.uploadRevision(h.ctx, defaultDoc('budgets.md'), 'admin', { expectedDocId: 'tools' }))).toMatchObject({ message: 'document id budgets does not match tools' });
+    expect(await errorOf(configService.uploadRevision(h.ctx, defaultDoc('budgets.md'), 'admin', { expectedDocId: 'models' }))).toMatchObject({ message: 'document id budgets does not match models' });
     expect(await errorOf(configService.uploadRevision(h.ctx, agentCardMarkdown(), 'admin'))).toMatchObject({ message: 'Agent Cards are managed through the agent registry API' });
   });
 
@@ -77,13 +77,13 @@ describe('config: active configuration', () => {
   it('fails closed when the manifest lacks a required document or a document cannot be verified', async () => {
     const h = await setup();
     const active = (await h.ctx.store.get('config', 'MANIFEST', 'ACTIVE'))!;
-    const { tools: _tools, ...rest } = active.documents as Record<string, unknown>;
+    const { models: _models, ...rest } = active.documents as Record<string, unknown>;
     await h.ctx.store.put('config', { ...active, documents: rest });
-    expect(await errorOf(configService.loadActiveConfig(h.ctx))).toMatchObject({ code: 'config_unavailable', message: 'active configuration lacks tools' });
+    expect(await errorOf(configService.loadActiveConfig(h.ctx))).toMatchObject({ code: 'config_unavailable', message: 'active configuration lacks models' });
 
     const meta = (await h.ctx.store.get('config', 'DOC#budgets', 'REV#0000000001'))!;
-    await h.ctx.store.put('config', { ...meta, docId: 'policy.extra', pk: 'DOC#policy.extra', hash: 'b'.repeat(64), blobKey: 'config/x.md' });
-    await h.ctx.store.put('config', { ...active, documents: { ...(active.documents as object), 'policy.extra': { revision: 1, hash: 'b'.repeat(64), kind: 'PolicySet', schemaVersion: 1 } } });
+    await h.ctx.store.put('config', { ...meta, docId: 'dashboard.extra', pk: 'DOC#dashboard.extra', hash: 'b'.repeat(64), blobKey: 'config/x.md' });
+    await h.ctx.store.put('config', { ...active, documents: { ...(active.documents as object), 'dashboard.extra': { revision: 1, hash: 'b'.repeat(64), kind: 'Dashboard', schemaVersion: 1 } } });
     h.ctx.blobs.get = async () => {
       throw new Error('blob store down');
     };
@@ -93,11 +93,15 @@ describe('config: active configuration', () => {
   it('exposes typed accessors over the active documents', async () => {
     const h = await setup();
     const c = await configService.loadActiveConfig(h.ctx);
-    expect(c.permissions('invoice-review-permissions')).toBeDefined();
-    expect(c.permissions('nope')).toBeUndefined();
-    expect(c.evaluation('invoice-review-basic')!.version).toBe(1);
-    expect(c.dashboard('cfo')).toBeDefined();
-    expect(c.policies.length).toBeGreaterThan(0);
+    expect(c.revision).toBe(c.manifest.revision);
+    expect([...c.documents.keys()].sort()).toEqual(Object.keys(c.manifest.documents).sort());
+    expect(c.organisation.kind).toBe('Organisation');
+    expect(c.models.models.map((m) => m.id)).toEqual(['demo-model', 'primary-model']);
+    expect(c.budgets.defaults.production.monthlyLimitMicroUsd).toBe(10_000_000);
+    expect(c.roles.roles.map((r) => r.id)).toContain('agent_owner');
+    expect(c.deployment.demoMode).toBe(false);
+    expect(c.dashboard('cfo')).toMatchObject({ kind: 'Dashboard', id: 'cfo' });
+    expect(c.dashboard('nope')).toBeUndefined();
   });
 });
 
@@ -128,15 +132,13 @@ describe('config: validation and activation', () => {
     const up = async (docId: string, edit: (md: string) => string) => (await configService.uploadRevision(h.ctx, edit(await activeMarkdown(h, docId)), 'admin')).meta;
     const budgets = await up('budgets', (md) => md.replace('dailyAlertThresholdPercent: 80', 'dailyAlertThresholdPercent: 75'));
     const models = await up('models', (md) => md.replace('maxOutputTokens: 1024', 'maxOutputTokens: 1000'));
-    const perms = await up('permissions.invoice-review-permissions', (md) => `${md}\nEdited.\n`);
     const dash = await up('dashboard.cfo', (md) => `${md}\nEdited.\n`);
-    const report = await configService.validateCandidates(h.ctx, [budgets, models, perms, dash].map((m) => ({ docId: m.docId, revision: m.revision })));
+    const report = await configService.validateCandidates(h.ctx, [budgets, models, dash].map((m) => ({ docId: m.docId, revision: m.revision })));
     expect(report.valid).toBe(true);
     expect(report.impact.affectedAgents).toEqual(['invoice-review']);
     expect(report.impact.summary).toEqual([
-      'Budgets change applies to all registered agents in scope; future coverage is not guaranteed by preview',
+      'Budgets change applies to all registered agents in scope',
       'ModelCatalogue change affects agents referencing catalogue entries',
-      'Permissions change requires an explicit IAM apply per stage; reconciliation will report drift until applied',
       'Dashboard change',
     ]);
     expect(report.diff.find((d) => d.docId === 'budgets')!.lines.filter((l) => l.op !== ' ')).toEqual([
@@ -165,7 +167,7 @@ describe('config: validation and activation', () => {
     expect(m).toMatchObject({ revision: rev + 1, activatedBy: 'cfo' });
     expect(await h.ctx.store.get('config', 'MANIFEST', `REV#${String(rev + 1).padStart(10, '0')}`)).toMatchObject({ changes: [{ docId: 'budgets' }] });
     const auditItem = h.ctx.store.dump().audit!.find((a) => a.action === 'config.activate' && a.reason === 'tune alerts');
-    expect(auditItem).toMatchObject({ actor: { type: 'human', id: 'cfo' }, requestId: 'req', policyRevision: rev + 1 });
+    expect(auditItem).toMatchObject({ actor: { type: 'human', id: 'cfo' }, requestId: 'req', configRevision: rev + 1 });
   });
 });
 
@@ -178,7 +180,7 @@ describe('config: seeding and export', () => {
     const organisation = sources.find((x) => x.docId === 'organisation')!;
     // An earlier, interrupted seed left a draft revision of one document.
     await configService.uploadRevision(ctx, organisation.markdown, 'system', { expectedDocId: 'organisation' });
-    expect(await errorOf(configService.seedDefaults(ctx, [{ docId: 'tools', markdown: 'not a document' }]))).toMatchObject({ message: 'default tools is invalid' });
+    expect(await errorOf(configService.seedDefaults(ctx, [{ docId: 'models', markdown: 'not a document' }]))).toMatchObject({ message: 'default models is invalid' });
     const r = await configService.seedDefaults(ctx, sources);
     expect(r.seeded.sort()).toEqual(sources.map((x) => x.docId).sort());
     expect(r.skipped).toEqual([]);
@@ -198,9 +200,8 @@ describe('config: seeding and export', () => {
   });
 
   it('maps documents to their activation permission', () => {
-    expect(configService.activationPermissionFor('policy.baseline')).toBe('config.activate.policy');
     expect(configService.activationPermissionFor('budgets')).toBe('config.activate.budget');
     expect(configService.activationPermissionFor('models')).toBe('config.activate.models');
-    expect(configService.activationPermissionFor('tools')).toBeNull();
+    for (const docId of ['organisation', 'roles', 'deployment', 'dashboard.cfo']) expect(configService.activationPermissionFor(docId)).toBeNull();
   });
 });

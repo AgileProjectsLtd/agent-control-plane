@@ -3,7 +3,7 @@
 // retention and IAM boundaries). All authoritative reads are strongly consistent.
 import { ConditionFailedError, invalid } from './errors';
 
-export const TABLES = ['registry', 'config', 'runs', 'approvals', 'ledger', 'audit', 'aggregates', 'outbox'] as const;
+export const TABLES = ['registry', 'config', 'runs', 'ledger', 'audit', 'aggregates'] as const;
 export type TableName = (typeof TABLES)[number];
 
 export interface Item {

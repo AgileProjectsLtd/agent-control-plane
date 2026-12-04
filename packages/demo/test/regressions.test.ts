@@ -2,8 +2,8 @@
 // Regression tests for demo defects found while raising coverage. Each test fails on the code before its fix.
 import { describe, expect, it } from 'vitest';
 import { DEMO_LIMITS } from '@acp/contracts';
-import { ConditionFailedError, InMemoryBlobStore, InMemoryTableStore, StoreUnavailableError, silentLogger, type Condition, type Item, type TableName } from '@acp/core';
-import { advance, createDemoApp, DemoSessions, loadState, saveState, scopePrefix, workspaceContext, type SimEnv } from '../src/index';
+import { ConditionFailedError, InMemoryBlobStore, InMemoryTableStore, StoreUnavailableError, type Condition, type Item, type TableName } from '@acp/core';
+import { createDemoApp, DemoSessions } from '../src/index';
 import { browser, content } from './helpers';
 
 const REAL = Date.parse('2026-12-02T10:00:00Z');
@@ -27,26 +27,7 @@ describe('demo rate limit', () => {
     const store = new HostileStore();
     const sessions = new DemoSessions(store, DEMO_LIMITS, () => new Date(REAL));
     store.alwaysConflict = true;
-    await expect(sessions.rateLimit('ws', 'request')).rejects.toMatchObject({ code: 'rate_limited', message: 'The demo is busy. Please try again shortly.' });
-    await expect(sessions.rateLimit('ws', 'tick')).rejects.toMatchObject({ code: 'rate_limited' });
-  });
-});
-
-describe('simulation lease', () => {
-  it('is released, without advancing time, when tick setup fails', async () => {
-    const store = new InMemoryTableStore();
-    const ctx = workspaceContext({ store, blobs: new InMemoryBlobStore(), log: silentLogger, prefix: scopePrefix('s'.repeat(24), 1), virtualNow: new Date(REAL), people: [], release: { version: 't', sourceCommit: null } });
-    const virtualNow = '2026-11-01T00:00:00.000Z';
-    await saveState(ctx, { virtualNow, virtualEpoch: virtualNow, playing: true, speed: 5, lastTickReal: new Date(REAL - 10_000).toISOString(), eventsGenerated: 0, nextRun: {}, revision: 0 }, 0);
-    const e: SimEnv = { ctx, agents: new Map(), realNow: () => new Date(REAL), limits: DEMO_LIMITS };
-
-    // No configuration was seeded, so loading it fails after the lease is taken.
-    await expect(advance(e, 'tick')).rejects.toMatchObject({ code: 'config_unavailable' });
-    const after = (await loadState(ctx))!;
-    expect(after.leaseUntil ?? null).toBeNull();
-    expect(after.virtualNow).toBe(virtualNow);
-    // The next tick is not reported as busy.
-    await expect(advance(e, 'tick')).rejects.toMatchObject({ code: 'config_unavailable' });
+    await expect(sessions.rateLimit('ws')).rejects.toMatchObject({ code: 'rate_limited', message: 'The demo is busy. Please try again shortly.' });
   });
 });
 

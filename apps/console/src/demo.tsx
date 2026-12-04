@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 // Interactive demo controls. Only rendered when /config.json declares `mode: "demo"` (an
 // explicitly enabled demo installation). Everything else in the console is the same product
-// UI: pages, dashboards, Agent Cards and policy editor are not reimplemented here.
+// UI: pages, dashboards and Agent Cards are not reimplemented here. The demo company and its
+// figures are fictional and fixed as of one date; only the visitor's own changes move anything.
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { DEMO_BANNER, DEMO_ROLES, DEMO_SPEEDS, type DemoEvent, type DemoRole, type DemoSessionView, type SimulationStateView } from '@acp/contracts';
+import { DEMO_BANNER, DEMO_ROLES, type DemoRole, type DemoSessionView } from '@acp/contracts';
 import { Alert, Avatar, Button, Dialog, Icon, Spinner, dataRefresh } from '@acp/ui';
 import { ApiError, credentialsMode, forgetInFlight } from './api';
 import { authHeaders, getConfig, setDemoCsrf } from './auth';
+import { websiteUrl } from './base';
 import { THROTTLED_RETRYING, THROTTLED_STUCK, startFailure, type StartFailure, type StartStep } from './demoStart';
 
-const TICK_MS = 8_000;
 const ROLE_LABEL: Record<DemoRole, string> = { ceo: 'CEO', cfo: 'CFO', cto: 'CTO', compliance: 'Compliance' };
 
 async function demoCall<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -31,14 +32,10 @@ async function demoCall<T>(method: string, path: string, body?: unknown): Promis
 
 export interface DemoState {
   session: DemoSessionView;
-  sim: SimulationStateView | null;
-  events: DemoEvent[];
   busy: boolean;
   setRole(role: DemoRole): Promise<void>;
-  control(action: 'play' | 'pause' | 'speed', speed?: number): Promise<void>;
-  step(): Promise<void>;
+  /** Discards the visitor's changes and starts again from the original company. */
   reset(): Promise<void>;
-  refreshEvents(): Promise<void>;
 }
 
 const DemoContext = createContext<DemoState | null>(null);
@@ -49,10 +46,7 @@ type Phase = { kind: 'loading' } | { kind: 'ready'; session: DemoSessionView } |
 /** Starts (or resumes) the anonymous demo session, then renders the console. */
 export function DemoGate({ children, onSession }: { children: ReactNode; onSession: () => Promise<void> }) {
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
-  const [sim, setSim] = useState<SimulationStateView | null>(null);
-  const [events, setEvents] = useState<DemoEvent[]>([]);
   const [busy, setBusy] = useState(false);
-  const backoff = useRef(0);
   // Keep the latest callback without re-running session bootstrap on every parent render.
   const onSessionRef = useRef(onSession);
   onSessionRef.current = onSession;
@@ -69,8 +63,6 @@ export function DemoGate({ children, onSession }: { children: ReactNode; onSessi
       setDemoCsrf(s.csrfToken);
       step = 'workspace';
       await onSessionRef.current();
-      setSim(await demoCall<SimulationStateView | null>('GET', '/demo/v1/simulation'));
-      setEvents(await demoCall<DemoEvent[]>('GET', '/demo/v1/events?limit=50'));
       setPhase({ kind: 'ready', session: s });
     } catch (e) {
       const failure = startFailure(step, e, attempt);
@@ -97,52 +89,6 @@ export function DemoGate({ children, onSession }: { children: ReactNode; onSessi
     if (e instanceof ApiError && e.status === 401) setPhase({ kind: 'expired' });
     else if (e instanceof ApiError && e.status === 503) setPhase({ kind: 'unavailable', message: e.message });
   }, []);
-
-  const refreshEvents = useCallback(async () => {
-    try {
-      setEvents(await demoCall<DemoEvent[]>('GET', '/demo/v1/events?limit=50'));
-    } catch (e) {
-      handleError(e);
-    }
-  }, [handleError]);
-
-  const playing = sim?.playing ?? false;
-  const ready = phase.kind === 'ready';
-
-  // Tick loop: only while the page is visible and the simulation is playing.
-  useEffect(() => {
-    if (!ready || !playing) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let stopped = false;
-    const schedule = (ms: number) => {
-      timer = setTimeout(run, ms);
-    };
-    const run = async () => {
-      if (stopped) return;
-      if (document.visibilityState !== 'visible') return schedule(TICK_MS);
-      try {
-        const r = await demoCall<{ state: SimulationStateView; newEvents: number; busy: boolean; events: DemoEvent[] }>('POST', '/demo/v1/simulation/tick');
-        setSim(r.state);
-        setEvents(r.events);
-        if (r.newEvents > 0) void dataRefresh.emit();
-        backoff.current = r.busy ? Math.min(backoff.current + 1, 4) : 0;
-      } catch (e) {
-        if (e instanceof ApiError && e.status === 429) backoff.current = Math.min(backoff.current + 1, 4);
-        else handleError(e);
-      }
-      if (!stopped) schedule(TICK_MS * (1 + backoff.current));
-    };
-    schedule(TICK_MS);
-    const onVisible = () => {
-      if (document.visibilityState === 'visible' && timer === undefined) schedule(TICK_MS);
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      stopped = true;
-      if (timer) clearTimeout(timer);
-      document.removeEventListener('visibilitychange', onVisible);
-    };
-  }, [ready, playing, handleError]);
 
   if (phase.kind === 'loading')
     return (
@@ -208,68 +154,54 @@ export function DemoGate({ children, onSession }: { children: ReactNode; onSessi
 
   const state: DemoState = {
     session: phase.session,
-    sim,
-    events,
     busy,
-    refreshEvents,
     setRole: (role) =>
       act(async () => {
         const s = await demoCall<DemoSessionView>('PUT', '/demo/v1/session/role', { role });
         forgetInFlight(); // a read begun as the previous role must not answer the new one
         setPhase({ kind: 'ready', session: s });
         await onSessionRef.current();
-        await refreshEvents();
-      }),
-    control: (action, speed) =>
-      act(async () => {
-        setSim(await demoCall<SimulationStateView>('POST', '/demo/v1/simulation/control', { action, ...(speed ? { speed } : {}) }));
-      }),
-    step: () =>
-      act(async () => {
-        const r = await demoCall<{ state: SimulationStateView; newEvents: number; events: DemoEvent[] }>('POST', '/demo/v1/simulation/step');
-        setSim(r.state);
-        setEvents(r.events);
-        void dataRefresh.emit();
       }),
     reset: () =>
       act(async () => {
         const s = await demoCall<DemoSessionView>('POST', '/demo/v1/session/reset', { confirm: true });
+        setDemoCsrf(s.csrfToken);
         forgetInFlight();
         setPhase({ kind: 'ready', session: s });
-        setSim(await demoCall<SimulationStateView>('GET', '/demo/v1/simulation'));
         await onSessionRef.current();
-        await refreshEvents();
         void dataRefresh.emit();
       }),
   };
   return <DemoContext.Provider value={state}>{children}</DemoContext.Provider>;
 }
 
-function simTime(iso?: string) {
-  if (!iso) return '—';
+/** The fixed date the demo's figures are as of, as a date (never shifted into the reader's timezone). */
+export function asOfText(iso: string): string {
   const d = new Date(iso);
-  return `${d.toISOString().slice(0, 10)} ${d.toISOString().slice(11, 16)} UTC`;
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 }
 
 /**
  * The console's top bar in demo mode: one compact row with the demo marker, the role being viewed,
- * the simulation controls and the demo tools.
+ * the date the figures are as of and the demo tools.
  */
-export function DemoBar({ onTour, onFeed, feedOpen }: { onTour: () => void; onFeed: () => void; feedOpen: boolean }) {
+export function DemoBar({ onTour }: { onTour: () => void }) {
   const demo = useDemo()!;
   const navigate = useNavigate();
   const [confirmReset, setConfirmReset] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { session, sim } = demo;
-  const run = (p: Promise<void>) => p.catch((e: unknown) => setError(e instanceof Error ? e.message : 'request failed'));
+  const { session } = demo;
+  const run = (p: Promise<void>) => {
+    setError(null);
+    return p.catch((e: unknown) => setError(e instanceof Error ? e.message : 'request failed'));
+  };
   return (
     <>
       <header className="app__top" data-testid="demo-bar">
         <div className="app__top-group">
-          <span className="demo-chip" role="status" title={session.banner} data-testid="interactive-demo-banner">
+          <span className="demo-chip">
             <Icon name="flask" size={14} />
             Demo
-            <span className="acp-visually-hidden">: {session.banner}</span>
           </span>
           <span className="demo-persona">
             <Avatar name={session.actor.displayName} size="small" />
@@ -304,48 +236,23 @@ export function DemoBar({ onTour, onFeed, feedOpen }: { onTour: () => void; onFe
           </select>
         </div>
         <div className="app__top-group">
-          <div className="demo-sim" role="group" aria-label="Simulation controls">
-            {sim?.playing ? (
-              <Button size="small" variant="primary" className="acp-btn--icon" onClick={() => run(demo.control('pause'))} disabled={demo.busy} aria-label="Pause" title="Pause" data-testid="sim-pause">
-                <Icon name="pause" size={15} />
-              </Button>
-            ) : (
-              <Button size="small" variant="primary" className="acp-btn--icon" onClick={() => run(demo.control('play'))} disabled={demo.busy || (sim?.eventsRemaining ?? 1) === 0} aria-label="Play" title="Play" data-testid="sim-play">
-                <Icon name="play" size={15} />
-              </Button>
-            )}
-            <Button size="small" variant="ghost" className="acp-btn--icon" onClick={() => run(demo.step())} disabled={demo.busy || sim?.playing} aria-label="Step forward five minutes" title="Step forward five minutes (pause first)" data-testid="sim-step">
-              <Icon name="step" size={15} />
-            </Button>
-            <label htmlFor="demo-speed" className="acp-visually-hidden">
-              Speed
-            </label>
-            <select id="demo-speed" className="acp-select" value={sim?.speed ?? 5} disabled={demo.busy} onChange={(e) => run(demo.control('speed', Number(e.target.value)))} data-testid="sim-speed">
-              {DEMO_SPEEDS.map((v) => (
-                <option key={v} value={v}>
-                  {v}×
-                </option>
-              ))}
-            </select>
-            <span className="demo-clock" data-testid="sim-clock" aria-live="off" title="Simulated time">
-              <Icon name="clock" size={15} />
-              <strong>{simTime(sim?.virtualNow)}</strong>
-            </span>
-          </div>
-          <Button size="small" variant="ghost" onClick={onFeed} aria-expanded={feedOpen} aria-controls="demo-feed" data-testid="feed-toggle">
-            <Icon name="activity" size={15} />
-            Activity
-          </Button>
+          <span className="demo-asof" data-testid="demo-as-of" title="The demo company is fictional. Its figures are fixed as of this date and do not move on their own.">
+            <Icon name="clock" size={15} />
+            Figures as of <strong>{asOfText(session.asOf)}</strong>
+          </span>
           <Button size="small" variant="ghost" onClick={onTour} data-testid="tour-open">
             <Icon name="compass" size={15} />
             Tour
           </Button>
           <Button size="small" variant="ghost" onClick={() => setConfirmReset(true)} data-testid="demo-reset">
             <Icon name="reset" size={15} />
-            Reset
+            Start fresh
           </Button>
         </div>
       </header>
+      <div className="app__banner" role="status" data-testid="interactive-demo-banner">
+        {session.banner}
+      </div>
       {error ? (
         <div className="acp-alert acp-alert--danger demo-error" role="alert">
           <p>{error}</p>
@@ -353,7 +260,7 @@ export function DemoBar({ onTour, onFeed, feedOpen }: { onTour: () => void; onFe
       ) : null}
       <Dialog
         open={confirmReset}
-        title="Reset the demo?"
+        title="Start fresh?"
         onClose={() => setConfirmReset(false)}
         actions={
           <>
@@ -370,7 +277,7 @@ export function DemoBar({ onTour, onFeed, feedOpen }: { onTour: () => void; onFe
                 )
               }
             >
-              Reset
+              Start fresh
             </Button>
           </>
         }
@@ -378,33 +285,6 @@ export function DemoBar({ onTour, onFeed, feedOpen }: { onTour: () => void; onFe
         <p>This discards every change you made and starts again from the original company. Your role is kept.</p>
       </Dialog>
     </>
-  );
-}
-
-/** Live event feed drawer (newest first). */
-export function EventFeed({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const demo = useDemo()!;
-  if (!open) return null;
-  return (
-    <aside id="demo-feed" className="demo-feed acp-card" aria-label="Simulated agent activity" data-testid="demo-feed">
-      <div className="acp-row acp-row--between">
-        <h2>Activity</h2>
-        <Button size="small" variant="ghost" className="acp-btn--icon" onClick={onClose} aria-label="Close activity">
-          <Icon name="x" size={16} />
-        </Button>
-      </div>
-      <ol className="demo-feed__list" aria-live="polite" aria-relevant="additions">
-        {demo.events.length === 0 ? <li className="acp-muted">No activity yet. Press play.</li> : null}
-        {demo.events.map((e) => (
-          <li key={e.eventId} className={`demo-feed__item demo-feed__item--${e.kind.split('.')[0]}`} data-testid="demo-event">
-            <span className="acp-small acp-muted">{simTime(e.virtualAt)}</span>
-            <strong>{e.agentName}</strong>
-            <span>{e.summary}</span>
-            {e.reason ? <span className="acp-small acp-muted">reason: {e.reason.replace(/_/g, ' ')}</span> : null}
-          </li>
-        ))}
-      </ol>
-    </aside>
   );
 }
 
@@ -417,14 +297,14 @@ interface TourStep {
 }
 
 const TOUR: TourStep[] = [
-  { title: 'Suspend an agent (CTO)', role: 'cto', go: '/agents/sales-proposal-assistant', goLabel: 'View as CTO and open the Sales Proposal Assistant', body: 'Use “Suspend” on the agent page. From the next simulated request, new runs and model or tool calls are refused. Work already dispatched may still finish — ACP never claims to stop external processes.' },
-  { title: 'See the business effect (CEO)', role: 'ceo', go: '/overview', goLabel: 'View as CEO', body: 'Let the simulation run, then compare runs and value on the CEO dashboard. Throughput and value from the suspended agent stop accruing; history is kept.' },
-  { title: 'Approve an exact email (Compliance)', role: 'compliance', go: '/approvals', goLabel: 'View as Compliance and open Approvals', body: 'Pending outbound emails wait for a decision on the exact content. Approving dispatches it once (simulated); rejecting or editing policy means nothing is sent.' },
-  { title: 'Tighten a budget (CFO)', role: 'cfo', go: '/policies', goLabel: 'View as CFO and open Policies & budgets', body: 'Edit budgets.md, validate and activate it. Later model calls that would exceed the remaining allowance are refused by an atomic reservation; you will see “budget” denials in Activity.' },
-  { title: 'Reset whenever you like', body: 'Reset restores the original company. Nothing you do here affects anyone else: every visitor has a private workspace.' },
+  { title: 'One place for every AI tool (CEO)', role: 'ceo', go: '/overview', goLabel: 'View as CEO', body: 'The CEO view shows how many AI tools are registered, how many are in use and what benefit Finance has validated. The company and every figure here are fictional.' },
+  { title: 'What an entry holds (CTO)', role: 'cto', go: '/agents', goLabel: 'View as CTO and open Agents', body: 'Each entry names its owners, its purpose, its risk and the models it uses. “Declared” means the details are as entered by the owner: the register is not connected to the tool.' },
+  { title: 'Record a suspension (CTO)', role: 'cto', go: '/agents/sales-proposal-assistant', goLabel: 'View as CTO and open the Sales Proposal Assistant', body: 'Use “Suspend” on the agent page. The decision and its reason are recorded and audited, and you are told plainly that the tool itself still has to be switched off with its provider or owner.' },
+  { title: 'Count only validated benefit (CFO)', role: 'cfo', go: '/finance', goLabel: 'View as CFO and open Finance', body: 'Owners claim benefits. A claim counts towards validated benefit and ROI only after Finance has reviewed it.' },
+  { title: 'Start fresh whenever you like', body: 'Start fresh restores the original company. Nothing you do here affects anyone else: every visitor has a private workspace.' },
 ];
 
-/** Optional, skippable guided tour. It navigates and switches the viewing role only when you click; it never changes settings. */
+/** Optional, skippable guided tour. It navigates and switches the viewing role only when you click; it never changes data. */
 export function Tour({ open, onClose }: { open: boolean; onClose: () => void }) {
   const demo = useDemo()!;
   const navigate = useNavigate();
@@ -443,9 +323,14 @@ export function Tour({ open, onClose }: { open: boolean; onClose: () => void }) 
       {step.go ? (
         <Button
           size="small"
+          disabled={demo.busy}
           onClick={async () => {
-            if (step.role && step.role !== demo.session.role) await demo.setRole(step.role);
-            navigate(step.go!);
+            try {
+              if (step.role && step.role !== demo.session.role) await demo.setRole(step.role);
+              navigate(step.go!);
+            } catch {
+              // The demo gate shows what went wrong (an ended session, for example).
+            }
           }}
         >
           {step.goLabel}
@@ -453,8 +338,7 @@ export function Tour({ open, onClose }: { open: boolean; onClose: () => void }) 
       ) : null}
       {last ? (
         <p className="acp-small">
-          Ready for your own AWS account? <a href={cfg?.installUrl ?? 'https://agentcontrolplane.app/install'}>Installation guide</a> ·{' '}
-          <a href={cfg?.sourceUrl ?? 'https://github.com/AgileProjectsLtd/agent-control-plane'}>Source code</a>
+          <a href={websiteUrl(cfg?.homeUrl)}>Project website</a> · <a href={cfg?.sourceUrl ?? 'https://github.com/AgileProjectsLtd/agent-control-plane'}>Source code</a>
         </p>
       ) : null}
       <div className="acp-row acp-row--between demo-tour__actions">
@@ -475,4 +359,3 @@ export function Tour({ open, onClose }: { open: boolean; onClose: () => void }) 
     </div>
   );
 }
-

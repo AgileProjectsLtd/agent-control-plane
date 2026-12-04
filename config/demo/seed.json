@@ -1,32 +1,5 @@
 {
   "virtualEpoch": "2026-11-30T08:00:00Z",
-  "candidateRelease": {
-    "agentId": "invoice-processing",
-    "fromVersion": "1.0.0",
-    "version": "1.1.0",
-    "summary": "Switches line-item matching to a two-pass extraction that reduces unmatched invoices.",
-    "evaluation": {
-      "passRatePercent": 100,
-      "notes": "Synthetic evaluation evidence: all required cases pass; slightly higher token use per invoice."
-    },
-    "profileOverrides": {
-      "tokens": {
-        "input": [
-          1400,
-          3000
-        ],
-        "output": [
-          250,
-          600
-        ]
-      },
-      "probabilities": {
-        "technical": 98,
-        "functional": 96,
-        "business": 90
-      }
-    }
-  },
   "benefits": [
     {
       "agentId": "sales-proposal-assistant",
@@ -177,14 +150,9 @@
       "createdBy": "grace.whitfield"
     }
   ],
-  "pendingApprovals": {
-    "agentIds": [
-      "sales-proposal-assistant"
-    ]
-  },
   "notes": [
     "All data is fictional and synthetic. The virtual epoch is fixed so every new workspace starts from an identical baseline.",
-    "Historical 30-day activity is seeded through the telemetry import path from the scenario profiles (not hard-coded totals).",
+    "Historical 30-day activity is seeded as daily summaries generated from the scenario profiles (not hard-coded totals).",
     "it-service-desk is deliberately degraded (technical success about 71%).",
     "Working-capital and risk benefits are indicators and must not be counted as P&L benefit."
   ]

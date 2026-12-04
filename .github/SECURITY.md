@@ -11,13 +11,13 @@ days and to agree a disclosure timeline with you. Vulnerability details stay pri
 tests are then added to this repository. There is no bug bounty.
 
 ## Scope and limitations
-Agent Control Plane is self-hosted in your AWS account. Its guarantees are deliberately limited and documented in
-[docs/security.md](../docs/security.md) and [docs/overview.md](../docs/overview.md#coverage-levels), including:
-- It enforces controls only on requests that flow through its gateway and on IAM resources it manages or verifies.
-- The default IAM-managed profile does not prevent arbitrary network egress from agent workloads.
-- It cannot constrain privileged AWS account administrators or unmanaged workloads.
-- Suspension cannot terminate external runtimes or reverse already dispatched actions.
-- Budget limits are application-level admission limits, not an AWS bill cap.
+Agent Control Plane is a register of the AI an organisation uses. Its limits are documented in
+[docs/security.md](../docs/security.md) and [docs/overview.md](../docs/overview.md#coverage-declared-connected-enforced),
+including:
+- It is not connected to any AI tool or provider: it does not prevent, detect or stop anything a tool does.
+- Suspending or retiring an entry records a decision; it does not switch the tool off.
+- A budget is a threshold on recorded spend, not a spending cap.
+- It cannot constrain administrators of the AWS account it runs in, and does not discover unregistered tools.
 - No compliance certification is claimed or implied.
 
 ## Supported versions

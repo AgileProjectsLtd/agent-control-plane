@@ -75,15 +75,9 @@ importers:
 
   infra/cdk:
     dependencies:
-      '@acp/config':
-        specifier: workspace:*
-        version: link:../../packages/config
       '@acp/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@acp/iam-policy-compiler':
-        specifier: workspace:*
-        version: link:../../packages/iam-policy-compiler
       aws-cdk-lib:
         specifier: 2.278.0
         version: 2.278.0(constructs@10.8.1)
@@ -103,40 +97,19 @@ importers:
       '@acp/core':
         specifier: workspace:*
         version: link:../core
-      '@acp/iam-policy-compiler':
-        specifier: workspace:*
-        version: link:../iam-policy-compiler
-      '@aws-sdk/client-bedrock':
-        specifier: 3.1183.0
-        version: 3.1183.0
       '@aws-sdk/client-cognito-identity-provider':
         specifier: 3.1183.0
         version: 3.1183.0
       '@aws-sdk/client-dynamodb':
         specifier: 3.1183.0
         version: 3.1183.0
-      '@aws-sdk/client-iam':
-        specifier: 3.1183.0
-        version: 3.1183.0
-      '@aws-sdk/client-lambda':
-        specifier: 3.1183.0
-        version: 3.1183.0
       '@aws-sdk/client-s3':
-        specifier: 3.1183.0
-        version: 3.1183.0
-      '@aws-sdk/client-sesv2':
-        specifier: 3.1183.0
-        version: 3.1183.0
-      '@aws-sdk/client-sqs':
         specifier: 3.1183.0
         version: 3.1183.0
       '@aws-sdk/lib-dynamodb':
         specifier: 3.1183.0
         version: 3.1183.0(@aws-sdk/client-dynamodb@3.1183.0)
     devDependencies:
-      '@acp/config':
-        specifier: workspace:*
-        version: link:../config
       dynalite:
         specifier: 4.0.0
         version: 4.0.0
@@ -170,15 +143,9 @@ importers:
       '@acp/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@acp/iam-policy-compiler':
-        specifier: workspace:*
-        version: link:../iam-policy-compiler
       '@acp/metrics':
         specifier: workspace:*
         version: link:../metrics
-      '@acp/policy':
-        specifier: workspace:*
-        version: link:../policy
 
   packages/demo:
     dependencies:
@@ -195,31 +162,11 @@ importers:
         specifier: workspace:*
         version: link:../metrics
 
-  packages/iam-policy-compiler:
-    dependencies:
-      '@acp/contracts':
-        specifier: workspace:*
-        version: link:../contracts
-    devDependencies:
-      '@acp/config':
-        specifier: workspace:*
-        version: link:../config
-
   packages/metrics:
     dependencies:
       '@acp/contracts':
         specifier: workspace:*
         version: link:../contracts
-
-  packages/policy:
-    dependencies:
-      '@acp/contracts':
-        specifier: workspace:*
-        version: link:../contracts
-    devDependencies:
-      '@acp/config':
-        specifier: workspace:*
-        version: link:../config
 
   packages/ui:
     devDependencies:
@@ -232,9 +179,6 @@ importers:
 
   scripts:
     dependencies:
-      '@acp/aws-adapters':
-        specifier: workspace:*
-        version: link:../packages/aws-adapters
       '@acp/config':
         specifier: workspace:*
         version: link:../packages/config
@@ -247,34 +191,10 @@ importers:
       '@acp/demo':
         specifier: workspace:*
         version: link:../packages/demo
-      '@aws-sdk/client-bedrock':
-        specifier: 3.1183.0
-        version: 3.1183.0
       '@aws-sdk/client-cloudformation':
         specifier: 3.1183.0
         version: 3.1183.0
-      '@aws-sdk/client-cloudwatch-logs':
-        specifier: 3.1183.0
-        version: 3.1183.0
-      '@aws-sdk/client-cognito-identity-provider':
-        specifier: 3.1183.0
-        version: 3.1183.0
-      '@aws-sdk/client-dynamodb':
-        specifier: 3.1183.0
-        version: 3.1183.0
-      '@aws-sdk/client-iam':
-        specifier: 3.1183.0
-        version: 3.1183.0
       '@aws-sdk/client-lambda':
-        specifier: 3.1183.0
-        version: 3.1183.0
-      '@aws-sdk/client-organizations':
-        specifier: 3.1183.0
-        version: 3.1183.0
-      '@aws-sdk/client-s3':
-        specifier: 3.1183.0
-        version: 3.1183.0
-      '@aws-sdk/client-scheduler':
         specifier: 3.1183.0
         version: 3.1183.0
       '@aws-sdk/client-sts':
@@ -285,22 +205,6 @@ importers:
         version: 3.1183.0
 
   services/aggregates:
-    dependencies:
-      '@acp/aws-adapters':
-        specifier: workspace:*
-        version: link:../../packages/aws-adapters
-      '@acp/contracts':
-        specifier: workspace:*
-        version: link:../../packages/contracts
-      '@acp/core':
-        specifier: workspace:*
-        version: link:../../packages/core
-    devDependencies:
-      '@types/aws-lambda':
-        specifier: 8.10.164
-        version: 8.10.164
-
-  services/approvals:
     dependencies:
       '@acp/aws-adapters':
         specifier: workspace:*
@@ -354,87 +258,7 @@ importers:
         specifier: 8.10.164
         version: 8.10.164
 
-  services/iam-controller:
-    dependencies:
-      '@acp/aws-adapters':
-        specifier: workspace:*
-        version: link:../../packages/aws-adapters
-      '@acp/contracts':
-        specifier: workspace:*
-        version: link:../../packages/contracts
-      '@acp/core':
-        specifier: workspace:*
-        version: link:../../packages/core
-    devDependencies:
-      '@types/aws-lambda':
-        specifier: 8.10.164
-        version: 8.10.164
-
-  services/model-permits:
-    dependencies:
-      '@acp/aws-adapters':
-        specifier: workspace:*
-        version: link:../../packages/aws-adapters
-      '@acp/contracts':
-        specifier: workspace:*
-        version: link:../../packages/contracts
-      '@acp/core':
-        specifier: workspace:*
-        version: link:../../packages/core
-    devDependencies:
-      '@types/aws-lambda':
-        specifier: 8.10.164
-        version: 8.10.164
-
   services/reporting-api:
-    dependencies:
-      '@acp/aws-adapters':
-        specifier: workspace:*
-        version: link:../../packages/aws-adapters
-      '@acp/contracts':
-        specifier: workspace:*
-        version: link:../../packages/contracts
-      '@acp/core':
-        specifier: workspace:*
-        version: link:../../packages/core
-    devDependencies:
-      '@types/aws-lambda':
-        specifier: 8.10.164
-        version: 8.10.164
-
-  services/run-api:
-    dependencies:
-      '@acp/aws-adapters':
-        specifier: workspace:*
-        version: link:../../packages/aws-adapters
-      '@acp/contracts':
-        specifier: workspace:*
-        version: link:../../packages/contracts
-      '@acp/core':
-        specifier: workspace:*
-        version: link:../../packages/core
-    devDependencies:
-      '@types/aws-lambda':
-        specifier: 8.10.164
-        version: 8.10.164
-
-  services/telemetry:
-    dependencies:
-      '@acp/aws-adapters':
-        specifier: workspace:*
-        version: link:../../packages/aws-adapters
-      '@acp/contracts':
-        specifier: workspace:*
-        version: link:../../packages/contracts
-      '@acp/core':
-        specifier: workspace:*
-        version: link:../../packages/core
-    devDependencies:
-      '@types/aws-lambda':
-        specifier: 8.10.164
-        version: 8.10.164
-
-  services/tool-gateway:
     dependencies:
       '@acp/aws-adapters':
         specifier: workspace:*
@@ -452,9 +276,6 @@ importers:
 
   tests:
     dependencies:
-      '@acp/aws-adapters':
-        specifier: workspace:*
-        version: link:../packages/aws-adapters
       '@acp/config':
         specifier: workspace:*
         version: link:../packages/config
@@ -464,21 +285,6 @@ importers:
       '@acp/core':
         specifier: workspace:*
         version: link:../packages/core
-      '@acp/iam-policy-compiler':
-        specifier: workspace:*
-        version: link:../packages/iam-policy-compiler
-      '@acp/metrics':
-        specifier: workspace:*
-        version: link:../packages/metrics
-      '@acp/policy':
-        specifier: workspace:*
-        version: link:../packages/policy
-      '@aws-sdk/client-cloudformation':
-        specifier: 3.1183.0
-        version: 3.1183.0
-      '@aws-sdk/client-lambda':
-        specifier: 3.1183.0
-        version: 3.1183.0
       yaml:
         specifier: 2.9.1
         version: 2.9.1
@@ -506,16 +312,8 @@ packages:
     resolution: {integrity: sha512-J2L1/AdkQOyAEt440r+U4vdh3UcyDk+ybwGd0hWLTNCbS+t2TykGcp3/tNK2H8zHjIzsrsF2B/5YiGCt5tl5yA==}
     engines: {node: '>=20.0.0'}
 
-  '@aws-sdk/client-bedrock@3.1183.0':
-    resolution: {integrity: sha512-JwIeYeFiTUAjlvtqunHvEAns6C1yjhHI5obSqBo/VohYTXAUoqd9kyCepVa/S7n3LtPMJ0j5uB1MqmXyuFn1DQ==}
-    engines: {node: '>=20.0.0'}
-
   '@aws-sdk/client-cloudformation@3.1183.0':
     resolution: {integrity: sha512-TD1JWxc3yAKm0ilA9dySrV02DsSZQmSOW3XPYHSTA/arZr4FQFbewrFoa4efN4I2rG3RZaCjdsqL5qcROQr5Sw==}
-    engines: {node: '>=20.0.0'}
-
-  '@aws-sdk/client-cloudwatch-logs@3.1183.0':
-    resolution: {integrity: sha512-6Ru6uOfi2hKetqwvHubW4TfmXplFqW9JMmUnIxYD55Xu0WKjIXTAEw4pz+jZqmHwFmNyTsWFZ1ZgTZ2ipkMGXQ==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/client-cognito-identity-provider@3.1183.0':
@@ -526,32 +324,12 @@ packages:
     resolution: {integrity: sha512-2EhJiJpTwyF3oe9p/JfD1fL4JcPuVCvdxFyQwMmxKPxsErhw/BVZ5XZzJFpqBdJA4vWEofMqwWkTSEgWqKlP9Q==}
     engines: {node: '>=20.0.0'}
 
-  '@aws-sdk/client-iam@3.1183.0':
-    resolution: {integrity: sha512-CO4WqnT59UmEkR47E4p8Npy9/y8/rZutC2OtFs3dv+u/+nwojlYxP4h1Yho91rb4haP4J5e9JwmMpW+lNl4g/A==}
-    engines: {node: '>=20.0.0'}
-
   '@aws-sdk/client-lambda@3.1183.0':
     resolution: {integrity: sha512-CfVDCn3ck9QjT++NRm+u4L3ZUlqlcCTH5tBGmHlhSqkq7w0MoYKllJYSiavrVHRWHN86/N6my0UEF//4h8hEAg==}
     engines: {node: '>=20.0.0'}
 
-  '@aws-sdk/client-organizations@3.1183.0':
-    resolution: {integrity: sha512-SbRpUWdb66UWPraaw6q1MQPZrUv76Sjbyt7WDxjtNqGuYrJ/OB/3sy3AgcA9bQvTZWOcQfOwwJ7qOpY2LlaMhg==}
-    engines: {node: '>=20.0.0'}
-
   '@aws-sdk/client-s3@3.1183.0':
     resolution: {integrity: sha512-xKt74HAAMmqsQxLZVkQTwH55+ctLWsrpoKp05SPM2ZEBK5s3splXrUUQlwBpM+KMlxk1JktPdMy3e4N2rGz49A==}
-    engines: {node: '>=20.0.0'}
-
-  '@aws-sdk/client-scheduler@3.1183.0':
-    resolution: {integrity: sha512-RmhRMQZvhdc7zVeuZrHKPfSAIANS4MSdLE4UznZKqmEg+kfNLRt3E2wccaLm7Srd+C/h7KJUbx/vON97uUY+pQ==}
-    engines: {node: '>=20.0.0'}
-
-  '@aws-sdk/client-sesv2@3.1183.0':
-    resolution: {integrity: sha512-ytUa5HMIlD+vr+k27ZEVx/na4f0SGvWZpiEB9bJQeSqPmC4exL5rsVtgQZUd0hPrpOIB5zgRPmOtsnVvOv+GUQ==}
-    engines: {node: '>=20.0.0'}
-
-  '@aws-sdk/client-sqs@3.1183.0':
-    resolution: {integrity: sha512-lgRsRhBWbpDYNxoBAUhFW5L90FpXi00tjoU3ItcsJkNPhnmO3SIsinqKQJ1RVTJWytT9fmCrH4Bz8Qin6Y45OQ==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/client-sts@3.1183.0':
@@ -624,10 +402,6 @@ packages:
     resolution: {integrity: sha512-HNN7mJUSPXxXpbyPwp3wx0dtIJSbUF3iHuoHVNHObMCN2/txIpg9JsJ/V2vroPGXSSqNImEaZkDfGJFqffSX6g==}
     engines: {node: '>=20.0.0'}
 
-  '@aws-sdk/middleware-sdk-sqs@3.972.51':
-    resolution: {integrity: sha512-9mAPZHojvL3WtvM9XRreCbtusmCtYyclQmJ3drmDckFOWsadoE9tKetcwQQ6K1FFdDc7XBfcRioNwNVLzDasDw==}
-    engines: {node: '>=20.0.0'}
-
   '@aws-sdk/nested-clients@3.998.5':
     resolution: {integrity: sha512-9w5mkwVLOuGqlJkPR1uhod6ZP+TOtaxrKtvK2pY9G/+FEx0e8wYRLIDeg30dYQjFDx27jHGSzEA+OaMqxeyTPg==}
     engines: {node: '>=20.0.0'}
@@ -638,10 +412,6 @@ packages:
 
   '@aws-sdk/token-providers@3.1177.0':
     resolution: {integrity: sha512-KFQ/2YqE7OIGNu05hys6y9ZUyoNxxLJVHM7NCvjfyjV0Mki0u0Euwjduj5M/HMurdbZJfBV0NjMNQQkGlJEQqg==}
-    engines: {node: '>=20.0.0'}
-
-  '@aws-sdk/token-providers@3.1183.0':
-    resolution: {integrity: sha512-3FjbYLLXQoCLFOVuNYGdwUNQvFB61ta5P/ErtBK8TNyf4K2rdBKnN1oO6a/1Pnq8wrV9UL5a3eDOzkwwcOxq+Q==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/types@3.975.1':
@@ -1988,30 +1758,7 @@ snapshots:
       '@smithy/types': 4.20.0
       tslib: 2.9.1
 
-  '@aws-sdk/client-bedrock@3.1183.0':
-    dependencies:
-      '@aws-sdk/core': 3.981.2
-      '@aws-sdk/credential-provider-node': 3.972.100
-      '@aws-sdk/token-providers': 3.1183.0
-      '@aws-sdk/types': 3.975.1
-      '@smithy/core': 3.41.1
-      '@smithy/fetch-http-handler': 5.8.1
-      '@smithy/node-http-handler': 4.14.2
-      '@smithy/types': 4.20.0
-      tslib: 2.9.1
-
   '@aws-sdk/client-cloudformation@3.1183.0':
-    dependencies:
-      '@aws-sdk/core': 3.981.2
-      '@aws-sdk/credential-provider-node': 3.972.100
-      '@aws-sdk/types': 3.975.1
-      '@smithy/core': 3.41.1
-      '@smithy/fetch-http-handler': 5.8.1
-      '@smithy/node-http-handler': 4.14.2
-      '@smithy/types': 4.20.0
-      tslib: 2.9.1
-
-  '@aws-sdk/client-cloudwatch-logs@3.1183.0':
     dependencies:
       '@aws-sdk/core': 3.981.2
       '@aws-sdk/credential-provider-node': 3.972.100
@@ -2046,29 +1793,7 @@ snapshots:
       '@smithy/types': 4.20.0
       tslib: 2.9.1
 
-  '@aws-sdk/client-iam@3.1183.0':
-    dependencies:
-      '@aws-sdk/core': 3.981.2
-      '@aws-sdk/credential-provider-node': 3.972.100
-      '@aws-sdk/types': 3.975.1
-      '@smithy/core': 3.41.1
-      '@smithy/fetch-http-handler': 5.8.1
-      '@smithy/node-http-handler': 4.14.2
-      '@smithy/types': 4.20.0
-      tslib: 2.9.1
-
   '@aws-sdk/client-lambda@3.1183.0':
-    dependencies:
-      '@aws-sdk/core': 3.981.2
-      '@aws-sdk/credential-provider-node': 3.972.100
-      '@aws-sdk/types': 3.975.1
-      '@smithy/core': 3.41.1
-      '@smithy/fetch-http-handler': 5.8.1
-      '@smithy/node-http-handler': 4.14.2
-      '@smithy/types': 4.20.0
-      tslib: 2.9.1
-
-  '@aws-sdk/client-organizations@3.1183.0':
     dependencies:
       '@aws-sdk/core': 3.981.2
       '@aws-sdk/credential-provider-node': 3.972.100
@@ -2086,41 +1811,6 @@ snapshots:
       '@aws-sdk/credential-provider-node': 3.972.100
       '@aws-sdk/middleware-sdk-s3': 3.972.92
       '@aws-sdk/signature-v4-multi-region': 3.996.52
-      '@aws-sdk/types': 3.975.1
-      '@smithy/core': 3.41.1
-      '@smithy/fetch-http-handler': 5.8.1
-      '@smithy/node-http-handler': 4.14.2
-      '@smithy/types': 4.20.0
-      tslib: 2.9.1
-
-  '@aws-sdk/client-scheduler@3.1183.0':
-    dependencies:
-      '@aws-sdk/core': 3.981.2
-      '@aws-sdk/credential-provider-node': 3.972.100
-      '@aws-sdk/types': 3.975.1
-      '@smithy/core': 3.41.1
-      '@smithy/fetch-http-handler': 5.8.1
-      '@smithy/node-http-handler': 4.14.2
-      '@smithy/types': 4.20.0
-      tslib: 2.9.1
-
-  '@aws-sdk/client-sesv2@3.1183.0':
-    dependencies:
-      '@aws-sdk/core': 3.981.2
-      '@aws-sdk/credential-provider-node': 3.972.100
-      '@aws-sdk/signature-v4-multi-region': 3.996.52
-      '@aws-sdk/types': 3.975.1
-      '@smithy/core': 3.41.1
-      '@smithy/fetch-http-handler': 5.8.1
-      '@smithy/node-http-handler': 4.14.2
-      '@smithy/types': 4.20.0
-      tslib: 2.9.1
-
-  '@aws-sdk/client-sqs@3.1183.0':
-    dependencies:
-      '@aws-sdk/core': 3.981.2
-      '@aws-sdk/credential-provider-node': 3.972.100
-      '@aws-sdk/middleware-sdk-sqs': 3.972.51
       '@aws-sdk/types': 3.975.1
       '@smithy/core': 3.41.1
       '@smithy/fetch-http-handler': 5.8.1
@@ -2300,13 +1990,6 @@ snapshots:
       '@smithy/types': 4.20.0
       tslib: 2.9.1
 
-  '@aws-sdk/middleware-sdk-sqs@3.972.51':
-    dependencies:
-      '@aws-sdk/types': 3.975.1
-      '@smithy/core': 3.41.1
-      '@smithy/types': 4.20.0
-      tslib: 2.9.1
-
   '@aws-sdk/nested-clients@3.998.5':
     dependencies:
       '@aws-sdk/core': 3.981.2
@@ -2326,15 +2009,6 @@ snapshots:
       tslib: 2.9.1
 
   '@aws-sdk/token-providers@3.1177.0':
-    dependencies:
-      '@aws-sdk/core': 3.981.2
-      '@aws-sdk/nested-clients': 3.998.5
-      '@aws-sdk/types': 3.975.1
-      '@smithy/core': 3.41.1
-      '@smithy/types': 4.20.0
-      tslib: 2.9.1
-
-  '@aws-sdk/token-providers@3.1183.0':
     dependencies:
       '@aws-sdk/core': 3.981.2
       '@aws-sdk/nested-clients': 3.998.5

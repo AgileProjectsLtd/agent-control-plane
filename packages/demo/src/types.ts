@@ -32,9 +32,9 @@ export interface DemoAppOptions {
   secureCookies: boolean;
   /** Cookie path for path-prefix hosting, e.g. "/demo" (default "/"). Must match ^/[A-Za-z0-9/_-]*$. */
   cookiePath?: string;
-  /** Operator kill switch: when true, no new sessions and no ticks (read-only for existing sessions). */
+  /** Operator kill switch: when true, no new sessions and no requests beyond reading the session. */
   killSwitch?: () => Promise<boolean> | boolean;
   limits?: Partial<typeof import('@acp/contracts').DEMO_LIMITS>;
-  /** Real clock (sessions, expiry, rate limits). Simulated time is per workspace. */
+  /** Real clock (sessions, expiry, rate limits). Workspace figures use the fixed baseline date. */
   now?: () => Date;
 }

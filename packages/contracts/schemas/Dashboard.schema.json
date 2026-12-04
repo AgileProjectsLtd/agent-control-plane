@@ -93,8 +93,7 @@
               "agent",
               "business_unit",
               "model",
-              "stage",
-              "reason"
+              "stage"
             ]
           },
           "limit": {

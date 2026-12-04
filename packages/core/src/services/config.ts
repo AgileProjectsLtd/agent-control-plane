@@ -8,14 +8,9 @@ import {
   type ConfigManifest,
   type DashboardDocument,
   type DeploymentSettingsDocument,
-  type EvaluationTemplateDocument,
   type ModelCatalogueDocument,
   type OrganisationDocument,
-  type PermissionsBoundaryDocument,
-  type PolicySetDocument,
   type RolesDocument,
-  type ToolCatalogueDocument,
-  type AgentPermissionsDocument,
   type ValidationIssue,
   type ConfigKind,
 } from '@acp/contracts';
@@ -36,14 +31,9 @@ export interface ActiveConfig {
   documents: Map<string, ValidatedDocument>;
   organisation: OrganisationDocument;
   models: ModelCatalogueDocument;
-  tools: ToolCatalogueDocument;
   budgets: BudgetsDocument;
   roles: RolesDocument;
   deployment: DeploymentSettingsDocument;
-  boundary: PermissionsBoundaryDocument;
-  policies: PolicySetDocument[];
-  permissions(id: string): AgentPermissionsDocument | undefined;
-  evaluation(id: string): EvaluationTemplateDocument | undefined;
   dashboard(id: string): DashboardDocument | undefined;
 }
 
@@ -100,21 +90,15 @@ function buildActive(manifest: ConfigManifest, documents: Map<string, ValidatedD
     if (!d) throw new AcpError('config_unavailable', `active configuration lacks ${id}`);
     return d.data as T;
   };
-  const policies = [...documents.values()].filter((d) => d.kind === 'PolicySet').map((d) => d.data as unknown as PolicySetDocument);
   return {
     revision: manifest.revision,
     manifest,
     documents,
     organisation: req('organisation'),
     models: req('models'),
-    tools: req('tools'),
     budgets: req('budgets'),
     roles: req('roles'),
     deployment: req('deployment'),
-    boundary: req('permissions-boundary'),
-    policies,
-    permissions: (id) => documents.get(`permissions.${id}`)?.data as AgentPermissionsDocument | undefined,
-    evaluation: (id) => documents.get(`evaluation.${id}`)?.data as EvaluationTemplateDocument | undefined,
     dashboard: (id) => documents.get(`dashboard.${id}`)?.data as DashboardDocument | undefined,
   };
 }
@@ -158,7 +142,6 @@ export async function uploadRevision(
   const doc = result.document;
   if (opts.expectedDocId && doc.docId !== opts.expectedDocId) throw invalid(`document id ${doc.docId} does not match ${opts.expectedDocId}`);
   if (doc.kind === 'AgentCard' && !opts.allowAgentCard) throw invalid('Agent Cards are managed through the agent registry API');
-  if (doc.kind === 'Release') throw invalid('Release documents are created through the release API');
   return retryOnConflict(
     async () => {
       const head = await ctx.store.get('config', `DOC#${doc.docId}`, 'HEAD');
@@ -275,7 +258,7 @@ export async function validateCandidates(ctx: AppContext, candidates: Activation
   const changedKinds = new Set<ConfigKind>();
   for (const c of candidates) {
     const { doc, markdown } = await loadRevision(ctx, c.docId, c.revision);
-    if (doc.kind === 'AgentCard' || doc.kind === 'Release') {
+    if (doc.kind === 'AgentCard') {
       issues.push({ path: c.docId, message: `${doc.kind} documents are not activated through the configuration manifest`, severity: 'error' });
       continue;
     }
@@ -291,16 +274,12 @@ export async function validateCandidates(ctx: AppContext, candidates: Activation
   const affected = new Set<string>();
   const summary: string[] = [];
   for (const kind of changedKinds) {
-    if (kind === 'PolicySet' || kind === 'Budgets' || kind === 'Organisation' || kind === 'DeploymentSettings' || kind === 'PermissionsBoundary') {
+    if (kind === 'Budgets' || kind === 'Organisation' || kind === 'DeploymentSettings') {
       cards.forEach((c) => affected.add(c.id));
-      summary.push(`${kind} change applies to all registered agents in scope; future coverage is not guaranteed by preview`);
-    } else if (kind === 'ModelCatalogue' || kind === 'ToolCatalogue') {
-      const field = kind === 'ModelCatalogue' ? 'modelRefs' : 'toolRefs';
-      cards.forEach((c) => (c[field] as string[]).length && affected.add(c.id));
+      summary.push(`${kind} change applies to all registered agents in scope`);
+    } else if (kind === 'ModelCatalogue') {
+      cards.forEach((c) => c.modelRefs.length && affected.add(c.id));
       summary.push(`${kind} change affects agents referencing catalogue entries`);
-    } else if (kind === 'AgentPermissions') {
-      cards.filter((c) => candidates.some((x) => x.docId === `permissions.${c.permissionsRef}`)).forEach((c) => affected.add(c.id));
-      summary.push('Permissions change requires an explicit IAM apply per stage; reconciliation will report drift until applied');
     } else summary.push(`${kind} change`);
   }
   return { valid: !issues.some((i) => i.severity === 'error'), issues, impact: { affectedAgents: [...affected].sort(), summary }, diff };
@@ -348,7 +327,7 @@ export async function activate(
       outcome: 'success',
       beforeHash: ch.beforeHash,
       afterHash: ch.afterHash,
-      policyRevision: revision,
+      configRevision: revision,
       requestId: opts.requestId,
       reason: opts.reason,
     });
@@ -388,9 +367,8 @@ export async function exportActive(ctx: AppContext): Promise<Array<{ docId: stri
   return out;
 }
 
-export function activationPermissionFor(docId: string): 'config.activate.policy' | 'config.activate.budget' | 'config.activate.models' | null {
+export function activationPermissionFor(docId: string): 'config.activate.budget' | 'config.activate.models' | null {
   const kind = kindForDocId(docId);
-  if (kind === 'PolicySet') return 'config.activate.policy';
   if (kind === 'Budgets') return 'config.activate.budget';
   if (kind === 'ModelCatalogue') return 'config.activate.models';
   return null;

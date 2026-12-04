@@ -1,18 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
-// LOCAL DEMO SERVER ONLY. Runs Agent Control Plane in-process on an in-memory store with
-// simulated AWS adapters. Human identity is taken from the `x-acp-dev-user` header and
-// workload identity from `x-acp-dev-role-arn`; this is NOT authentication and is never
+// LOCAL DEMO SERVER ONLY. Runs Agent Control Plane in-process on an in-memory store. Human
+// identity is taken from the `x-acp-dev-user` header; this is NOT authentication and is never
 // deployed. AWS deployments take identity exclusively from API Gateway authorizers.
 import { execFileSync } from 'node:child_process';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, normalize, resolve } from 'node:path';
-import { InMemoryBlobStore, InMemoryTableStore, consoleLogger, reportingService, type HttpRequest } from '@acp/core';
+import { InMemoryBlobStore, InMemoryTableStore, consoleLogger, importService, reportingService, type HttpRequest } from '@acp/core';
 import { createDemoApp, loadDemoContent, type DemoApp } from '@acp/demo';
-import { createHarness, DEMO_USERS, REPO_ROOT, workloadFromRoleArn, type Harness } from './harness';
-import { agentCardMarkdown, expectStatus, externalAgentRun, governedReleaseScenario } from './scenario';
+import { createHarness, DEMO_USERS, REPO_ROOT, type Harness } from './harness';
+import { agentCardMarkdown, expectStatus, registerActiveAgent } from './scenario';
 
-export const LOCAL_LABEL = 'LOCAL DEMO SERVER — in-memory store, simulated AWS, header-based identity (not authentication). Never use in production.';
+export const LOCAL_LABEL = 'LOCAL DEMO SERVER — in-memory store, header-based identity (not authentication). Never use in production.';
 
 const STATIC_ROOT = join(REPO_ROOT, 'apps', 'console', 'dist');
 const MIME: Record<string, string> = {
@@ -117,34 +116,27 @@ export async function seedDemo(h: Harness): Promise<void> {
     200,
     'activate demo mode',
   );
-  // (b) governed release + simulated external runs.
-  const s = await governedReleaseScenario(h);
-  const runs = [];
-  for (let i = 1; i <= 3; i++) runs.push(await externalAgentRun(h, s.prodRoleArn, s.prodRoleId, `demo-task-${i}`));
-  const approver = h.as('approver');
-  const first = runs[0]!;
-  const ap = await approver.get(`/api/v1/approvals/${first.approvalId}`);
-  expectStatus(await approver.post(`/api/v1/approvals/${first.approvalId}/decision`, { decision: 'approve', payloadHash: ap.body.data.payloadHash, comment: 'Demo approval' }), 200, 'approve demo email');
-  const agent = h.role(s.prodRoleArn, s.prodRoleId);
-  for (const [i, r] of runs.entries()) {
-    expectStatus(await agent.post(`/agent/v1/runs/${r.runId}/outcomes`, { outcomeId: `outcome-${i}`, type: 'reviewed_invoice_accepted', success: i !== 2 }), 201, 'outcome');
-    expectStatus(await agent.post(`/agent/v1/runs/${r.runId}/complete`, { technicalStatus: i === 2 ? 'failed' : 'succeeded', functionalStatus: i === 2 ? 'failed' : 'passed' }), 200, 'complete run');
+  // (b) one entry in use, with a week of clearly labelled synthetic activity summaries.
+  const agentId = await registerActiveAgent(h);
+  for (let d = 7; d >= 1; d--) {
+    const day = new Date(Date.now() - d * 86400_000).toISOString().slice(0, 10);
+    await importService.importDailySummary(h.ctx, {
+      agentId,
+      businessUnitId: 'finance',
+      stage: 'production',
+      day,
+      source: 'synthetic-demo',
+      runs: { started: 20 + d, succeeded: 18 + d, failed: 2, cancelled: 0, withIntervention: 3 },
+      functional: { evaluated: 18 + d, passed: 16 + d },
+      business: { verified: 18 + d, success: 12 + d },
+      usage: { modelCalls: 40 + 2 * d, inputTokens: 40_000 + 1000 * d, outputTokens: 9_000 + 200 * d, costMicroUsd: 0, modelRef: 'demo-model' },
+    });
   }
-  // One sandbox run left running so the workspace shows an active run.
-  // A new candidate under sandbox test, with one sandbox run still running.
-  expectStatus(
-    await h.as('owner').post(`/api/v1/agents/${s.agentId}/versions`, { version: '1.1.0', artifactDigest: 'b'.repeat(64), sourceCommit: 'def5678' }),
-    201,
-    'create candidate 1.1.0',
-  );
-  expectStatus(await h.as('owner').post(`/api/v1/agents/${s.agentId}/versions/1.1.0/test`), 200, 'request sandbox test');
-  const sbx = h.role(s.sandboxRoleArn, s.sandboxRoleId);
-  expectStatus(await sbx.post('/agent/v1/runs', { idempotencyKey: 'demo-sandbox-run' }), [200, 201], 'sandbox run');
   // Benefits: one monetary (validated), one capacity claim pending review.
   const today = new Date().toISOString().slice(0, 10);
   const monthStart = `${today.slice(0, 7)}-01`;
   const b1 = expectStatus(
-    await h.as('owner').post(`/api/v1/agents/${s.agentId}/benefits`, {
+    await h.as('owner').post(`/api/v1/agents/${agentId}/benefits`, {
       type: 'realised_cost_saving',
       periodStart: monthStart,
       periodEnd: today,
@@ -160,7 +152,7 @@ export async function seedDemo(h: Harness): Promise<void> {
   ) as any;
   expectStatus(await h.as('cfo').post(`/api/v1/benefits/${b1.data.benefitId}/validate`, { decision: 'approve', comment: 'Demo validation' }), 200, 'validate benefit');
   expectStatus(
-    await h.as('owner').post(`/api/v1/agents/${s.agentId}/benefits`, {
+    await h.as('owner').post(`/api/v1/agents/${agentId}/benefits`, {
       type: 'capacity_released',
       periodStart: monthStart,
       periodEnd: today,
@@ -175,14 +167,12 @@ export async function seedDemo(h: Harness): Promise<void> {
     'benefit 2',
   );
   // A second, draft-only agent in another business unit.
-  const draft = agentCardMarkdown({ id: 'ops-triage', businessUnitId: 'operations' })
-    .replace('name: Invoice Review Agent', 'name: Operations Triage Agent (demo)')
-    .replace('permissionsRef: invoice-review-permissions\n', '');
+  const draft = agentCardMarkdown({ id: 'ops-triage', businessUnitId: 'operations', name: 'Operations Triage Agent (demo)' });
   expectStatus(await h.as('owner').post('/api/v1/agents', { markdown: draft }), 201, 'register draft agent');
   await reportingService.runAggregation(h.ctx);
 }
 
-export const INTERACTIVE_LABEL = 'LOCAL INTERACTIVE DEMO — in-memory store, fictional company, simulated agents and costs; plain HTTP for localhost only. Never use in production.';
+export const INTERACTIVE_LABEL = 'LOCAL INTERACTIVE DEMO — in-memory store, fictional company and figures; plain HTTP for localhost only. Never use in production.';
 
 function releaseInfo(): { version: string; sourceCommit: string | null } {
   const version = (JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')) as { version: string }).version;
@@ -234,7 +224,7 @@ async function startInteractiveDemo(opts: DevServerOptions) {
         json(res, 200, { data: { local: false } }); // not the single-tenant local server
         return;
       }
-      if (path.startsWith('/local/') || path.startsWith('/agent/') || path.startsWith('/deploy/')) {
+      if (path.startsWith('/local/')) {
         json(res, 404, { error: { code: 'not_found', message: 'route not found', retryable: false } });
         return;
       }
@@ -296,7 +286,7 @@ export async function startDevServer(opts: DevServerOptions) {
         json(res, 200, { mode: 'local', apiUrl: '' });
         return;
       }
-      if (path.startsWith('/api/') || path.startsWith('/agent/') || path.startsWith('/deploy/')) {
+      if (path.startsWith('/api/')) {
         const rawBody = req.method === 'GET' || req.method === 'HEAD' ? undefined : await readBody(req);
         const request: HttpRequest = {
           method: req.method ?? 'GET',
@@ -305,21 +295,9 @@ export async function startDevServer(opts: DevServerOptions) {
           headers: {},
           rawBody: rawBody || undefined,
         };
-        if (path.startsWith('/api/')) {
-          const userId = String(req.headers['x-acp-dev-user'] ?? '');
-          const u = h.ctx.directory.users.get(userId);
-          if (u) request.claims = { sub: u.userId, username: u.userId, email: u.email, token_use: 'access', groups: u.groups };
-        } else {
-          const roleArn = String(req.headers['x-acp-dev-role-arn'] ?? '');
-          if (roleArn) {
-            try {
-              const roleId = req.headers['x-acp-dev-role-id'] ? String(req.headers['x-acp-dev-role-id']) : undefined;
-              request.workload = workloadFromRoleArn(roleArn, roleId);
-            } catch {
-              // leave unauthenticated
-            }
-          }
-        }
+        const userId = String(req.headers['x-acp-dev-user'] ?? '');
+        const u = h.ctx.directory.users.get(userId);
+        if (u) request.claims = { sub: u.userId, username: u.userId, email: u.email, token_use: 'access', groups: u.groups };
         const out = await h.handle(request);
         send(res, out.status, { ...out.headers, 'x-acp-local-demo': 'true' }, out.body);
         return;

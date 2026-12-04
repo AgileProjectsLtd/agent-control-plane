@@ -119,10 +119,9 @@ models:
 ---
 # Models (fictional)
 
-Every model in this catalogue is **fictional** and served by the synthetic demo provider: no real inference is
-performed and no real provider is called. Names, developers and jurisdictions are invented. Jurisdiction codes `XA`,
-`XB` and `XC` are user-assigned placeholder codes, not real countries; `unknown` means the origin is not known and never
-satisfies a policy that requires a known origin.
+Every model in this catalogue is **fictional**: no real provider is called. Names, developers and jurisdictions are
+invented. Jurisdiction codes `XA`, `XB` and `XC` are user-assigned placeholder codes, not real countries; `unknown`
+means the origin is not known.
 
 **Prices are simulated.** They are plausible-looking integers in micro-USD per million tokens so that budgets, cost per
-run and ROI calculations can be demonstrated. They are not any vendor's real prices.
+run and ROI calculations can be shown. They are not any vendor's real prices.

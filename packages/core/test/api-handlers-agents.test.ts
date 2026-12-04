@@ -1,19 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
-// Route-handler tests for the agent registry, bindings, versions, lifecycle and permissions routes,
-// driven through the in-process router with simulated identities (not AWS evidence).
+// Route-handler tests for the register and lifecycle routes, driven through the in-process
+// router with simulated identities (not AWS evidence).
 import { beforeAll, describe, expect, it } from 'vitest';
-import { createLocalContext, createRouter, handlers, seedFromDirectory } from '@acp/core';
-import { DEFAULTS_DIR } from '../../../scripts/local/harness';
-import { activeMarkdown, addScopedUsers, agentCardMarkdown, createHarness, extraCard, type Harness } from './api-fixtures';
+import { importService, lifecycleService } from '@acp/core';
+import { activeMarkdown, addScopedUsers, agentCardMarkdown, createHarness, summary, type Harness } from './api-fixtures';
 
-/** Three agents in three business units with different owners and names. */
+/** Three draft agents in three business units with different owners and names. */
 async function registryHarness(): Promise<Harness> {
   const h = await createHarness();
   await addScopedUsers(h);
   expect((await h.as('owner').post('/api/v1/agents', { markdown: agentCardMarkdown() })).status).toBe(201);
-  const ops = await h.as('cto').post('/api/v1/agents', { markdown: extraCard('ops-bot', { businessUnitId: 'operations', businessOwner: 'techowner', technicalOwner: 'owner' }) });
+  const ops = await h.as('cto').post('/api/v1/agents', { markdown: agentCardMarkdown({ id: 'ops-bot', businessUnitId: 'operations', businessOwner: 'techowner', technicalOwner: 'owner' }) });
   expect(ops.status, ops.text).toBe(201);
-  const alpha = extraCard('alpha-agent', { businessUnitId: 'technology', businessOwner: 'cto', technicalOwner: 'cto' }).replace('name: Invoice Review Agent', 'name: Alpha Helper');
+  const alpha = agentCardMarkdown({ id: 'alpha-agent', name: 'Alpha Helper', businessUnitId: 'technology', businessOwner: 'cto', technicalOwner: 'cto' });
   expect((await h.as('cto').post('/api/v1/agents', { markdown: alpha })).status).toBe(201);
   return h;
 }
@@ -33,7 +32,9 @@ describe('GET /api/v1/agents filters and pagination', () => {
     expect(ids(r)).toEqual(['alpha-agent', 'invoice-review', 'ops-bot']);
     expect(r.body.meta).toMatchObject({ count: 3, total: 3 });
     expect(r.body.meta.nextCursor).toBeUndefined();
-    expect(r.body.data[0].coverage.overall).toBe('unverified');
+    expect(r.body.data[0]).toMatchObject({ agentId: 'alpha-agent', name: 'Alpha Helper', state: 'draft', coverage: 'declared', modelRefs: ['demo-model'] });
+    // Storage keys and internal fields never leave the API.
+    for (const k of ['pk', 'sk', 'gsi1pk', 'gsi1sk', 'createdBy', 'previousState', 'suspendedAt']) expect(r.body.data[2]).not.toHaveProperty(k);
   });
 
   it('filters by state, business unit, owner, model, search and coverage', async () => {
@@ -47,10 +48,16 @@ describe('GET /api/v1/agents filters and pagination', () => {
     expect(ids(await cto.get('/api/v1/agents?model=primary-model'))).toEqual([]);
     expect(ids(await cto.get('/api/v1/agents?search=OPS-'))).toEqual(['ops-bot']);
     expect(ids(await cto.get('/api/v1/agents?search=alpha%20helper'))).toEqual(['alpha-agent']);
-    expect(ids(await cto.get('/api/v1/agents?coverage=unverified'))).toHaveLength(3);
-    const managed = await cto.get('/api/v1/agents?coverage=managed');
-    expect(managed.body.data).toEqual([]);
-    expect(managed.body.meta.total).toBe(0);
+    // Nothing is connected to a provider yet, so every entry is declared.
+    expect(ids(await cto.get('/api/v1/agents?coverage=declared'))).toHaveLength(3);
+    for (const level of ['connected', 'enforced']) {
+      const none = await cto.get(`/api/v1/agents?coverage=${level}`);
+      expect(none.body.data).toEqual([]);
+      expect(none.body.meta.total).toBe(0);
+    }
+    const bogus = await cto.get('/api/v1/agents?coverage=managed');
+    expect(bogus.status).toBe(422);
+    expect(bogus.body.error.message).toBe('coverage must be one of enforced, connected, declared');
   });
 
   it('pages with an opaque cursor', async () => {
@@ -78,8 +85,8 @@ describe('GET /api/v1/agents filters and pagination', () => {
   it('applies business-unit and owner scope to the list', async () => {
     expect(ids(await h.as('ops-cto').get('/api/v1/agents'))).toEqual(['ops-bot']);
     expect(ids(await h.as('owner').get('/api/v1/agents'))).toEqual(['invoice-review', 'ops-bot']);
+    expect(ids(await h.as('admin').get('/api/v1/agents'))).toHaveLength(3);
     expect((await h.as('nobody').get('/api/v1/agents')).status).toBe(403);
-    expect((await h.as('approver').get('/api/v1/agents')).status).toBe(403);
   });
 
   it('hides out-of-scope agents as not found on detail routes', async () => {
@@ -88,8 +95,19 @@ describe('GET /api/v1/agents filters and pagination', () => {
     expect((await h.as('cto').get('/api/v1/agents/no-such-agent')).status).toBe(404);
     const ok = await h.as('ops-cto').get('/api/v1/agents/ops-bot');
     expect(ok.status).toBe(200);
-    expect(ok.body.data).toMatchObject({ agentId: 'ops-bot', businessUnitId: 'operations', state: 'suspended' });
+    expect(ok.body.data).toMatchObject({ agentId: 'ops-bot', businessUnitId: 'operations', state: 'suspended', suspendedReason: 'paused for review', coverage: 'declared' });
+    expect(ok.body.data.purpose).toBe('Review invoice data and prepare an exception summary.');
+    expect(ok.body.data.card).toMatchObject({ kind: 'AgentCard', id: 'ops-bot', budgetRef: 'standard-agent' });
     expect(ok.body.data.cardMarkdown).toContain('id: ops-bot');
+    expect(ok.body.data.lastActivityDay).toBeUndefined();
+  });
+
+  it('reports the latest day with recorded activity on the detail', async () => {
+    await importService.importDailySummary(h.ctx, summary('invoice-review', '2026-11-20'));
+    await importService.importDailySummary(h.ctx, summary('invoice-review', '2026-11-22'));
+    await importService.importDailySummary(h.ctx, summary('invoice-review', '2026-11-21'));
+    expect((await h.as('cto').get('/api/v1/agents/invoice-review')).body.data.lastActivityDay).toBe('2026-11-22');
+    expect((await h.as('cto').get('/api/v1/agents/alpha-agent')).body.data.lastActivityDay).toBeUndefined();
   });
 
   it('exports the raw Agent Card as a Markdown attachment', async () => {
@@ -107,7 +125,8 @@ describe('GET /api/v1/agents filters and pagination', () => {
     const me = await h.as('ops-cto').get('/api/v1/me');
     expect(me.status).toBe(200);
     expect(me.body.data).toMatchObject({ userId: 'ops-cto', roles: ['cto'], businessUnits: ['operations'] });
-    expect(me.body.data.permissions).toContain('agents.suspend');
+    expect(me.body.data.permissions).toContain('agents.activate');
+    expect(me.body.data.installation).toMatchObject({ installationName: 'acp', demoMode: false });
     const nobody = await h.as('nobody').get('/api/v1/me');
     expect(nobody.body.data).toMatchObject({ roles: [], permissions: [], businessUnits: [] });
     expect((await h.as('cto').get('/api/v1/me')).body.data.businessUnits).toBe('*');
@@ -136,15 +155,33 @@ describe('POST /api/v1/agents and PATCH /api/v1/agents/{id}', () => {
     expect(org.body.error.message).toBe('Agent Card failed validation');
   });
 
+  it('refuses unknown references, unknown owners and duplicates', async () => {
+    const cto = h.as('cto');
+    const unknownModel = await cto.post('/api/v1/agents', { markdown: agentCardMarkdown({ id: 'bad-model' }).replace('modelRefs: [demo-model]', 'modelRefs: [no-such-model]') });
+    expect(unknownModel.status).toBe(422);
+    expect(unknownModel.body.error.message).toBe('Agent Card references are invalid');
+    const unknownUnit = await cto.post('/api/v1/agents', { markdown: agentCardMarkdown({ id: 'bad-unit', businessUnitId: 'marketing' }) });
+    expect(unknownUnit.status).toBe(422);
+    const unknownOwner = await cto.post('/api/v1/agents', { markdown: agentCardMarkdown({ id: 'bad-owner', businessOwner: 'ghost' }) });
+    expect(unknownOwner.status).toBe(422);
+    expect(unknownOwner.body.error.message).toBe('businessOwnerUserId does not resolve to an active user');
+    const dup = await cto.post('/api/v1/agents', { markdown: agentCardMarkdown() });
+    expect(dup.status).toBe(409);
+    expect(dup.body.error.message).toBe('agent invoice-review already exists');
+  });
+
   it('refuses registration outside the actor business units', async () => {
-    const r = await h.as('ops-cto').post('/api/v1/agents', { markdown: extraCard('fin-two', { businessUnitId: 'finance' }) });
+    const r = await h.as('ops-cto').post('/api/v1/agents', { markdown: agentCardMarkdown({ id: 'fin-two', businessUnitId: 'finance' }) });
     expect(r.status).toBe(403);
     expect(r.body.error).toMatchObject({ code: 'forbidden', message: 'not permitted to register agents in this business unit' });
-    const ok = await h.as('ops-cto').post('/api/v1/agents', { markdown: extraCard('ops-two', { businessUnitId: 'operations' }) });
+    const ok = await h.as('ops-cto').post('/api/v1/agents', { markdown: agentCardMarkdown({ id: 'ops-two', businessUnitId: 'operations' }) });
     expect(ok.status, ok.text).toBe(201);
-    expect(ok.body.data).toMatchObject({ agentId: 'ops-two', state: 'draft', revision: 1 });
+    expect(ok.body.data).toMatchObject({ agentId: 'ops-two', state: 'draft', revision: 1, coverage: 'declared' });
+    // An owner may register only entries that name them as an owner.
+    expect((await h.as('owner').post('/api/v1/agents', { markdown: agentCardMarkdown({ id: 'not-mine', businessOwner: 'cto', technicalOwner: 'cto' }) })).status).toBe(403);
     // Roles without agents.write are stopped by the route permission.
-    expect((await h.as('ceo').post('/api/v1/agents', { markdown: extraCard('ceo-agent') })).status).toBe(403);
+    expect((await h.as('ceo').post('/api/v1/agents', { markdown: agentCardMarkdown({ id: 'ceo-agent' }) })).status).toBe(403);
+    expect((await h.as('admin').post('/api/v1/agents', { markdown: agentCardMarkdown({ id: 'admin-agent' }) })).status).toBe(403);
   });
 
   it('requires an integer expectedRevision and the current revision', async () => {
@@ -161,216 +198,147 @@ describe('POST /api/v1/agents and PATCH /api/v1/agents/{id}', () => {
     expect(stale.body.error.details).toEqual({ currentRevision: 1 });
     const ok = await owner.patch('/api/v1/agents/invoice-review', { markdown: md, expectedRevision: 1 });
     expect(ok.status, ok.text).toBe(200);
-    expect(ok.body.data).toMatchObject({ agentId: 'invoice-review', revision: 2, purpose: 'Review invoices and summarise exceptions.' });
+    expect(ok.body.data).toMatchObject({ agentId: 'invoice-review', revision: 2, cardRevision: 2, purpose: 'Review invoices and summarise exceptions.' });
     const renamed = await owner.patch('/api/v1/agents/invoice-review', { markdown: md.replace('id: invoice-review', 'id: other-id'), expectedRevision: 2 });
     expect(renamed.status).toBe(422);
+    expect(renamed.body.error.message).toBe('Agent Card id cannot change');
     // Out-of-scope edits look like a missing agent.
     expect((await owner.patch('/api/v1/agents/alpha-agent', { markdown: md, expectedRevision: 1 })).status).toBe(404);
   });
-});
 
-describe('bindings', () => {
-  let h: Harness;
-  beforeAll(async () => {
-    h = await registryHarness();
-  });
-
-  it('validates stage, role ARN and kind', async () => {
-    const admin = h.as('admin');
-    const role = h.ctx.iam.createCustomerRole('deployer-a', '/ci/');
-    const badStage = await admin.post('/api/v1/agents/alpha-agent/bindings', { kind: 'deployer', stage: 'staging', roleArn: role });
-    expect(badStage.status).toBe(422);
-    expect(badStage.body.error.message).toBe('stage must be sandbox or production');
-    const noArn = await admin.post('/api/v1/agents/alpha-agent/bindings', { kind: 'deployer', stage: 'sandbox' });
-    expect(noArn.body.error.message).toBe('roleArn is required');
-    const badKind = await admin.post('/api/v1/agents/alpha-agent/bindings', { kind: 'reader', stage: 'sandbox', roleArn: role });
-    expect(badKind.status).toBe(422);
-    expect(badKind.body.error.message).toBe('kind must be workload or deployer');
-    const malformed = await admin.post('/api/v1/agents/alpha-agent/bindings', { kind: 'deployer', stage: 'sandbox', roleArn: 'not-an-arn' });
-    expect(malformed.status).toBe(422);
-    const missingRole = await admin.post('/api/v1/agents/alpha-agent/bindings', { kind: 'deployer', stage: 'sandbox', roleArn: 'arn:aws:iam::111111111111:role/ci/does-not-exist' });
-    expect(missingRole.status).toBe(422);
-    expect(missingRole.body.error.message).toBe('deployment role not found');
-    // Owners cannot bind roles (no permissions.apply).
-    expect((await h.as('owner').post('/api/v1/agents/invoice-review/bindings', { kind: 'deployer', stage: 'sandbox', roleArn: role })).status).toBe(403);
-  });
-
-  it('binds a deployer with its observed role id, then revokes it idempotently', async () => {
-    const admin = h.as('admin');
-    const role = h.ctx.iam.createCustomerRole('deployer-b', '/ci/');
-    const b = await admin.post('/api/v1/agents/alpha-agent/bindings', { kind: 'deployer', stage: 'production', roleArn: role });
-    expect(b.status, b.text).toBe(201);
-    expect(b.body.data).toMatchObject({ kind: 'deployer', stage: 'production', status: 'active', roleArn: role, roleId: h.ctx.iam.roles.get('deployer-b')!.roleId });
-    const again = await admin.post('/api/v1/agents/alpha-agent/bindings', { kind: 'deployer', stage: 'production', roleArn: role });
-    expect(again.status).toBe(409);
-    const id = b.body.data.bindingId as string;
-    const revoked = await admin.del(`/api/v1/agents/alpha-agent/bindings/${id}`);
-    expect(revoked.status).toBe(200);
-    expect(revoked.body.data.status).toBe('revoked');
-    const twice = await admin.del(`/api/v1/agents/alpha-agent/bindings/${id}`);
-    expect(twice.status).toBe(200);
-    expect(twice.body.data.status).toBe('revoked');
-    expect((await admin.del('/api/v1/agents/alpha-agent/bindings/bnd_missing')).status).toBe(404);
-    const detail = await h.as('cto').get('/api/v1/agents/alpha-agent');
-    expect(detail.body.data.bindings).toEqual([expect.objectContaining({ bindingId: id, status: 'revoked' })]);
-  });
-
-  it('adopts an existing workload role through the bindings route', async () => {
-    const roleArn = h.ctx.iam.createCustomerRole('ops-existing', '/apps/');
-    const r = await h.as('admin').post('/api/v1/agents/ops-bot/bindings', { kind: 'workload', stage: 'sandbox', roleArn });
-    expect(r.status, r.text).toBe(201);
-    expect(r.body.data.binding).toMatchObject({ kind: 'workload', stage: 'sandbox', roleArn });
-    expect(r.body.data.state.adopted).toBe(true);
-    // An adopted customer role does not match the compiled desired state: binding stays unverified.
-    expect(r.body.data.drift.critical).toBe(true);
-    expect(r.body.data.binding.status).toBe('pending_verification');
-  });
-
-  it('binds a deployer without observation when no IAM controller is configured', async () => {
-    const ctx = createLocalContext();
-    for (const u of ['admin', 'cto', 'owner', 'techowner']) ctx.directory.add(u, `${u}@example.org`, u === 'admin' ? ['acp-administrators'] : u === 'cto' ? ['acp-cto'] : ['acp-agent-owners']);
-    await seedFromDirectory(ctx, DEFAULTS_DIR);
-    const handle = createRouter({ ...ctx, iam: undefined }, { handlers });
-    const call = (user: string, groups: string[], method: string, path: string, body?: unknown) =>
-      handle({ method, path, query: {}, headers: {}, rawBody: body === undefined ? undefined : JSON.stringify(body), claims: { sub: user, username: user, token_use: 'access', groups } });
-    expect((await call('owner', ['acp-agent-owners'], 'POST', '/api/v1/agents', { markdown: agentCardMarkdown() })).status).toBe(201);
-    const res = await call('admin', ['acp-administrators'], 'POST', '/api/v1/agents/invoice-review/bindings', { kind: 'deployer', stage: 'sandbox', roleArn: 'arn:aws:iam::111111111111:role/ci/unobserved' });
-    expect(res.status, res.body).toBe(201);
-    const data = JSON.parse(res.body).data;
-    expect(data).toMatchObject({ kind: 'deployer', status: 'active', roleName: 'unobserved' });
-    expect(data.roleId).toBeUndefined();
-    // Permission apply and reconcile fail closed without an IAM controller.
-    const apply = await call('admin', ['acp-administrators'], 'POST', '/api/v1/agents/invoice-review/permissions/apply', { stage: 'sandbox', mode: 'create' });
-    expect(apply.status).toBe(503);
-    expect(JSON.parse(apply.body).error).toMatchObject({ code: 'dependency_unavailable', retryable: true });
-  });
-});
-
-describe('versions', () => {
-  let h: Harness;
-  beforeAll(async () => {
-    h = await registryHarness();
-  });
-
-  it('creates, lists, reads and withdraws a version', async () => {
-    const owner = h.as('owner');
-    const bad = await owner.post('/api/v1/agents/invoice-review/versions', { version: '1.0.0', artifactDigest: 'XYZ', sourceCommit: 'abc1234' });
-    expect(bad.status).toBe(422);
-    const v = await owner.post('/api/v1/agents/invoice-review/versions', { version: '1.0.0', artifactDigest: 'a'.repeat(64), sourceCommit: 'abc1234' });
-    expect(v.status, v.text).toBe(201);
-    expect(v.body.data).toMatchObject({ agentId: 'invoice-review', version: '1.0.0', state: 'draft' });
-    expect((await owner.post('/api/v1/agents/invoice-review/versions', { version: '1.0.0', artifactDigest: 'a'.repeat(64), sourceCommit: 'abc1234' })).status).toBe(409);
-    const list = await h.as('ceo').get('/api/v1/agents/invoice-review/versions');
-    expect(list.status).toBe(200);
-    expect(list.body.data.map((x: any) => x.version)).toEqual(['1.0.0']);
-    const detail = await h.as('ceo').get('/api/v1/agents/invoice-review/versions/1.0.0');
-    expect(detail.status).toBe(200);
-    expect(detail.body.data).toMatchObject({ version: '1.0.0', evaluationResults: [] });
-    expect((await h.as('ceo').get('/api/v1/agents/invoice-review/versions/9.9.9')).status).toBe(404);
-    // No sandbox workload binding yet: a test request is refused.
-    const test = await owner.post('/api/v1/agents/invoice-review/versions/1.0.0/test');
-    expect(test.status).toBe(409);
-    expect(test.body.error.message).toBe('agent has no verified sandbox workload binding');
-    const submit = await owner.post('/api/v1/agents/invoice-review/versions/1.0.0/submit');
-    expect(submit.status).toBe(409);
-    const rollback = await h.as('cto').post('/api/v1/agents/invoice-review/versions/1.0.0/rollback', { comment: 'x' });
-    expect(rollback.status).toBe(409);
-    const approve = await h.as('cto').post('/api/v1/agents/invoice-review/versions/1.0.0/approve', { decision: 'maybe' });
-    expect(approve.status).toBe(422);
-    const activate = await h.as('cto').post('/api/v1/agents/invoice-review/versions/1.0.0/activate');
-    expect(activate.status).toBe(409);
-    const w = await owner.post('/api/v1/agents/invoice-review/versions/1.0.0/withdraw');
-    expect(w.status).toBe(200);
-    expect(w.body.data.state).toBe('withdrawn');
-    expect((await owner.post('/api/v1/agents/invoice-review/versions/1.0.0/withdraw')).status).toBe(409);
-    // Owners cannot create versions for agents they do not own.
-    expect((await owner.post('/api/v1/agents/alpha-agent/versions', { version: '1.0.0', artifactDigest: 'a'.repeat(64), sourceCommit: 'abc1234' })).status).toBe(404);
-  });
-});
-
-describe('lifecycle, model breaker and permissions', () => {
-  let h: Harness;
-  beforeAll(async () => {
-    h = await registryHarness();
-  });
-
-  it('reports and validates the model breaker', async () => {
-    const r = await h.as('ceo').get('/api/v1/agents/invoice-review/model-breaker');
-    expect(r.status).toBe(200);
-    expect(r.body.data.sandbox).toMatchObject({ agentId: 'invoice-review', stage: 'sandbox', tripped: false });
-    expect(r.body.data.production).toMatchObject({ stage: 'production', tripped: false });
-    const badStage = await h.as('cto').post('/api/v1/agents/invoice-review/model-breaker/reset', { stage: 'qa', reason: 'checked' });
-    expect(badStage.status).toBe(422);
-    const notTripped = await h.as('cto').post('/api/v1/agents/invoice-review/model-breaker/reset', { stage: 'sandbox', reason: 'checked' });
-    expect(notTripped.status).toBe(409);
-    expect(notTripped.body.error.message).toBe('model access is not suspended for this stage');
-  });
-
-  it('suspends, resumes and retires with state checks', async () => {
+  it('moves an edited entry to its new business unit and refuses edits once retired', async () => {
     const cto = h.as('cto');
-    expect((await cto.post('/api/v1/agents/alpha-agent/suspend', {})).status).toBe(422);
+    const moved = await cto.patch('/api/v1/agents/alpha-agent', { markdown: agentCardMarkdown({ id: 'alpha-agent', name: 'Alpha Helper', businessUnitId: 'operations', businessOwner: 'cto', technicalOwner: 'cto' }), expectedRevision: 1 });
+    expect(moved.status, moved.text).toBe(200);
+    expect(ids(await h.as('ops-cto').get('/api/v1/agents'))).toContain('alpha-agent');
+    expect((await cto.post('/api/v1/agents/alpha-agent/retire')).status).toBe(200);
+    const after = await cto.patch('/api/v1/agents/alpha-agent', { markdown: agentCardMarkdown({ id: 'alpha-agent', businessOwner: 'cto', technicalOwner: 'cto' }), expectedRevision: 3 });
+    expect(after.status).toBe(409);
+    expect(after.body.error.message).toBe('retired agents cannot be edited');
+  });
+});
+
+describe('lifecycle decisions', () => {
+  let h: Harness;
+  beforeAll(async () => {
+    h = await registryHarness();
+  });
+
+  it('activates a draft entry once, for owners and the CTO only', async () => {
+    expect((await h.as('ceo').post('/api/v1/agents/invoice-review/activate')).status).toBe(403);
+    expect((await h.as('compliance').post('/api/v1/agents/invoice-review/activate')).status).toBe(403);
+    expect((await h.as('ops-cto').post('/api/v1/agents/invoice-review/activate')).status).toBe(404);
+    expect((await h.as('owner').post('/api/v1/agents/alpha-agent/activate')).status).toBe(404);
+    const ok = await h.as('owner').post('/api/v1/agents/invoice-review/activate');
+    expect(ok.status, ok.text).toBe(200);
+    expect(ok.body.data).toMatchObject({ agentId: 'invoice-review', state: 'active', revision: 2, coverage: 'declared' });
+    const again = await h.as('cto').post('/api/v1/agents/invoice-review/activate');
+    expect(again.status).toBe(409);
+    expect(again.body.error.message).toBe('only a draft entry can be activated; this one is active');
+    const events = await h.as('cto').get('/api/v1/audit?agentId=invoice-review&action=agent.activate');
+    expect(events.body.data).toEqual([expect.objectContaining({ action: 'agent.activate', actor: { type: 'human', id: 'owner' }, outcome: 'success' })]);
+  });
+
+  it('refuses to activate an entry with no business owner', async () => {
+    const md = agentCardMarkdown({ id: 'ownerless', businessUnitId: 'technology' }).replace('businessOwnerUserId: owner\n', '');
+    const reg = await h.as('cto').post('/api/v1/agents', { markdown: md });
+    expect(reg.status, reg.text).toBe(201);
+    const r = await h.as('cto').post('/api/v1/agents/ownerless/activate');
+    expect(r.status).toBe(409);
+    expect(r.body.error.message).toBe('a business owner is required before activation');
+    expect((await h.as('cto').get('/api/v1/agents/ownerless')).body.data.state).toBe('draft');
+  });
+
+  it('records a suspension with an honest notice, then resumes to the earlier state', async () => {
+    const cto = h.as('cto');
+    expect((await cto.post('/api/v1/agents/alpha-agent/activate')).status).toBe(200);
+    for (const body of [{}, { reason: 'x' }, { reason: 42 }, { reason: 'r'.repeat(501) }]) {
+      const bad = await cto.post('/api/v1/agents/alpha-agent/suspend', body);
+      expect(bad.status).toBe(422);
+      expect(bad.body.error.message).toBe('a suspension reason (3-500 characters) is required');
+    }
     const s = await cto.post('/api/v1/agents/alpha-agent/suspend', { reason: 'investigating cost' });
     expect(s.status).toBe(200);
-    expect(s.body.data.agent).toMatchObject({ agentId: 'alpha-agent', state: 'suspended', suspendedReason: 'investigating cost' });
-    expect(s.body.data.cancelledApprovals).toBe(0);
-    expect(s.body.data.notice).toMatch(/cannot terminate external runtimes/);
+    expect(s.body.data.agent).toMatchObject({ agentId: 'alpha-agent', state: 'suspended', suspendedReason: 'investigating cost', coverage: 'declared' });
+    expect(s.body.data.notice).toBe(lifecycleService.SUSPENSION_NOTICE);
+    expect(s.body.data.notice).toMatch(/has not been switched off/);
     expect(s.body.data.agent.previousState).toBeUndefined();
+    // Suspending again keeps the first reason.
     const again = await cto.post('/api/v1/agents/alpha-agent/suspend', { reason: 'second time' });
+    expect(again.status).toBe(200);
     expect(again.body.data.agent.suspendedReason).toBe('investigating cost');
+    expect((await cto.post('/api/v1/agents/alpha-agent/activate')).status).toBe(409);
     const resumed = await cto.post('/api/v1/agents/alpha-agent/resume');
     expect(resumed.status).toBe(200);
-    expect(resumed.body.data.state).toBe('draft');
+    expect(resumed.body.data.state).toBe('active');
+    expect(resumed.body.data.suspendedReason).toBeUndefined();
     const notSuspended = await cto.post('/api/v1/agents/alpha-agent/resume');
     expect(notSuspended.status).toBe(409);
+    expect(notSuspended.body.error.message).toBe('agent is not suspended');
+  });
+
+  it('resumes a suspended draft as a draft, and lets compliance suspend but not retire', async () => {
+    const compliance = h.as('compliance');
+    expect((await compliance.post('/api/v1/agents/ops-bot/suspend', { reason: 'no owner sign-off' })).status).toBe(200);
+    const resumed = await compliance.post('/api/v1/agents/ops-bot/resume');
+    expect(resumed.status).toBe(200);
+    expect(resumed.body.data.state).toBe('draft');
+    expect((await compliance.post('/api/v1/agents/ops-bot/retire')).status).toBe(403);
+    expect((await h.as('owner').post('/api/v1/agents/ops-bot/suspend', { reason: 'owner cannot suspend' })).status).toBe(403);
+  });
+
+  it('retires an entry, keeps it readable and refuses later decisions', async () => {
+    const cto = h.as('cto');
     const retired = await cto.post('/api/v1/agents/alpha-agent/retire');
     expect(retired.status).toBe(200);
     expect(retired.body.data.state).toBe('retired');
-    expect((await cto.post('/api/v1/agents/alpha-agent/suspend', { reason: 'too late' })).status).toBe(409);
-    // Compliance can suspend but not retire.
-    expect((await h.as('compliance').post('/api/v1/agents/invoice-review/retire')).status).toBe(403);
+    expect((await cto.post('/api/v1/agents/alpha-agent/retire')).body.data.state).toBe('retired');
+    const tooLate = await cto.post('/api/v1/agents/alpha-agent/suspend', { reason: 'too late' });
+    expect(tooLate.status).toBe(409);
+    expect(tooLate.body.error.message).toBe('agent is retired');
+    expect((await cto.post('/api/v1/agents/alpha-agent/resume')).status).toBe(409);
+    expect((await cto.post('/api/v1/agents/alpha-agent/activate')).status).toBe(409);
+    expect((await cto.get('/api/v1/agents/alpha-agent')).body.data.state).toBe('retired');
+    expect(ids(await cto.get('/api/v1/agents?state=retired'))).toEqual(['alpha-agent']);
+  });
+});
+
+describe('POST /api/v1/suspensions', () => {
+  let h: Harness;
+  beforeAll(async () => {
+    h = await registryHarness();
   });
 
-  it('bulk-suspends only agents the actor may suspend', async () => {
-    const bad = await h.as('cto').post('/api/v1/suspensions', { reason: 'incident' });
-    expect(bad.status).toBe(422);
-    const two = await h.as('cto').post('/api/v1/suspensions', { businessUnitId: 'finance', toolId: 'record-write', reason: 'incident' });
-    expect(two.status).toBe(422);
+  it('requires exactly one selector', async () => {
+    const none = await h.as('cto').post('/api/v1/suspensions', { reason: 'incident' });
+    expect(none.status).toBe(422);
+    expect(none.body.error.message).toBe('exactly one of businessUnitId or modelRef is required');
+    expect((await h.as('cto').post('/api/v1/suspensions', { businessUnitId: 'finance', modelRef: 'demo-model', reason: 'incident' })).status).toBe(422);
+    expect((await h.as('owner').post('/api/v1/suspensions', { businessUnitId: 'finance', reason: 'incident' })).status).toBe(403);
+  });
+
+  it('suspends only agents the actor may suspend, with the same notice', async () => {
     const scoped = await h.as('ops-cto').post('/api/v1/suspensions', { modelRef: 'demo-model', reason: 'model incident' });
-    expect(scoped.status).toBe(200);
+    expect(scoped.status, scoped.text).toBe(200);
     expect(scoped.body.data.suspended).toEqual(['ops-bot']);
-    expect(scoped.body.data.skipped).toEqual(['invoice-review']);
-    expect(scoped.body.data.notice).toMatch(/Suspension stops new controlled actions/);
-    const byTool = await h.as('cto').post('/api/v1/suspensions', { toolId: 'record-write', reason: 'tool incident' });
-    expect(byTool.body.data).toMatchObject({ suspended: ['invoice-review'], skipped: ['ops-bot'] });
-    // Retired agents are never matched, so an empty selection succeeds without a reason check.
+    expect([...scoped.body.data.skipped].sort()).toEqual(['alpha-agent', 'invoice-review']);
+    expect(scoped.body.data.notice).toBe(lifecycleService.SUSPENSION_NOTICE);
+    // Already suspended agents are skipped, not suspended twice.
+    const byUnit = await h.as('cto').post('/api/v1/suspensions', { businessUnitId: 'operations', reason: 'unit incident' });
+    expect(byUnit.body.data).toMatchObject({ suspended: [], skipped: ['ops-bot'] });
+    const finance = await h.as('cto').post('/api/v1/suspensions', { businessUnitId: 'finance', reason: 'unit incident' });
+    expect(finance.body.data).toMatchObject({ suspended: ['invoice-review'], skipped: [] });
+    expect((await h.as('cto').get('/api/v1/agents/invoice-review')).body.data).toMatchObject({ state: 'suspended', suspendedReason: 'unit incident' });
+  });
+
+  it('never matches retired agents, and needs a reason only when something is suspended', async () => {
+    expect((await h.as('cto').post('/api/v1/agents/alpha-agent/retire')).status).toBe(200);
     const none = await h.as('cto').post('/api/v1/suspensions', { businessUnitId: 'technology' });
     expect(none.status).toBe(200);
     expect(none.body.data).toMatchObject({ suspended: [], skipped: [] });
-  });
-
-  it('shows, reconciles and applies permissions', async () => {
-    const admin = h.as('admin');
-    const view = await h.as('owner').get('/api/v1/agents/invoice-review/permissions');
-    expect(view.status).toBe(200);
-    expect(view.body.data.coverage).toMatchObject({ overall: 'unverified', networkNonBypass: 'not_claimed' });
-    const rec = await admin.post('/api/v1/agents/invoice-review/permissions/reconcile');
-    expect(rec.status).toBe(202);
-    expect(rec.body.data).toMatchObject({ sandbox: { status: 'not_configured' }, production: { status: 'not_configured' } });
-    const badMode = await admin.post('/api/v1/agents/invoice-review/permissions/apply', { stage: 'sandbox', mode: 'replace' });
-    expect(badMode.status).toBe(422);
-    const noStage = await admin.post('/api/v1/agents/invoice-review/permissions/apply', { mode: 'create' });
-    expect(noStage.status).toBe(422);
-    const adoptNoArn = await admin.post('/api/v1/agents/invoice-review/permissions/apply', { stage: 'sandbox', mode: 'adopt' });
-    expect(adoptNoArn.body.error.message).toBe('roleArn is required to adopt an existing role');
-    const applied = await admin.post('/api/v1/agents/invoice-review/permissions/apply', { stage: 'sandbox', mode: 'create' });
-    expect(applied.status, applied.text).toBe(202);
-    expect(applied.body.data.binding).toMatchObject({ kind: 'workload', stage: 'sandbox', status: 'active' });
-    expect(applied.body.data.drift.critical).toBe(false);
-    const rec2 = await admin.post('/api/v1/agents/invoice-review/permissions/reconcile');
-    expect(rec2.body.data.production).toEqual({ status: 'not_configured' });
-    expect(rec2.body.data.sandbox.status).not.toBe('not_configured');
-    // Owners may read but not apply; out-of-scope readers get 404.
-    expect((await h.as('owner').post('/api/v1/agents/invoice-review/permissions/apply', { stage: 'sandbox', mode: 'create' })).status).toBe(403);
-    expect((await h.as('ops-cto').get('/api/v1/agents/invoice-review/permissions')).status).toBe(404);
+    expect((await h.as('cto').post('/api/v1/agents/invoice-review/resume')).status).toBe(200);
+    const noReason = await h.as('cto').post('/api/v1/suspensions', { businessUnitId: 'finance' });
+    expect(noReason.status).toBe(422);
+    expect((await h.as('cto').get('/api/v1/agents/invoice-review')).body.data.state).toBe('draft');
   });
 });

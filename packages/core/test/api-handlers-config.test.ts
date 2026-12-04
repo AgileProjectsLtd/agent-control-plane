@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Route-handler tests for configuration, model and tool catalogue routes (in-process, simulated adapters).
+// Route-handler tests for configuration, model list, setup and user routes (in-process, in-memory store).
 import { beforeAll, describe, expect, it } from 'vitest';
 import { activateDoc, activeMarkdown, addScopedUsers, createHarness, type Harness } from './api-fixtures';
 
@@ -22,7 +22,7 @@ describe('configuration read routes', () => {
     expect(orgMeta).toMatchObject({ docId: 'organisation', kind: 'Organisation', revision: 1, status: 'active', latestRevision: 2 });
     const roles = r.body.data.find((d: any) => d.docId === 'roles');
     expect(roles).toMatchObject({ revision: 1, latestRevision: 1, status: 'active' });
-    expect(r.body.data.map((d: any) => d.docId)).toEqual(expect.arrayContaining(['models', 'tools', 'budgets', 'dashboard.cfo']));
+    expect(r.body.data.map((d: any) => d.docId)).toEqual(expect.arrayContaining(['models', 'budgets', 'deployment', 'dashboard.cfo']));
     // Roles without config.read are refused by the route permission.
     expect((await h.as('owner').get('/api/v1/config')).status).toBe(403);
   });
@@ -149,12 +149,16 @@ describe('configuration activation', () => {
     const ceo = await h.as('ceo').post('/api/v1/config/organisation/activate', { revision: 1, expectedManifestRevision: 1 });
     expect(ceo.status).toBe(403);
     expect(ceo.body.error.message).toBe('activation requires config.activate');
-    const policy = await h.as('approver').post('/api/v1/config/policy.baseline/activate', { revision: 1, expectedManifestRevision: 1 });
-    expect(policy.status).toBe(403);
-    expect(policy.body.error.message).toBe('activation requires config.activate or config.activate.policy');
-    // CFO may activate budgets but not models.
+    // CFO may activate budgets but not models; the CTO the reverse. Neither may activate roles.
     const models = await h.as('cfo').post('/api/v1/config/models/activate', { revision: 1, expectedManifestRevision: 1 });
+    expect(models.status).toBe(403);
     expect(models.body.error.message).toBe('activation requires config.activate or config.activate.models');
+    const budgets = await h.as('cto').post('/api/v1/config/budgets/activate', { revision: 1, expectedManifestRevision: 1 });
+    expect(budgets.status).toBe(403);
+    expect(budgets.body.error.message).toBe('activation requires config.activate or config.activate.budget');
+    expect((await h.as('cto').post('/api/v1/config/roles/activate', { revision: 1, expectedManifestRevision: 1 })).status).toBe(403);
+    // Compliance reads configuration but holds no activation permission at all.
+    expect((await h.as('compliance').post('/api/v1/config/budgets/activate', { revision: 1, expectedManifestRevision: 1 })).status).toBe(403);
   });
 
   it('requires integer revision and expected manifest revision, and detects stale manifests', async () => {
@@ -190,67 +194,32 @@ describe('configuration activation', () => {
   });
 });
 
-describe('models and tools', () => {
+describe('model list', () => {
   let h: Harness;
   beforeAll(async () => {
     h = await createHarness();
   });
 
-  it('lists the model catalogue and runs a synthetic preflight', async () => {
-    const before = await h.as('ceo').get('/api/v1/models');
-    expect(before.status).toBe(403);
+  it('returns the active model list to holders of config.read', async () => {
+    expect((await h.as('ceo').get('/api/v1/models')).status).toBe(403);
+    expect((await h.as('owner').get('/api/v1/models')).status).toBe(403);
     const list = await h.as('cto').get('/api/v1/models');
     expect(list.status).toBe(200);
-    expect(list.body.data.models.map((m: any) => m.id)).toEqual(['demo-model', 'primary-model']);
-    expect(list.body.data.models[0].preflight).toBeNull();
-    expect(list.body.data.models[1]).toMatchObject({ usable: false, blockedReason: expect.any(String) });
-    const pf = await h.as('cto').post('/api/v1/models/demo-model/preflight');
-    expect(pf.status).toBe(200);
-    expect(pf.body.data).toMatchObject({ ok: true, modelId: 'acp-synthetic-v1', checks: [{ name: 'synthetic', ok: true }] });
-    const after = await h.as('cto').get('/api/v1/models');
-    expect(after.body.data.models[0].preflight).toMatchObject({ ok: true, modelId: 'acp-synthetic-v1', stale: false });
-    expect((await h.as('cto').post('/api/v1/models/nope/preflight')).status).toBe(404);
-    const placeholder = await h.as('cto').post('/api/v1/models/primary-model/preflight');
-    expect(placeholder.status).toBe(422);
-    expect(placeholder.body.error.message).toBe('configure a verified model ID before preflight');
-    // Admins hold config.read but not models.manage.
-    expect((await h.as('admin').post('/api/v1/models/demo-model/preflight')).status).toBe(403);
-  });
-
-  it('reports the simulated inspector result for a configured Bedrock model', async () => {
-    const models = (await activeMarkdown(h, 'models')).replace('REPLACE_WITH_VERIFIED_REGION_MODEL_ID', 'example.model-v1:0');
-    await activateDoc(h, 'models', models);
-    const pf = await h.as('cto').post('/api/v1/models/primary-model/preflight');
-    expect(pf.status, pf.text).toBe(200);
-    expect(pf.body.data.ok).toBe(false);
-    expect(pf.body.data.checks).toEqual([
-      { name: 'simulated', ok: false, detail: 'local mode cannot verify Bedrock model access' },
-      { name: 'pricing', ok: false, detail: 'pricing unknown: budget-controlled inference blocked' },
+    expect(list.body.data.map((m: any) => [m.id, m.enabled])).toEqual([
+      ['demo-model', true],
+      ['primary-model', false],
     ]);
-    const audit = await h.as('admin').get('/api/v1/audit?action=model.preflight');
-    expect(audit.body.data.map((e: any) => e.outcome)).toEqual(['failed', 'success']);
+    expect(list.body.data[0].pricing).toMatchObject({ currency: 'USD', inputMicroUsdPerMillionTokens: 0, outputMicroUsdPerMillionTokens: 0 });
+    expect(list.body.data[1].pricing.inputMicroUsdPerMillionTokens).toBeNull();
   });
 
-  it('lists tools without revealing secrets', async () => {
-    const r = await h.as('compliance').get('/api/v1/tools');
-    expect(r.status).toBe(200);
-    expect(r.body.data.map((t: any) => t.id)).toEqual(['fixture-invoices', 'draft-email', 'simulated-email', 'record-write']);
-    for (const t of r.body.data) {
-      expect(t.realSideEffect).toBe(false);
-      expect(t.secretArn).toBeNull();
-    }
-  });
-
-  it('flags real side effects and masks configured secret ARNs', async () => {
-    const tools = (await activeMarkdown(h, 'tools')).replace(
-      'tools:\n',
-      'tools:\n  - id: real-email\n    name: Real email\n    adapter: ses-email\n    adapterVersion: 1\n    capability: external_email\n    inputSchemaRef: email-input\n    timeoutMs: 2000\n    risk: high\n    stages: [production]\n    enabled: false\n    idempotent: false\n    sender: noreply@example.org\n    secretArn: arn:aws:secretsmanager:us-east-1:111111111111:secret:acp/acp/connector-AbCdEf\n    allowedResourceIds: ["@example.org"]\n    approval: {approverRole: approver}\n',
-    );
-    await activateDoc(h, 'tools', tools);
-    const r = await h.as('cto').get('/api/v1/tools');
-    const real = r.body.data.find((t: any) => t.id === 'real-email');
-    expect(real).toMatchObject({ realSideEffect: true, secretArn: '[configured]' });
-    expect(r.text).not.toContain('connector-AbCdEf');
+  it('reflects a model revision activated by the CTO', async () => {
+    const models = (await activeMarkdown(h, 'models')).replace('REPLACE_WITH_VERIFIED_REGION_MODEL_ID', 'example.model-v1:0');
+    await activateDoc(h, 'models', models, 'cto');
+    const list = await h.as('compliance').get('/api/v1/models');
+    expect(list.body.data.find((m: any) => m.id === 'primary-model').modelId).toBe('example.model-v1:0');
+    const audit = await h.as('admin').get('/api/v1/audit?action=config.activate');
+    expect(audit.body.data[0]).toMatchObject({ actor: { type: 'human', id: 'cto' }, outcome: 'success' });
   });
 });
 
@@ -263,11 +232,13 @@ describe('identity, health, setup and user routes', () => {
   it('reports health and setup status to administrators only', async () => {
     const health = await h.as('admin').get('/api/v1/health');
     expect(health.status).toBe(200);
-    expect(health.body.data).toBeTypeOf('object');
+    expect(health.body.data.checks.map((c: any) => c.name)).toEqual(['config-manifest', 'config-verification', 'aggregates']);
+    expect(health.body.data.status).toMatchObject({ installationName: 'acp', setupComplete: false, degraded: [] });
     expect((await h.as('cto').get('/api/v1/health')).status).toBe(403);
     const setup = await h.as('admin').get('/api/v1/setup');
     expect(setup.status).toBe(200);
-    expect(setup.body.data.steps.map((s: any) => s.id)).toContain('confirm-organisation');
+    expect(setup.body.data.steps.map((s: any) => s.id)).toEqual(['confirm-organisation', 'review-budgets', 'invite-users', 'register-agent']);
+    expect(setup.body.data.complete).toBe(false);
     const step = await h.as('admin').post('/api/v1/setup/steps/confirm-organisation');
     expect(step.status).toBe(200);
     const after = await h.as('admin').get('/api/v1/setup');

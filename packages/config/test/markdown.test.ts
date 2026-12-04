@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { join } from 'node:path';
-import { readFileSync } from 'node:fs';
-import { parseMarkdownDocument, ConfigParseError, toMarkdown, validateMarkdown, validateSnapshot, loadConfigDirectory, canonicalJson, validateToolInput } from '../src/index';
+import { parseMarkdownDocument, ConfigParseError, toMarkdown, validateMarkdown, validateSnapshot, loadConfigDirectory, canonicalJson } from '../src/index';
 
 const ok = (fm: string, body = '# Doc\n') => `---\n${fm}\n---\n${body}`;
 const parseIssues = (src: string) => {
@@ -62,7 +61,7 @@ describe('safe markdown parsing', () => {
 
 describe('schema validation', () => {
   it('reports unknown fields with a field path', () => {
-    const r = validateMarkdown(ok('kind: Organisation\nschemaVersion: 1\nid: default\nname: X\ncurrency: USD\ntimezone: UTC\nbusinessUnits: [{id: ops, name: Ops}]\nrequireIndependentReleaseApprover: true\nsurprise: 1'));
+    const r = validateMarkdown(ok('kind: Organisation\nschemaVersion: 1\nid: default\nname: X\ncurrency: USD\ntimezone: UTC\nbusinessUnits: [{id: ops, name: Ops}]\nrequireIndependentBenefitValidator: true\nsurprise: 1'));
     expect(r.valid).toBe(false);
     expect(r.issues).toContainEqual(expect.objectContaining({ path: '/', message: 'unknown field "surprise"' }));
   });
@@ -70,26 +69,10 @@ describe('schema validation', () => {
     expect(validateMarkdown(ok('kind: Organisation\nschemaVersion: 2')).issues[0]!.message).toMatch(/unsupported schemaVersion/);
     expect(validateMarkdown(ok('kind: Script\nschemaVersion: 1')).issues[0]!.path).toBe('/kind');
   });
-  it('rejects unknown policy match fields and operators', () => {
-    const base = 'kind: PolicySet\nschemaVersion: 1\nid: p\nrules:\n  - id: r1\n    action: tool.invoke\n    effect: deny\n';
-    expect(validateMarkdown(ok(base + '    match: {regex: ".*"}')).valid).toBe(false);
-    expect(validateMarkdown(ok(base + '    match: {capability: {matches: ".*"}}')).valid).toBe(false);
-    expect(validateMarkdown(ok(base + '    match: {registered: "yes"}')).valid).toBe(false);
-    expect(validateMarkdown(ok(base + '    match: {capability: {in: [read_only]}}')).valid).toBe(true);
-  });
-  it('rejects unknown actions and effects', () => {
-    expect(validateMarkdown(ok('kind: PolicySet\nschemaVersion: 1\nid: p\nrules:\n  - id: r1\n    action: shell.exec\n    match: {}\n    effect: allow')).valid).toBe(false);
-  });
-  it('rejects ses-email in sandbox and inconsistent capability classification', () => {
-    const r = validateMarkdown(ok(`kind: ToolCatalogue\nschemaVersion: 1\ntools:\n  - id: mail\n    name: Mail\n    adapter: ses-email\n    adapterVersion: 1\n    capability: read_only\n    inputSchemaRef: email-input\n    timeoutMs: 1000\n    risk: high\n    stages: [sandbox]\n    enabled: true\n    idempotent: false`));
-    expect(r.valid).toBe(false);
-    const msgs = r.issues.map((i) => i.message).join('\n');
-    expect(msgs).toMatch(/must be classified as external_email/);
-    expect(msgs).toMatch(/cannot be available in sandbox/);
-  });
-  it('validates tool inputs against fixed schemas', () => {
-    expect(validateToolInput('email-input', { recipient: 'a@b.co', subject: 's', body: 'b' })).toEqual([]);
-    expect(validateToolInput('email-input', { recipient: 'a@b.co', subject: 's', body: 'b', bcc: 'x' }).length).toBeGreaterThan(0);
+  it('rejects document kinds that are no longer part of the product', () => {
+    for (const kind of ['PolicySet', 'ToolCatalogue', 'EvaluationTemplate', 'AgentPermissions', 'PermissionsBoundary', 'Release']) {
+      expect(validateMarkdown(ok(`kind: ${kind}\nschemaVersion: 1`)).issues[0]!.path).toBe('/kind');
+    }
   });
 });
 
@@ -98,31 +81,20 @@ describe('shipped defaults', () => {
   const loaded = loadConfigDirectory(dir);
   it('all default documents validate', () => {
     expect(loaded.errors).toEqual([]);
-    expect([...loaded.documents.keys()].sort()).toEqual([
-      'budgets', 'dashboard.ceo', 'dashboard.cfo', 'dashboard.compliance', 'dashboard.cto', 'deployment',
-      'evaluation.invoice-review-basic', 'models', 'organisation', 'permissions-boundary',
-      'permissions.invoice-review-permissions', 'policy.enterprise-baseline', 'roles', 'tools',
-    ]);
+    expect([...loaded.documents.keys()].sort()).toEqual(['budgets', 'dashboard.ceo', 'dashboard.cfo', 'dashboard.compliance', 'dashboard.cto', 'deployment', 'models', 'organisation', 'roles']);
   });
   it('default snapshot has referential integrity including the agent card template', () => {
     const card = loaded.templates.get('agent-card.invoice-review')!;
     expect(validateSnapshot(loaded.documents, [card.data as never])).toEqual([]);
   });
   it('detects dangling references', () => {
-    const card = { ...(loaded.templates.get('agent-card.invoice-review')!.data as Record<string, unknown>), toolRefs: ['nope'], modelRefs: ['ghost'] };
+    const card = { ...(loaded.templates.get('agent-card.invoice-review')!.data as Record<string, unknown>), budgetRef: 'nope', modelRefs: ['ghost'] };
     const issues = validateSnapshot(loaded.documents, [card as never]);
-    expect(issues.map((i) => i.message)).toEqual(expect.arrayContaining(['dangling tool reference "nope"', 'dangling model reference "ghost"']));
+    expect(issues.map((i) => i.message)).toEqual(expect.arrayContaining(['dangling budget reference "nope"', 'dangling model reference "ghost"']));
   });
   it('detects missing required documents', () => {
     const docs = new Map(loaded.documents);
-    docs.delete('tools');
-    expect(validateSnapshot(docs).map((i) => i.message)).toContain('required document "tools" is missing');
-  });
-});
-
-describe('templates', () => {
-  it('release template validates', () => {
-    const r = validateMarkdown(readFileSync(join(__dirname, '../../../config/templates/release.md')));
-    expect(r.issues.filter((i) => i.severity === 'error')).toEqual([]);
+    docs.delete('budgets');
+    expect(validateSnapshot(docs).map((i) => i.message)).toContain('required document "budgets" is missing');
   });
 });

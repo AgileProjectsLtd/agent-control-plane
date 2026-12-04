@@ -5,10 +5,9 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DARK, LIGHT, render, type Diagram } from './kit';
-import { controlLayers, howAcpFits, requestFlow } from './website';
 import { demoArchitecture, whatsInside } from './docs';
 
-export const DIAGRAMS: Diagram[] = [howAcpFits, requestFlow, controlLayers, whatsInside, demoArchitecture];
+export const DIAGRAMS: Diagram[] = [whatsInside, demoArchitecture];
 
 export const IMAGES_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'docs', 'images');
 

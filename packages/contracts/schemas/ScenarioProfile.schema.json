@@ -35,30 +35,6 @@
         "production"
       ]
     },
-    "cadence": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "runsPerHour": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 120
-        },
-        "activeHoursUtc": {
-          "type": "array",
-          "items": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 23
-          },
-          "maxItems": 2,
-          "minItems": 2
-        }
-      },
-      "required": [
-        "runsPerHour"
-      ]
-    },
     "model": {
       "type": "object",
       "additionalProperties": false,
@@ -66,25 +42,10 @@
         "primary": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9-]{0,62}$"
-        },
-        "fallback": {
-          "oneOf": [
-            {
-              "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,62}$"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "allowFallback": {
-          "type": "boolean"
         }
       },
       "required": [
-        "primary",
-        "allowFallback"
+        "primary"
       ]
     },
     "modelCallsPerRun": {
@@ -127,37 +88,6 @@
         "output"
       ]
     },
-    "operatingCostMicroUsdPerRun": {
-      "type": "integer",
-      "minimum": 0,
-      "maximum": 1000000000
-    },
-    "steps": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "toolId": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,62}$"
-          },
-          "onDeny": {
-            "type": "string",
-            "enum": [
-              "fail",
-              "escalate",
-              "skip"
-            ]
-          }
-        },
-        "required": [
-          "toolId",
-          "onDeny"
-        ]
-      },
-      "maxItems": 10
-    },
     "probabilities": {
       "type": "object",
       "additionalProperties": false,
@@ -176,6 +106,11 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 100
+        },
+        "humanReview": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
         }
       },
       "required": [
@@ -183,72 +118,6 @@
         "functional",
         "business"
       ]
-    },
-    "outcome": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "type": {
-          "type": "string",
-          "pattern": "^[a-z][a-z0-9_]{0,62}$"
-        },
-        "benefitType": {
-          "type": "string",
-          "enum": [
-            "realised_cost_saving",
-            "capacity_released",
-            "revenue_uplift",
-            "avoided_cost",
-            "working_capital",
-            "quality",
-            "risk"
-          ]
-        },
-        "unit": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 30
-        },
-        "valuePerSuccessMicroUsd": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 1000000000000
-        },
-        "marginPercent": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 100
-        },
-        "hoursPerSuccess": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1000
-        },
-        "attribution": {
-          "type": "string",
-          "maxLength": 200
-        }
-      },
-      "required": [
-        "type",
-        "benefitType",
-        "unit",
-        "attribution"
-      ]
-    },
-    "humanReviewDelayMinutes": {
-      "type": "integer",
-      "minimum": 0,
-      "maximum": 10080
-    },
-    "dependencies": {
-      "type": "array",
-      "items": {
-        "type": "string",
-        "pattern": "^[a-z][a-z0-9-]{0,62}$"
-      },
-      "maxItems": 10,
-      "uniqueItems": true
     },
     "history": {
       "type": "object",
@@ -283,13 +152,10 @@
     "agentId",
     "seed",
     "stage",
-    "cadence",
     "model",
     "modelCallsPerRun",
     "tokens",
-    "steps",
     "probabilities",
-    "outcome",
     "history"
   ]
 }

@@ -16,19 +16,17 @@ export const TABLE_INDEXES: Record<LogicalTable, Array<'gsi1' | 'gsi2'>> = {
   registry: ['gsi1'],
   config: ['gsi1'],
   runs: ['gsi1', 'gsi2'],
-  approvals: ['gsi1', 'gsi2'],
   ledger: ['gsi1'],
   audit: ['gsi1'],
   aggregates: [],
-  outbox: ['gsi1'],
 };
 /** Tables with TTL on the `ttl` attribute (explicitly ephemeral records only). */
-export const TTL_TABLES: LogicalTable[] = ['runs', 'approvals', 'outbox'];
+export const TTL_TABLES: LogicalTable[] = ['runs'];
 /** Derived data that can be recomputed: no PITR. */
 export const NO_PITR: LogicalTable[] = ['aggregates'];
 
 /** Cognito groups mapped by config/defaults/roles.md. */
-export const COGNITO_GROUPS = ['acp-administrators', 'acp-ceo', 'acp-cfo', 'acp-cto', 'acp-compliance', 'acp-agent-owners', 'acp-approvers'];
+export const COGNITO_GROUPS = ['acp-administrators', 'acp-ceo', 'acp-cfo', 'acp-cto', 'acp-compliance', 'acp-agent-owners'];
 
 export interface FoundationStackProps extends StackProps {
   installationName: string;
@@ -67,8 +65,7 @@ export class FoundationStack extends Stack {
       this.tables[t] = table;
     }
 
-    // Immutable, versioned configuration revisions. Names start with the table prefix so the
-    // workload permissions boundary's explicit deny on `acp-<installation>-*` covers it.
+    // Immutable, versioned configuration revisions.
     this.configBucket = new s3.Bucket(this, 'ConfigBucket', {
       bucketName: `acp-${name}-config-${Aws.ACCOUNT_ID}-${Aws.REGION}`,
       versioned: true,

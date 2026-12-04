@@ -70,10 +70,6 @@ function scripted(page: ReturnType<typeof fakePage>, outcomes: RefreshOutcome[] 
 
 describe('refresh cadence per screen', () => {
   it('matches how soon someone has to act on each screen', () => {
-    expect(refreshSeconds('/approvals')).toBe(15);
-    expect(refreshSeconds('/approvals/apr_123')).toBe(15);
-    expect(refreshSeconds('/releases')).toBe(15);
-    expect(refreshSeconds('/runs/run_1')).toBe(15);
     expect(refreshSeconds('/agents/invoice-processing')).toBe(30);
     expect(refreshSeconds('/agents')).toBe(60);
     expect(refreshSeconds('/agents/')).toBe(60);
@@ -82,8 +78,8 @@ describe('refresh cadence per screen', () => {
     expect(refreshSeconds('/finance')).toBe(60);
   });
 
-  it('leaves configuration screens to refresh only when the tab is returned to', () => {
-    for (const path of ['/models', '/policies', '/settings', '/', '/approvalsx', '/nowhere']) expect(refreshSeconds(path)).toBeNull();
+  it('leaves settings and unknown screens to refresh only when the tab is returned to', () => {
+    for (const path of ['/settings', '/', '/agentsx', '/auditors', '/nowhere']) expect(refreshSeconds(path)).toBeNull();
   });
 });
 

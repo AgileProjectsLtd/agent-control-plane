@@ -22,10 +22,10 @@ describe('toHttpRequest', () => {
     expect(toHttpRequest({ ...base, rawPath: '/$default/api', requestContext: { ...ctx, stage: '$default' } }).path).toBe('/$default/api');
   });
 
-  it('leaves the request unauthenticated when the IAM caller cannot be parsed', () => {
-    const r = toHttpRequest({ ...base, requestContext: { ...base.requestContext, authorizer: { iam: { userArn: 'not-an-arn' } } } });
-    expect(r.workload).toBeUndefined();
-    expect(r.claims).toBeUndefined();
+  it('leaves the request unauthenticated when the authorizer carries no JWT claims', () => {
+    expect(toHttpRequest({ ...base, requestContext: { ...base.requestContext, authorizer: {} } }).claims).toBeUndefined();
+    expect(toHttpRequest({ ...base, requestContext: { ...base.requestContext, authorizer: { jwt: {} } } }).claims).toBeUndefined();
+    expect(toHttpRequest({ ...base, requestContext: { ...base.requestContext, authorizer: { jwt: { claims: { username: 'no-subject' } } } } }).claims).toBeUndefined();
   });
 });
 

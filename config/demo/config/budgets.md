@@ -1,19 +1,12 @@
 ---
 kind: Budgets
 schemaVersion: 1
-confirmedByAdministrator: true
 organisationMonthlyLimitMicroUsd: 688000000
 defaults:
   production:
     monthlyLimitMicroUsd: 10000000
   sandbox:
     monthlyLimitMicroUsd: 2000000
-perRun:
-  maxModelCalls: 20
-  maxToolCalls: 20
-  maxTotalTokens: 200000
-  timeoutSeconds: 900
-maxConcurrentRunsPerAgentStage: 50
 dailyAlertThresholdPercent: 80
 budgets:
   - id: sales-lead-qualification-budget
@@ -99,6 +92,6 @@ budgets:
 ---
 # Budgets
 
-Simulated monthly limits in integer micro-USD for the fictional company. They are sized so that the seeded 30-day history
-sits at roughly 40–80% utilisation per agent. The CFO can lower a budget in the demo and watch future simulated requests
-be refused by the real atomic budget reservation. Costs are simulated; no real money is involved.
+Fictional monthly limits in integer micro-USD. They are sized so that the seeded 30-day history sits at roughly
+40–80% of each entry's limit. A budget here is a limit compared with recorded spend; costs are fictional and no
+real money is involved.

@@ -35,76 +35,64 @@ function tileCard(t: Theme, x: number, y: number, w: number, h: number, it: Item
 // ---------- What's inside: one installation ----------
 
 const ENTRIES: Item[] = [
-  { icon: 'browser', title: 'Console', sub: 'CloudFront · S3', body: 'Cognito sign-in' },
-  { icon: 'users', title: 'Human API', sub: '/api/v1 · JWT', body: 'people and the CLI' },
-  { icon: 'bot', title: 'Agent API', sub: '/agent/v1 · AWS IAM', body: 'registered agents only' },
-  { icon: 'code', title: 'Deploy API', sub: '/deploy/v1 · AWS IAM', body: 'your CI/CD pipelines' },
+  { icon: 'browser', title: 'Console', sub: 'CloudFront · S3', body: 'Sign-in with Amazon Cognito; register, settings and the CEO, CFO, CTO and Compliance views' },
+  { icon: 'users', title: 'API', sub: '/api/v1 · JWT', body: 'The same routes the console uses, for people and scripts; every request is checked against the caller’s role' },
 ];
 const SERVICES: Item[] = [
-  { icon: 'card', title: 'Registry', body: 'Agent Cards, bindings, coverage evidence' },
-  { icon: 'list', title: 'Configuration', body: 'Markdown documents, immutable revisions' },
-  { icon: 'shield', title: 'Policy engine', body: 'deny > approve > allow, enterprise ceiling' },
-  { icon: 'gauge', title: 'Budgets', body: 'worst-case reservation, usage ledger' },
-  { icon: 'approve', title: 'Approvals', body: 'exact-payload sign-off, outbox dispatch' },
-  { icon: 'flask', title: 'Releases', body: 'evaluation evidence, verified deployment' },
-  { icon: 'key', title: 'IAM controller', body: 'scoped roles, model allowlist, drift' },
-  { icon: 'chart', title: 'Reporting', body: 'rollups, dashboards, audit log' },
-];
-const PERMITS: Item[] = [
-  { icon: 'permit', tone: 'violet', title: 'Model permits', body: 'one call each; agents call Bedrock themselves, checked against Bedrock’s logs' },
-  { icon: 'tool', title: 'Tool gateway', body: 'fixed adapters: drafts, email, demo tools' },
+  { icon: 'card', title: 'Register', body: 'entries with named owners, purpose and risk' },
+  { icon: 'play', title: 'Lifecycle', body: 'draft, active, suspended, retired: recorded decisions' },
+  { icon: 'list', title: 'Settings', body: 'Markdown documents, immutable revisions' },
+  { icon: 'gauge', title: 'Budgets', body: 'monthly limit compared with recorded spend' },
+  { icon: 'log', title: 'Activity', body: 'daily summaries per entry: runs, cost, outcomes' },
+  { icon: 'trend', title: 'Benefits', body: 'claimed by owners, validated by Finance' },
+  { icon: 'chart', title: 'Reporting', body: 'rollups and the four role views' },
+  { icon: 'shield', title: 'Audit', body: 'append-only record of every change' },
 ];
 const STORAGE: Item[] = [
-  { icon: 'database', title: 'DynamoDB', body: 'registry, config, runs, approvals, ledger, audit, aggregates, outbox' },
-  { icon: 'log', tone: 'sky', title: 'S3', body: 'configuration revisions, Bedrock invocation logs (metadata only)' },
+  { icon: 'database', title: 'DynamoDB', body: 'registry, config, runs, ledger, aggregates, audit' },
+  { icon: 'log', tone: 'sky', title: 'S3', body: 'configuration revisions, stored by content hash' },
 ];
 
 export const whatsInside: Diagram = {
   name: 'whats-inside',
   title: 'What is inside Agent Control Plane',
   desc:
-    'One installation in your AWS account. Four entry points: the console (CloudFront and S3, Cognito sign-in), the human API (/api/v1, JWT), the agent API (/agent/v1, AWS IAM) and the deploy API (/deploy/v1, AWS IAM). ' +
-    'Control plane services, all deterministic: registry, configuration, policy engine, budgets, approvals, releases, IAM controller and reporting. ' +
-    'Model permits, one per call, with agents calling Amazon Bedrock themselves and their usage checked against Bedrock’s logs; a tool gateway with fixed adapters. ' +
-    'Storage in DynamoDB and S3, including Bedrock invocation logs (metadata only).',
+    'One installation in one AWS account. Two entry points: the console (CloudFront and S3, sign-in with Amazon Cognito) and the API (/api/v1, JWT). ' +
+    'Eight services: register, lifecycle, settings, budgets, activity summaries, benefits, reporting and audit. ' +
+    'Storage in DynamoDB tables and an S3 bucket of configuration revisions. Nothing here connects to, calls or runs an AI tool: every entry is declared by its owner.',
   width: 960,
-  height: 750,
+  height: 690,
   body: (t) => {
     const out: string[] = [];
-    out.push(rect(24, 24, 912, 702, 20, { fill: 'none', stroke: t.borderStrong, strokeWidth: 1.5, dash: true }));
-    out.push(kicker(t, 48, 56, 'Your AWS account · one installation', t.muted));
+    out.push(rect(24, 24, 912, 642, 20, { fill: 'none', stroke: t.borderStrong, strokeWidth: 1.5, dash: true }));
+    out.push(kicker(t, 48, 56, 'One installation', t.muted));
 
     // Entry points.
-    const ew = (864 - 36) / 4;
+    const ew = (864 - 12) / 2;
     ENTRIES.forEach((e, i) => {
       const x = 48 + i * (ew + 12);
-      out.push(tileCard(t, x, 72, ew, 104, e));
-      out.push(arrow(t, x + ew / 2, 182, x + ew / 2, 208));
+      out.push(tileCard(t, x, 72, ew, 122, e));
+      out.push(arrow(t, x + ew / 2, 200, x + ew / 2, 226));
     });
 
-    // Control plane services.
-    out.push(tintPanel(t, 48, 214, 864, 278));
-    out.push(kicker(t, 68, 244, 'Control plane services'));
-    out.push(text(268, 244, 'deterministic: no model makes an authorisation decision', { size: 13, fill: t.muted }));
+    // Services.
+    out.push(tintPanel(t, 48, 232, 864, 278));
+    out.push(kicker(t, 68, 262, 'Services'));
+    out.push(text(160, 262, 'a record of what is declared: nothing here calls, hosts or switches off an AI tool', { size: 13, fill: t.muted }));
     const sw = (840 - 36) / 4;
     SERVICES.forEach((s, i) => {
       const x = 60 + (i % 4) * (sw + 12);
-      const y = 262 + Math.floor(i / 4) * 114;
+      const y = 280 + Math.floor(i / 4) * 114;
       out.push(tileCard(t, x, y, sw, 104, s));
     });
 
-    // Permits and tools; storage.
-    const pw = (864 - 16) / 2;
-    const py = 532;
-    out.push(arrow(t, 48 + pw / 2, 498, 48 + pw / 2, 524));
-    out.push(arrow(t, 64 + pw + pw / 2, 498, 64 + pw + pw / 2, 524));
-    const group = (x: number, label: string, items: Item[]) => {
-      out.push(card(t, x, py, pw, 170, 16));
-      out.push(kicker(t, x + 20, py + 30, label));
-      items.forEach((it, i) => out.push(compactItem(t, x + 20, py + 50 + i * 58, pw - 40, it)));
-    };
-    group(48, 'Permits and tools', PERMITS);
-    group(64 + pw, 'Storage', STORAGE);
+    // Storage.
+    const py = 550;
+    out.push(arrow(t, 480, 516, 480, 542));
+    out.push(card(t, 48, py, 864, 92, 16));
+    out.push(kicker(t, 68, py + 30, 'Storage'));
+    const iw = (864 - 40 - 16) / 2;
+    STORAGE.forEach((it, i) => out.push(compactItem(t, 68 + i * (iw + 16), py + 44, iw, it)));
     return out.join('');
   },
 };

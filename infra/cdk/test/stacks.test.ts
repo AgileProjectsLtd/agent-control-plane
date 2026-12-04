@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -5,7 +6,8 @@ import { join } from 'node:path';
 import { App } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { ROUTES, TABLE_NAMES } from '@acp/contracts';
-import { buildStacks, REPO_ROOT } from '../lib/app';
+import { buildStacks } from '../lib/app';
+import { COGNITO_GROUPS } from '../lib/foundation-stack';
 import { LAMBDA_ENTRIES } from '../lib/lambda-entries';
 
 let foundation: Template;
@@ -14,6 +16,8 @@ let application: Template;
 
 type Statement = { Effect: string; Action: string | string[]; Resource?: unknown; NotResource?: unknown; Condition?: unknown };
 const actionsOf = (s: Statement) => (Array.isArray(s.Action) ? s.Action : [s.Action]);
+const allowed = (stmts: Statement[]) => stmts.filter((s) => s.Effect === 'Allow').flatMap(actionsOf);
+const functionName = (entry: string) => `acp-acp-${entry}`;
 
 /** Maps function name → its role's policy statements. */
 function statementsByFunction(t: Template): Record<string, Statement[]> {
@@ -44,7 +48,6 @@ beforeAll(() => {
     logRetentionDays: 30,
     lambdaDir,
     consoleAssetDir: join(lambdaDir, 'no-console-build'),
-    boundaryDocPath: join(REPO_ROOT, 'config', 'defaults', 'permissions-boundary.md'),
     version: '0.1.0-test',
   });
   foundation = Template.fromStack(stacks.foundation);
@@ -75,7 +78,9 @@ describe('foundation stack', () => {
   });
   it('user pool is admin-invite only with MFA required', () => {
     foundation.hasResourceProperties('AWS::Cognito::UserPool', { AdminCreateUserConfig: { AllowAdminCreateUserOnly: true }, MfaConfiguration: 'ON' });
-    expect(Object.keys(foundation.findResources('AWS::Cognito::UserPoolGroup')).length).toBe(7);
+    const groups = Object.values(foundation.findResources('AWS::Cognito::UserPoolGroup')).map((g) => g.Properties.GroupName as string);
+    expect(groups.sort()).toEqual([...COGNITO_GROUPS].sort());
+    expect(groups).toHaveLength(6);
   });
 });
 
@@ -113,8 +118,7 @@ describe('automation client (opt-in, for scripted test installations)', () => {
       logRetentionDays: 30,
       lambdaDir,
       consoleAssetDir: join(lambdaDir, 'no-console-build'),
-      boundaryDocPath: join(REPO_ROOT, 'config', 'defaults', 'permissions-boundary.md'),
-      version: '0.1.0-test',
+        version: '0.1.0-test',
       automationClient: true,
     });
     c = Template.fromStack(stacks.console);
@@ -138,100 +142,99 @@ describe('automation client (opt-in, for scripted test installations)', () => {
 });
 
 describe('application stack', () => {
-  it('generates one API route per contract route with the correct authorizer', () => {
+  it('generates exactly the contract routes, every one behind the Cognito JWT authorizer', () => {
     const routes = Object.values(application.findResources('AWS::ApiGatewayV2::Route'));
-    expect(routes.length).toBe(ROUTES.length);
+    expect(routes.map((r) => r.Properties.RouteKey as string).sort()).toEqual(ROUTES.map((r) => `${r.method} ${r.path}`).sort());
     for (const r of routes) {
       const key = r.Properties.RouteKey as string;
-      const path = key.split(' ')[1]!;
-      if (path.startsWith('/api/v1/')) expect(r.Properties.AuthorizationType, key).toBe('JWT');
-      else if (path.startsWith('/agent/v1/') || path.startsWith('/deploy/v1/')) expect(r.Properties.AuthorizationType, key).toBe('AWS_IAM');
-      else throw new Error(`unexpected route ${key}`);
+      expect(key.split(' ')[1]!.startsWith('/api/v1/'), key).toBe(true);
+      expect(r.Properties.AuthorizationType, key).toBe('JWT');
+      expect(r.Properties.AuthorizerId, key).toBeDefined();
     }
+    application.resourceCountIs('AWS::ApiGatewayV2::Authorizer', 1);
+    application.hasResourceProperties('AWS::ApiGatewayV2::Authorizer', { AuthorizerType: 'JWT', IdentitySource: ['$request.header.Authorization'] });
+    // One integration per service: the management API and the reporting API.
+    application.resourceCountIs('AWS::ApiGatewayV2::Integration', new Set(ROUTES.map((r) => r.service)).size);
   });
-  it('no ACP function can invoke a model; only maintenance reads the logging configuration', () => {
+  it('Lambda functions are exactly the ACP control functions', () => {
+    const fns = Object.values(application.findResources('AWS::Lambda::Function')).map((f) => f.Properties.FunctionName).filter(Boolean);
+    expect(fns.sort()).toEqual(LAMBDA_ENTRIES.map((e) => functionName(e.name)).sort());
+    expect(LAMBDA_ENTRIES.map((e) => e.name).sort()).toEqual(['aggregates', 'control-api', 'ops', 'reporting-api', 'seed']);
+  });
+  it('no function can reach a model, send email, read secrets, write IAM or change code', () => {
     const byFn = statementsByFunction(application);
-    for (const e of LAMBDA_ENTRIES) if (e.name !== 'telemetry') expect(byFn[e.name]!.length, e.name).toBeGreaterThan(0);
-    for (const [fn, stmts] of Object.entries(byFn)) {
-      const invoke = stmts.some((s) => s.Effect === 'Allow' && actionsOf(s).some((a) => /^bedrock:(Invoke|Converse|\*)/.test(a)));
-      expect(invoke, fn).toBe(false);
-      const logCfg = stmts.some((s) => s.Effect === 'Allow' && actionsOf(s).some((a) => /^bedrock:.*Logging/.test(a)));
-      expect(logCfg, fn).toBe(fn === 'model-permits-maintenance');
+    expect(Object.keys(byFn).sort()).toEqual(LAMBDA_ENTRIES.map((e) => e.name).sort());
+    const forbidden = /^(bedrock|bedrock-[a-z-]+|ses|secretsmanager|ssm|kms|sqs|sns|states|ecs|sts):|^iam:(Create|Put|Update|Attach|Detach|Tag|Untag|Delete|PassRole|\*)|^lambda:(Create|Update|Publish|Invoke|Add|Put|Delete|\*)|^\*$/;
+    for (const e of LAMBDA_ENTRIES) {
+      const actions = allowed(byFn[e.name]!);
+      expect(actions.length, e.name).toBeGreaterThan(0);
+      expect(actions.filter((a) => forbidden.test(a)), e.name).toEqual([]);
+      // Everything a function may do is state access, user administration or tracing.
+      expect(actions.filter((a) => !/^(dynamodb|s3|cognito-idp|xray):/.test(a)), e.name).toEqual([]);
     }
   });
-  it('creates the invocation-log bucket: Bedrock in this account may write; the reconciler reads it on object creation', () => {
-    application.hasResourceProperties('AWS::S3::BucketPolicy', {
-      PolicyDocument: { Statement: Match.arrayWith([Match.objectLike({ Sid: 'AmazonBedrockLogsWrite', Effect: 'Allow', Principal: { Service: 'bedrock.amazonaws.com' }, Action: 's3:PutObject', Condition: Match.objectLike({ StringEquals: Match.objectLike({ 'aws:SourceAccount': Match.anyValue() }) }) })]) },
-    });
-    application.hasResourceProperties('AWS::S3::Bucket', { PublicAccessBlockConfiguration: Match.objectLike({ BlockPublicAcls: true }), OwnershipControls: { Rules: [{ ObjectOwnership: 'BucketOwnerEnforced' }] }, LifecycleConfiguration: { Rules: [Match.objectLike({ ExpirationInDays: 90 })] } });
-    expect(Object.keys(application.findResources('Custom::S3BucketNotifications')).length).toBe(1);
-  });
-  it('only the tool executor holds SES and connector secrets', () => {
+  it('only the management functions administer users or write configuration objects', () => {
     const byFn = statementsByFunction(application);
-    for (const [fn, stmts] of Object.entries(byFn)) {
-      const ses = stmts.some((s) => s.Effect === 'Allow' && actionsOf(s).some((a) => a.startsWith('ses:') || a.startsWith('secretsmanager:')));
-      expect(ses, fn).toBe(fn === 'tool-gateway' || fn === 'tool-dispatch');
+    for (const e of LAMBDA_ENTRIES) {
+      const actions = allowed(byFn[e.name]!);
+      const manages = ['control-api', 'ops', 'seed'].includes(e.name);
+      expect(actions.some((a) => a.startsWith('cognito-idp:')), e.name).toBe(manages);
+      expect(actions.some((a) => a === 's3:PutObject'), e.name).toBe(manages);
+      expect(actions.filter((a) => /^s3:(Delete|PutBucket|\*)/.test(a)), e.name).toEqual([]);
+      expect(actions.filter((a) => /^cognito-idp:(AdminDelete|AdminSetUserPassword|AdminUpdate|Create|Delete|Update|\*)/.test(a)), e.name).toEqual([]);
     }
-  });
-  it('only the IAM controller may write IAM, scoped to the workload path with a required boundary', () => {
-    const byFn = statementsByFunction(application);
-    for (const [fn, stmts] of Object.entries(byFn)) {
-      const writes = stmts.some((s) => s.Effect === 'Allow' && actionsOf(s).some((a) => /^iam:(Create|Put|Update|Attach|Tag|Delete|PassRole)/.test(a)));
-      expect(writes, fn).toBe(fn === 'iam-controller');
-    }
-    const ctl = byFn['iam-controller']!;
-    const create = ctl.find((s) => actionsOf(s).includes('iam:CreateRole') && s.Effect === 'Allow')!;
-    expect(JSON.stringify(create.Condition)).toContain('iam:PermissionsBoundary');
-    expect(JSON.stringify(create.Resource)).toContain(':role/acp/acp/workloads/*');
-    const deny = ctl.find((s) => s.Effect === 'Deny' && actionsOf(s).includes('iam:PassRole'))!;
-    expect(deny).toBeDefined();
-    expect(ctl.some((s) => s.Effect === 'Deny' && s.NotResource !== undefined)).toBe(true);
   });
   it('audit table writes are append-only (PutItem without update/delete)', () => {
     const byFn = statementsByFunction(application);
+    const writers: string[] = [];
     for (const [fn, stmts] of Object.entries(byFn)) {
       for (const s of stmts.filter((x) => JSON.stringify(x.Resource ?? '').includes('Tableaudit'))) {
-        expect(actionsOf(s).filter((a) => /UpdateItem|DeleteItem/.test(a)), fn).toEqual([]);
+        expect(actionsOf(s).filter((a) => /UpdateItem|DeleteItem|BatchWriteItem|\*/.test(a)), fn).toEqual([]);
+        if (actionsOf(s).includes('dynamodb:PutItem')) writers.push(fn);
       }
     }
+    expect(writers.sort()).toEqual(['control-api', 'ops', 'reporting-api', 'seed']);
   });
-  it('contains no agent runtime, workflow engine or agent code deployment capability (A31)', () => {
-    const forbidden = ['AWS::ECS::Cluster', 'AWS::ECS::Service', 'AWS::ECS::TaskDefinition', 'AWS::Batch::JobQueue', 'AWS::Batch::ComputeEnvironment', 'AWS::StepFunctions::StateMachine', 'AWS::CodeBuild::Project', 'AWS::EC2::Instance', 'AWS::BedrockAgentCore::Runtime'];
+  it('the scheduled aggregator reads recorded activity and writes only rollups', () => {
+    const stmts = statementsByFunction(application).aggregates!;
+    const writes = stmts.filter((s) => actionsOf(s).some((a) => /^dynamodb:(PutItem|UpdateItem|DeleteItem)$/.test(a)));
+    expect(writes).toHaveLength(1);
+    expect(JSON.stringify(writes[0]!.Resource)).toContain('Tableaggregates');
+  });
+  it('contains no agent runtime, workflow engine, queue or agent code deployment capability (A31)', () => {
+    const forbidden = [
+      'AWS::ECS::Cluster', 'AWS::ECS::Service', 'AWS::ECS::TaskDefinition', 'AWS::Batch::JobQueue', 'AWS::Batch::ComputeEnvironment', 'AWS::StepFunctions::StateMachine',
+      'AWS::CodeBuild::Project', 'AWS::EC2::Instance', 'AWS::BedrockAgentCore::Runtime', 'AWS::SQS::Queue', 'AWS::SNS::Topic', 'AWS::Lambda::EventSourceMapping',
+      'AWS::Lambda::Url', 'AWS::IAM::ManagedPolicy', 'AWS::IAM::User', 'AWS::IAM::AccessKey', 'AWS::SecretsManager::Secret', 'AWS::SES::EmailIdentity', 'Custom::S3BucketNotifications',
+    ];
     for (const t of [foundation, consoleT, application]) for (const type of forbidden) expect(Object.keys(t.findResources(type)), type).toEqual([]);
-    for (const stmts of Object.values(statementsByFunction(application))) {
-      for (const s of stmts.filter((x) => x.Effect === 'Allow')) {
-        expect(actionsOf(s).filter((a) => /^lambda:(CreateFunction|UpdateFunctionCode|UpdateFunctionConfiguration|PublishVersion|UpdateAlias)|^iam:PassRole|^ecs:|^states:StartExecution/.test(a))).toEqual([]);
-      }
+    // The application stack owns no bucket of its own: configuration and console buckets live in the other stacks.
+    application.resourceCountIs('AWS::S3::Bucket', 0);
+  });
+  it('schedules only the rollup aggregation', () => {
+    const rules = Object.values(application.findResources('AWS::Events::Rule'));
+    expect(rules.map((r) => r.Properties.Name)).toEqual(['acp-acp-aggregation']);
+    const rule = rules[0]!.Properties;
+    expect(rule.ScheduleExpression).toBe('rate(5 minutes)');
+    expect(rule.Targets).toHaveLength(1);
+    expect(JSON.stringify(rule.Targets[0].Arn)).toContain('Fnaggregates');
+    expect(JSON.parse(rule.Targets[0].Input as string)).toEqual({ days: 2 });
+  });
+  it('alarms on errors from both human API functions', () => {
+    const alarms = Object.values(application.findResources('AWS::CloudWatch::Alarm')).map((a) => a.Properties.AlarmName as string);
+    expect(alarms.sort()).toEqual(['acp-acp-control-api-errors', 'acp-acp-reporting-api-errors']);
+  });
+  it('functions receive only installation settings, never credentials', () => {
+    for (const f of Object.values(application.findResources('AWS::Lambda::Function')).filter((x) => typeof x.Properties.FunctionName === 'string')) {
+      const names = Object.keys(f.Properties.Environment.Variables as Record<string, unknown>);
+      expect(names.filter((n) => /SECRET|PASSWORD|TOKEN|API_KEY|QUEUE|BEDROCK|SES_/i.test(n)), f.Properties.FunctionName as string).toEqual([]);
     }
-    // Lambda functions are exactly the ACP control functions (plus CDK framework helpers).
-    const fns = Object.values(application.findResources('AWS::Lambda::Function')).map((f) => f.Properties.FunctionName).filter(Boolean);
-    expect(fns.sort()).toEqual(LAMBDA_ENTRIES.map((e) => (e.name === 'ops' ? 'acp-acp-ops' : `acp-acp-${e.name}`)).sort());
-  });
-  it('creates the workload boundary: async/batch inference denied, synchronous invocation capped to model resources', () => {
-    application.hasResourceProperties('AWS::IAM::ManagedPolicy', {
-      ManagedPolicyName: 'acp-acp-workload-boundary',
-      Path: '/acp/acp/',
-      PolicyDocument: {
-        Statement: Match.arrayWith([
-          Match.objectLike({ Sid: 'CeilingBedrockInvoke', Effect: 'Allow', Action: ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'] }),
-          Match.objectLike({ Sid: 'DenyDirectInference', Effect: 'Deny', Action: Match.arrayWith(['bedrock:CreateModelInvocationJob', 'bedrock:CallWithBearerToken', 'bedrock-mantle:*']) }),
-          // CloudFormation renders one-element lists as scalars; asynchronous invocation is denied by resource.
-          Match.objectLike({ Sid: 'DenyAsyncInference', Effect: 'Deny', Action: 'bedrock:InvokeModel', Resource: { 'Fn::Join': ['', Match.arrayWith([Match.stringLikeRegexp(':bedrock:\\*:\\*:async-invoke/\\*$')])] } }),
-        ]),
-      },
-    });
-  });
-  it('queues have DLQs and consumers report partial batch failures', () => {
-    application.hasResourceProperties('AWS::SQS::Queue', { QueueName: 'acp-acp-approvals', RedrivePolicy: Match.objectLike({ maxReceiveCount: 5 }) });
-    application.hasResourceProperties('AWS::Lambda::EventSourceMapping', { FunctionResponseTypes: ['ReportBatchItemFailures'] });
-    expect(Object.keys(application.findResources('AWS::CloudWatch::Alarm')).length).toBeGreaterThanOrEqual(2);
-  });
-  it('schedules only ACP control transactions', () => {
-    const rules = Object.values(application.findResources('AWS::Events::Rule')).map((r) => r.Properties.Name);
-    expect(rules.sort()).toEqual(['acp-acp-aggregation', 'acp-acp-approvalmaintenance', 'acp-acp-iamreconcile', 'acp-acp-modelpermitmaintenance', 'acp-acp-staleruns']);
   });
   it('exact CORS origin (no wildcard)', () => {
     const api = Object.values(application.findResources('AWS::ApiGatewayV2::Api'))[0]!;
-    expect(JSON.stringify(api.Properties.CorsConfiguration.AllowOrigins)).not.toContain('"*"');
+    const origins = api.Properties.CorsConfiguration.AllowOrigins as unknown[];
+    expect(origins).toHaveLength(1);
+    expect(JSON.stringify(origins)).not.toContain('"*"');
+    expect(api.Properties.CorsConfiguration.AllowCredentials).toBeUndefined();
   });
 });

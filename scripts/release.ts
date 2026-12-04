@@ -2,8 +2,8 @@
 // `pnpm ac release --version X.Y.Z` builds an immutable release CANDIDATE from a clean,
 // committed tree: source archive, Lambda bundles, console bundle, synthesised templates,
 // CycloneDX SBOM, licence inventory, notes, release-manifest.json and
-// SHA256SUMS. It never publishes. Publication happens only after independent validation
-// and maintainer approval (see .github/SECURITY.md and docs/operations.md).
+// SHA256SUMS. It never publishes, and no release is published from this repository today
+// (see docs/operations.md).
 //
 // `pnpm ac verify-release --dir <path>` is the reference verifier for the manifest contract
 // in packages/contracts/src/release-manifest.ts.

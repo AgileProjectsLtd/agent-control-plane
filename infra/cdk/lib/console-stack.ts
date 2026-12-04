@@ -22,7 +22,7 @@ export interface ConsoleStackProps extends StackProps {
   domainName?: string;
   certificateArn?: string;
   /**
-   * Adds an app client for scripted test users (for example the fleet test). It allows only
+   * Adds an app client for scripted test users. It allows only
    * ADMIN_USER_PASSWORD_AUTH, which needs AWS credentials with cognito-idp:AdminInitiateAuth on this pool; users
    * still need TOTP MFA. No OAuth flows, no secret. Off by default.
    */

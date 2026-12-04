@@ -1,28 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
-import { join } from 'node:path';
-import { loadConfigDirectory } from '@acp/config';
-import type { AgentPermissionsDocument, PermissionsBoundaryDocument } from '@acp/contracts';
-import { AcpError } from '@acp/core';
-import { compileWorkloadRole } from '@acp/iam-policy-compiler';
-import {
-  AwsIamController,
-  BedrockLoggingConfigInspector,
-  BedrockModelInspector,
-  CognitoDirectory,
-  IamControllerClient,
-  IamRequestRejected,
-  LambdaDeploymentVerifier,
-  S3BlobStore,
-  SesEmailSender,
-  SqsQueuePublisher,
-  claimsFromAuthorizer,
-  evaluateLoggingConfig,
-  installationFromEnv,
-  parseFunctionArn,
-  parseGroups,
-  toHttpRequest,
-  validateDesired,
-} from '../src/index';
+import { CognitoDirectory, S3BlobStore, claimsFromAuthorizer, installationFromEnv, parseFunctionArn, parseGroups, toHttpRequest } from '../src/index';
 
 type Cmd = { constructor: { name: string }; input: Record<string, any> };
 const stub = (fn: (c: Cmd) => unknown) => {
@@ -62,61 +40,6 @@ describe('S3BlobStore', () => {
   });
 });
 
-describe('Bedrock', () => {
-  it('reads the invocation logging configuration and expects metadata-only delivery to the ACP bucket', async () => {
-    const ok = stub((c) => {
-      expect(c.constructor.name).toBe('GetModelInvocationLoggingConfigurationCommand');
-      return { loggingConfig: { s3Config: { bucketName: 'acp-acp-mlogs-111111111111-ap-southeast-1' }, textDataDeliveryEnabled: false, imageDataDeliveryEnabled: false, embeddingDataDeliveryEnabled: false } };
-    });
-    expect(await new BedrockLoggingConfigInspector('acp-acp-mlogs-111111111111-ap-southeast-1', ok).status()).toMatchObject({ enabled: true, deliveredToAcp: true, contentDelivery: false, simulated: false });
-    expect(evaluateLoggingConfig(undefined, 'b')).toMatchObject({ enabled: false });
-    expect(evaluateLoggingConfig({ s3Config: { bucketName: 'other' } }, 'b')).toMatchObject({ enabled: true, deliveredToAcp: false });
-    expect(evaluateLoggingConfig({ s3Config: { bucketName: 'b' }, textDataDeliveryEnabled: true }, 'b')).toMatchObject({ deliveredToAcp: true, contentDelivery: true });
-    const failing = { send: async () => { throw err('AccessDeniedException', 403); } };
-    expect(await new BedrockLoggingConfigInspector('b', failing).status()).toMatchObject({ enabled: false });
-  });
-  it('preflight uses metadata APIs only', async () => {
-    const client = stub((c) => {
-      expect(['GetFoundationModelCommand', 'GetInferenceProfileCommand']).toContain(c.constructor.name);
-      return { modelDetails: { modelId: 'm', providerName: 'p', modelLifecycle: { status: 'ACTIVE' }, inputModalities: ['TEXT'], outputModalities: ['TEXT'], inferenceTypesSupported: ['ON_DEMAND'] } };
-    });
-    const r = await new BedrockModelInspector(() => client, 'us-east-1').preflight('m', 'us-east-1');
-    expect(r.ok).toBe(true);
-    const legacy = stub(() => ({ modelDetails: { modelLifecycle: { status: 'LEGACY' }, inputModalities: ['TEXT'], outputModalities: ['TEXT'], inferenceTypesSupported: ['ON_DEMAND'] } }));
-    expect((await new BedrockModelInspector(() => legacy, 'us-east-1').preflight('m', 'us-east-1')).ok).toBe(false);
-    const missing = stub(() => err('ResourceNotFoundException', 404));
-    expect((await new BedrockModelInspector(() => missing, 'us-east-1').preflight('m', 'us-east-1')).ok).toBe(false);
-  });
-});
-
-describe('SES, SQS, Lambda verifier', () => {
-  it('sends with a fixed sender and maps definitive rejections to failed', async () => {
-    const client = stub((c) => (c.input.Destination.ToAddresses[0] === 'bad@x.org' ? err('MessageRejected', 400) : { MessageId: 'm-1' }));
-    const s = new SesEmailSender(client, 'cfg');
-    expect(await s.send({ sender: 'a@x.org', recipient: 'b@x.org', subject: 's', body: 'b', idempotencyKey: 'apr_1:x' })).toEqual({ messageId: 'm-1' });
-    expect(client.calls[0]!.input.ConfigurationSetName).toBe('cfg');
-    expect(client.calls[0]!.input.EmailTags[0].Value).toBe('apr_1_x');
-    const e = await s.send({ sender: 'a@x.org', recipient: 'bad@x.org', subject: 's', body: 'b', idempotencyKey: 'k' }).catch((x) => x);
-    expect(e).toBeInstanceOf(AcpError);
-    expect(e.status).toBeLessThan(500);
-    const amb = new SesEmailSender(stub(() => err('InternalFailure', 500)));
-    await expect(amb.send({ sender: 'a@x.org', recipient: 'b@x.org', subject: 's', body: 'b', idempotencyKey: 'k' })).rejects.not.toBeInstanceOf(AcpError);
-  });
-  it('publishes to the configured queue only', async () => {
-    const client = stub(() => ({}));
-    const q = new SqsQueuePublisher({ approvals: 'https://sqs/q' }, client);
-    await q.publish('approvals', { type: 'approval.dispatch', id: 'x', payload: { approvalId: 'apr' } });
-    expect(client.calls[0]!.input.QueueUrl).toBe('https://sqs/q');
-    await expect(q.publish('telemetry', { type: 'telemetry.event', id: 'y', payload: {} })).rejects.toThrow(/not configured/);
-  });
-  it('observes a published Lambda version', async () => {
-    const client = stub((c) => (c.input.Qualifier === '9' ? err('ResourceNotFoundException', 404) : { Configuration: { FunctionArn: 'arn:aws:lambda:us-east-1:111111111111:function:f:3', Version: '3', CodeSha256: 'abc=', Role: 'arn:aws:iam::111111111111:role/r', State: 'Active' } }));
-    const v = new LambdaDeploymentVerifier(client);
-    expect(await v.observeLambda('arn:aws:lambda:us-east-1:111111111111:function:f', '3')).toMatchObject({ version: '3', codeSha256: 'abc=', functionArn: 'arn:aws:lambda:us-east-1:111111111111:function:f' });
-    expect(await v.observeLambda('arn:aws:lambda:us-east-1:111111111111:function:f', '9')).toBeUndefined();
-  });
-});
-
 describe('Cognito directory', () => {
   it('invites by email without resend and manages groups', async () => {
     const groups = new Map<string, string[]>([['u-1', ['acp-ceo']]]);
@@ -143,86 +66,11 @@ describe('Cognito directory', () => {
       return err('Unexpected');
     });
     const d = new CognitoDirectory('pool', client);
-    const u = await d.invite('new@y.org', ['acp-approvers']);
-    expect(u).toMatchObject({ userId: 'u-2', groups: ['acp-approvers'] });
+    const u = await d.invite('new@y.org', ['acp-compliance']);
+    expect(u).toMatchObject({ userId: 'u-2', groups: ['acp-compliance'] });
     expect((await d.setGroups('u-1', ['acp-cfo'])).groups).toEqual(['acp-cfo']);
     expect(await d.getUser('nobody')).toBeUndefined();
     expect((await d.listUsers()).length).toBe(2);
-  });
-});
-
-describe('IAM controller', () => {
-  const loaded = loadConfigDirectory(join(__dirname, '../../../config/defaults'));
-  const boundary = loaded.documents.get('permissions-boundary')!.data as unknown as PermissionsBoundaryDocument;
-  const perms = loaded.documents.get('permissions.invoice-review-permissions')!.data as unknown as AgentPermissionsDocument;
-  const ictx = { partition: 'aws', accountId: '123456789012', region: 'us-east-1', installationName: 'acp', agentApiId: 'abc123defg', tablePrefix: 'acp-acp-', secretPrefix: 'acp/acp/' };
-  const desired = compileWorkloadRole({ ctx: ictx, agentId: 'invoice-review', stage: 'production', boundary, permissions: perms });
-  const cfg = { installationName: 'acp', accountId: '123456789012', partition: 'aws', boundaryPolicyArn: desired.boundaryPolicyArn };
-
-  it('accepts a compiled desired state and rejects tampering', () => {
-    expect(() => validateDesired(desired, cfg)).not.toThrow();
-    const tamper = (f: (d: typeof desired) => void) => {
-      const d = structuredClone(desired);
-      f(d);
-      return () => validateDesired(d, cfg);
-    };
-    expect(tamper((d) => (d.path = '/'))).toThrow(IamRequestRejected);
-    expect(tamper((d) => (d.boundaryPolicyArn = 'arn:aws:iam::123456789012:policy/other'))).toThrow(/boundary/);
-    expect(tamper((d) => d.inlinePolicy.Statement.push({ Sid: 'x', Effect: 'Allow', Action: ['bedrock:InvokeModel'], Resource: '*' }))).toThrow(/not permitted/);
-    expect(tamper((d) => (d.inlinePolicy.Statement = d.inlinePolicy.Statement.filter((s) => s.Sid !== 'DenyDirectInference')))).toThrow(/required deny/);
-    expect(tamper((d) => ((d.trustPolicy.Statement[0] as unknown as Record<string, unknown>).Principal = { AWS: '*' }))).toThrow(/trust/);
-    expect(tamper((d) => (d.roleName = 'acp-acp-other-prod'))).toThrow(/role name/);
-  });
-
-  it('creates with the boundary, refuses foreign roles, and observes with pagination', async () => {
-    const roles = new Map<string, Record<string, any>>();
-    roles.set('foreign', { RoleName: 'foreign', Path: desired.path, Tags: [] });
-    const client = stub((c) => {
-      const n = c.constructor.name;
-      if (n === 'GetRoleCommand') {
-        const r = roles.get(c.input.RoleName);
-        return r ? { Role: { Arn: `arn:aws:iam::123456789012:role${r.Path}${r.RoleName}`, RoleId: 'AROAEXAMPLE', AssumeRolePolicyDocument: encodeURIComponent(JSON.stringify(r.trust ?? {})), PermissionsBoundary: r.boundary ? { PermissionsBoundaryArn: r.boundary } : undefined, ...r } } : err('NoSuchEntityException', 404);
-      }
-      if (n === 'CreateRoleCommand') {
-        expect(c.input.PermissionsBoundary).toBe(desired.boundaryPolicyArn);
-        roles.set(c.input.RoleName, { RoleName: c.input.RoleName, Path: c.input.Path, trust: JSON.parse(c.input.AssumeRolePolicyDocument), boundary: c.input.PermissionsBoundary, Tags: c.input.Tags, inline: {} });
-        return {};
-      }
-      if (n === 'PutRolePolicyCommand') {
-        roles.get(c.input.RoleName)!.inline[c.input.PolicyName] = c.input.PolicyDocument;
-        return {};
-      }
-      if (n === 'ListRolePoliciesCommand') {
-        const names = Object.keys(roles.get(c.input.RoleName)!.inline ?? {});
-        return c.input.Marker ? { PolicyNames: [], IsTruncated: false } : { PolicyNames: names, IsTruncated: true, Marker: 'm1' };
-      }
-      if (n === 'GetRolePolicyCommand') return { PolicyDocument: encodeURIComponent(roles.get(c.input.RoleName)!.inline[c.input.PolicyName]) };
-      if (n === 'ListAttachedRolePoliciesCommand') return { AttachedPolicies: [] };
-      if (n === 'UpdateAssumeRolePolicyCommand' || n === 'TagRoleCommand' || n === 'PutRolePermissionsBoundaryCommand') return {};
-      if (n === 'ListRoleTagsCommand') return err('ThrottlingException', 400);
-      return err(`unexpected ${n}`);
-    });
-    const ctl = new AwsIamController(cfg, client);
-    const observed = await ctl.apply(desired);
-    expect(observed.exists).toBe(true);
-    expect(observed.inlinePolicies['acp-workload']).toEqual(desired.inlinePolicy);
-    expect(observed.complete).toBe(false); // tag listing failed → incomplete, never assumed clean
-    expect(client.calls.filter((c) => c.constructor.name === 'ListRolePoliciesCommand').length).toBe(2);
-    await expect(ctl.apply({ ...desired })).resolves.toBeTruthy(); // idempotent update of an ACP-owned role
-    expect(client.calls.some((c) => c.constructor.name === 'UpdateAssumeRolePolicyCommand')).toBe(true);
-    roles.set(desired.roleName, { RoleName: desired.roleName, Path: desired.path, Tags: [], inline: {} }); // customer-owned, same name
-    await expect(ctl.apply(desired)).rejects.toThrow(/not owned by this ACP installation/);
-    expect((await ctl.observe('missing')).exists).toBe(false);
-  });
-
-  it('client delegates to the controller Lambda and surfaces rejections', async () => {
-    const client = stub((c) => {
-      const req = JSON.parse(Buffer.from(c.input.Payload).toString());
-      return { Payload: Buffer.from(JSON.stringify(req.op === 'observe' ? { ok: true, observed: { exists: false } } : { ok: false, error: 'nope' })) };
-    });
-    const ic = new IamControllerClient('fn', client);
-    expect(await ic.observe('r')).toEqual({ exists: false });
-    await expect(ic.apply(desired)).rejects.toThrow(/nope/);
   });
 });
 
@@ -235,14 +83,14 @@ describe('Lambda HTTP adapter', () => {
     expect(parseGroups(undefined)).toEqual([]);
     expect(claimsFromAuthorizer({ sub: 's', username: 'u', token_use: 'access', exp: '1900000000', 'cognito:groups': '[a b]' })).toMatchObject({ username: 'u', exp: 1900000000, groups: ['a', 'b'] });
   });
-  it('takes identity only from the authorizer context, never headers', () => {
+  it('takes identity only from the JWT authorizer context, never from headers or an IAM caller', () => {
     const forged = toHttpRequest({ ...base, headers: { 'x-acp-dev-user': 'admin', 'x-acp-agent-id': 'invoice-review', 'x-amzn-oidc-identity': 'admin' } });
     expect(forged.claims).toBeUndefined();
-    expect(forged.workload).toBeUndefined();
-    const iam = toHttpRequest({ ...base, rawPath: '/agent/v1/runs', requestContext: { ...base.requestContext, authorizer: { iam: { userArn: 'arn:aws:sts::111111111111:assumed-role/acp-acp-x-prod/session-1', userId: 'AROAEXAMPLEID1:session-1', accountId: '111111111111' } } } });
-    expect(iam.workload).toMatchObject({ roleName: 'acp-acp-x-prod', roleId: 'AROAEXAMPLEID1', accountId: '111111111111' });
-    const user = toHttpRequest({ ...base, requestContext: { ...base.requestContext, authorizer: { iam: { userArn: 'arn:aws:iam::111111111111:user/alice' } } } });
-    expect(user.workload).toBeUndefined();
+    const iam = toHttpRequest({ ...base, requestContext: { ...base.requestContext, authorizer: { iam: { userArn: 'arn:aws:sts::111111111111:assumed-role/some-role/session-1' } } as never } });
+    expect(iam.claims).toBeUndefined();
+    expect(Object.keys(iam).sort()).toEqual(['headers', 'method', 'path', 'query', 'rawBody', 'requestId']);
+    const jwt = toHttpRequest({ ...base, requestContext: { ...base.requestContext, authorizer: { jwt: { claims: { sub: 's-1', username: 'alice', token_use: 'access', 'cognito:groups': '[acp-cto]' } } } } });
+    expect(jwt.claims).toMatchObject({ sub: 's-1', username: 'alice', groups: ['acp-cto'] });
   });
   it('decodes base64 bodies and strips named stages', () => {
     const r = toHttpRequest({ ...base, rawPath: '/v1stage/api/v1/me', body: Buffer.from('{"a":1}').toString('base64'), isBase64Encoded: true, requestContext: { ...base.requestContext, stage: 'v1stage' } });
@@ -252,7 +100,7 @@ describe('Lambda HTTP adapter', () => {
   it('derives installation info from the function ARN', () => {
     expect(parseFunctionArn('arn:aws-us-gov:lambda:us-gov-west-1:123456789012:function:f')).toEqual({ partition: 'aws-us-gov', region: 'us-gov-west-1', accountId: '123456789012' });
     const i = installationFromEnv({ ACP_INSTALLATION_NAME: 'acp', ACP_TABLE_PREFIX: 'acp-acp-' }, 'arn:aws:lambda:eu-west-1:123456789012:function:f');
-    expect(i).toMatchObject({ accountId: '123456789012', region: 'eu-west-1', local: false, secretPrefix: 'acp/acp/' });
+    expect(i).toMatchObject({ accountId: '123456789012', region: 'eu-west-1', local: false, tablePrefix: 'acp-acp-' });
     expect(() => installationFromEnv({})).toThrow(/ACP_INSTALLATION_NAME/);
   });
 });

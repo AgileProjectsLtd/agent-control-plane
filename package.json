@@ -2,7 +2,7 @@
   "name": "agent-control-plane",
   "version": "0.1.0",
   "private": true,
-  "description": "Open-source, self-hosted enterprise control plane for AI agents on AWS. ACP controls agents; it never runs agents.",
+  "description": "A register and control desk for the AI an organisation uses: who owns each tool, whether it is in use, what it costs and what it delivers. ACP records and reports; it never runs an AI tool.",
   "license": "Apache-2.0",
   "type": "module",
   "packageManager": "pnpm@10.28.0",

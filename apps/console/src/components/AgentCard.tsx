@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
-// The Agent Card: who owns the agent first, then what it is for and what it may use, then what it
-// delivers. The full card heads the agent page; the mini card is the registry grid tile.
+// The Agent Card: who owns the entry first, then what it is for and which models it lists, then the figures
+// recorded for it. The full card heads the agent page; the mini card is the register's grid tile.
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import type { AgentSummary, MetricValue, Permission } from '@acp/contracts';
-import { Avatar, Badge, Chip, Icon, Meter, StatusPill, dataRefresh, type Tone } from '@acp/ui';
+import type { AgentSummary, CoverageLevel, MetricValue, Permission } from '@acp/contracts';
+import { Avatar, Badge, Chip, Meter, StatusPill, dataRefresh, type Tone } from '@acp/ui';
 import { api } from '../api';
-import { CONTROL, IAM_STATUS } from '../agentText';
+import { coverageText } from '../agentText';
 import { headline, metric, title } from '../format';
 import { useSession } from '../session';
 
 export interface AgentStats {
   runs?: MetricValue;
-  evaluations?: MetricValue;
+  outcomes?: MetricValue;
   value?: MetricValue;
   spend?: MetricValue;
   budget?: MetricValue;
@@ -21,7 +21,7 @@ export type AgentStatsMap = ReadonlyMap<string, AgentStats>;
 
 const STAT_METRICS: Record<keyof AgentStats, string> = {
   runs: 'run_count',
-  evaluations: 'functional_success_rate',
+  outcomes: 'functional_success_rate',
   value: 'verified_gross_benefit_usd',
   spend: 'model_cost_usd',
   budget: 'budget_utilisation',
@@ -30,7 +30,7 @@ const DASHBOARD_PERMS: Permission[] = ['dashboards.ceo', 'dashboards.cfo', 'dash
 const STATS_REFRESH_MS = 30_000;
 
 /**
- * Month-to-date production figures per agent, from the metric drill-down API. Returns `null` when the
+ * Month-to-date recorded figures per agent, from the metric drill-down API. Returns `null` when the
  * viewer has no dashboard permission or the figures cannot be loaded: cards then leave the section out.
  */
 export function useAgentStats(): AgentStatsMap | null {
@@ -81,19 +81,14 @@ const RISK_TONE: Record<string, Tone> = { low: 'ok', medium: 'warn', high: 'dang
 const TOP_VARIANT: Record<string, string> = { suspended: ' agent-card__top--suspended', draft: ' agent-card__top--draft', retired: ' agent-card__top--retired' };
 
 /**
- * How the agent is controlled, and whether that has been checked: "IAM managed by ACP" with the state of its
- * role, or "Registered only". The shield is filled only for a managed agent, so the two read apart at a glance.
+ * How far Agent Control Plane reaches into this entry. Today that is always "Declared": the label carries
+ * its plain meaning as a tooltip, and the agent page spells it out in full.
  */
-export function ControlValue({ agent: a }: { agent: Pick<AgentSummary, 'accessProfile' | 'coverage'> }) {
-  const control = CONTROL[a.accessProfile];
-  const status = IAM_STATUS[a.coverage.iam ?? (control.managed ? 'unverified' : 'not_managed')];
+export function CoverageValue({ level }: { level: CoverageLevel }) {
+  const text = coverageText(level);
   return (
-    <span className={`control control--${control.managed ? 'managed' : 'registered'}`} data-testid="agent-control" data-control={control.managed ? 'managed' : 'registered'} title={control.summary}>
-      <Icon name={control.managed ? 'shield' : 'eye'} size={15} />
-      <span>
-        <span className="control__type">{control.short}</span>
-        <span className={`control__status control__status--${status.tone}`}>{status.text}</span>
-      </span>
+    <span data-testid="agent-coverage" data-coverage={level} title={text.explanation || undefined}>
+      <Badge>{text.label}</Badge>
     </span>
   );
 }
@@ -119,24 +114,24 @@ function Performance({ stats, mini }: { stats: AgentStats | undefined; mini: boo
   const value = stats?.value?.value;
   return (
     <div className="agent-card__perf">
-      <p className="agent-card__h">This month</p>
+      <p className="agent-card__h">This month, as recorded</p>
       <dl className="agent-card__stats">
         <div>
           <dt>Runs</dt>
           <dd>{headline(stats?.runs)}</dd>
         </div>
         <div>
-          <dt>{mini ? 'Evaluations' : 'Evaluations passed'}</dt>
-          <dd className={stats?.evaluations?.value === null || stats?.evaluations?.value === undefined ? 'na' : undefined}>{metric(stats?.evaluations)}</dd>
+          <dt>{mini ? 'Outcomes met' : 'Outcomes met (reported)'}</dt>
+          <dd className={stats?.outcomes?.value === null || stats?.outcomes?.value === undefined ? 'na' : undefined}>{metric(stats?.outcomes)}</dd>
         </div>
         <div>
-          <dt>Validated value</dt>
+          <dt>Validated benefit</dt>
           <dd className={value === null || value === undefined ? 'na' : value > 0 ? 'good' : undefined}>{headline(stats?.value)}</dd>
         </div>
       </dl>
       <div className="agent-card__budget">
         <p>
-          <span>Model spend</span>
+          <span>AI running cost</span>
           <span>
             <strong>{metric(stats?.spend)}</strong>
             {percent === null ? '' : ` · ${percent}% of budget`}
@@ -154,19 +149,16 @@ export interface AgentCardProps {
   stats: AgentStats | null | undefined;
   variant?: 'full' | 'mini';
   purpose?: string;
-  /** Tool ids that need human approval before they act, when the viewer can see the tool catalogue. */
-  approvalTools?: ReadonlySet<string>;
   /** Extra lines under the identity (for example a suspension reason). */
   note?: ReactNode;
-  /** Buttons shown on the card header (suspend, resume, retire). */
+  /** Buttons shown on the card header (activate, suspend, resume, retire). */
   actions?: ReactNode;
   /** Secondary actions and facts at the end of the body. */
   footer?: ReactNode;
 }
 
-export function AgentCard({ agent: a, stats, variant = 'mini', purpose, approvalTools, note, actions, footer }: AgentCardProps) {
+export function AgentCard({ agent: a, stats, variant = 'mini', purpose, note, actions, footer }: AgentCardProps) {
   const mini = variant === 'mini';
-  const sub = [title(a.businessUnitId), a.activeVersion ? `Release ${a.activeVersion}` : 'No active release'].join(' · ');
   return (
     <article className={`agent-card agent-card--${variant}`} data-testid={mini ? 'agent-card' : 'agent-card-full'} aria-label={mini ? `${a.name} Agent Card` : 'Agent Card'}>
       <div className={`agent-card__top${TOP_VARIANT[a.state] ?? ''}`}>
@@ -183,7 +175,7 @@ export function AgentCard({ agent: a, stats, variant = 'mini', purpose, approval
         ) : (
           <h1 className="agent-card__name">{a.name}</h1>
         )}
-        <p className="agent-card__sub">{sub}</p>
+        <p className="agent-card__sub">{title(a.businessUnitId)}</p>
         <ul className="agent-card__owners" aria-label="Owners">
           <Owner userId={a.businessOwnerUserId} role="Business owner" tone="sky" />
           <Owner userId={a.technicalOwnerUserId} role="Technical owner" tone="violet" />
@@ -206,49 +198,17 @@ export function AgentCard({ agent: a, stats, variant = 'mini', purpose, approval
             </dd>
           </div>
           <div>
-            <dt>Control</dt>
+            <dt>Coverage</dt>
             <dd>
-              <ControlValue agent={a} />
+              <CoverageValue level={a.coverage} />
             </dd>
           </div>
           <div>
-            <dt>Coverage</dt>
-            <dd>
-              <StatusPill status={a.coverage.overall} />
+            <dt>Models</dt>
+            <dd className={mini ? 'acp-small' : undefined}>
+              {mini ? `${a.modelRefs.length} listed` : a.modelRefs.length ? a.modelRefs.map((m) => <Chip key={m}>{m}</Chip>) : 'None listed'}
             </dd>
           </div>
-          {mini ? (
-            <div>
-              <dt>Uses</dt>
-              <dd className="acp-small">
-                {a.modelRefs.length} model{a.modelRefs.length === 1 ? '' : 's'} · {a.toolRefs.length} tool{a.toolRefs.length === 1 ? '' : 's'}
-              </dd>
-            </div>
-          ) : (
-            <>
-              <div>
-                <dt>Models</dt>
-                <dd>{a.modelRefs.length ? a.modelRefs.map((m) => <Chip key={m}>{m}</Chip>) : '—'}</dd>
-              </div>
-              <div>
-                <dt>Tools</dt>
-                <dd>
-                  {a.toolRefs.length
-                    ? a.toolRefs.map((t) =>
-                        approvalTools?.has(t) ? (
-                          <Chip key={t} tone="warn">
-                            <Icon name="approve" size={14} />
-                            {t} · needs approval
-                          </Chip>
-                        ) : (
-                          <Chip key={t}>{t}</Chip>
-                        ),
-                      )
-                    : '—'}
-                </dd>
-              </div>
-            </>
-          )}
         </dl>
         {footer}
       </div>

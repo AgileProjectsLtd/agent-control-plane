@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { InMemoryTableStore, ConditionFailedError, matchRoute, checkClaims, parseWorkloadCaller, parseRoleArn, resolveHumanPrincipal, can, notExists, revisionIs, ulid } from '../src/index';
+import { InMemoryTableStore, ConditionFailedError, matchRoute, checkClaims, resolveHumanPrincipal, can, notExists, revisionIs, ulid } from '../src/index';
 import type { RolesDocument } from '@acp/contracts';
 
 describe('InMemoryTableStore', () => {
@@ -34,10 +34,11 @@ describe('InMemoryTableStore', () => {
   });
 });
 
-describe('routing and identity parsing', () => {
+describe('routing and identity', () => {
   it('matches canonical routes and rejects control characters', () => {
-    const m = matchRoute('POST', '/agent/v1/runs/run_x/tools/fixture-invoices');
-    expect(m && m !== 'method_not_allowed' && m.params).toEqual({ id: 'run_x', toolId: 'fixture-invoices' });
+    const m = matchRoute('GET', '/api/v1/config/dashboard.cfo/revisions/3');
+    expect(m && m !== 'method_not_allowed' && m.params).toEqual({ id: 'dashboard.cfo', rev: '3' });
+    expect(matchRoute('POST', '/agent/v1/runs')).toBeUndefined();
     expect(matchRoute('DELETE', '/api/v1/me')).toBe('method_not_allowed');
     expect(matchRoute('GET', '/api/v1/agents/%00x')).toBeUndefined();
   });
@@ -50,13 +51,6 @@ describe('routing and identity parsing', () => {
     expect(() => checkClaims({ sub: 'u', token_use: 'access', client_id: 'other', groups: [] }, { clientId: ['c', 'auto'], now })).toThrow(/another client/);
     expect(() => checkClaims({ sub: 'u', token_use: 'access', groups: [] }, { clientId: ['c'], now })).toThrow(/another client/);
     expect(() => checkClaims({ sub: 'u', token_use: 'access', iss: 'evil', groups: [] }, { issuer: 'i', now })).toThrow(/issuer/);
-  });
-  it('parses only assumed-role session callers', () => {
-    const p = parseWorkloadCaller({ userArn: 'arn:aws:sts::123456789012:assumed-role/acp-acp-x-prod/session-1', userId: 'AROAABCDEFGHIJKLMNOP:session-1', accountId: '123456789012' });
-    expect(p).toMatchObject({ roleName: 'acp-acp-x-prod', roleId: 'AROAABCDEFGHIJKLMNOP', accountId: '123456789012', partition: 'aws' });
-    expect(() => parseWorkloadCaller({ userArn: 'arn:aws:iam::123456789012:user/alice' })).toThrow();
-    expect(() => parseWorkloadCaller({ userArn: 'arn:aws:sts::123456789012:assumed-role/r/s', accountId: '999999999999' })).toThrow();
-    expect(parseRoleArn('arn:aws:iam::123456789012:role/acp/acp/workloads/name')).toMatchObject({ path: '/acp/acp/workloads/', roleName: 'name' });
   });
   it('resolves scoped, additive role grants and admin recovery permissions', () => {
     const roles: RolesDocument = {

@@ -8,15 +8,8 @@ businessOwnerUserId: hannah.kowal
 technicalOwnerUserId: daniel.mensah
 risk: medium
 purpose: "Review overdue receivables and request approval to send polite payment reminders."
-runtime:
-  provider: aws
-  service: lambda
-  managedByACP: false
-accessProfile: iam-managed
 modelRefs: [quill-pro]
-toolRefs: [ledger-read, report-draft, outbound-email]
 budgetRef: accounts-receivable-budget
-evaluationRef: finance-evaluation
 successMetric: reminder_led_to_payment
 benefitMethod: working_capital
 tags: [demo, fictional]
@@ -30,5 +23,4 @@ Review overdue receivables and request approval to send polite payment reminders
 Sends payment reminders only. It never changes ledger entries or agrees payment terms.
 
 ## Notes
-Runs in the owning team's own workload. Agent Control Plane governs its model and tool access and does not run its
-code.
+Run by the owning team. Agent Control Plane records it in the register and does not run it.

@@ -20,7 +20,6 @@ export interface AcpAppOptions {
   certificateArn?: string;
   lambdaDir: string;
   consoleAssetDir: string;
-  boundaryDocPath: string;
   version: string;
   /** Adds a Cognito app client for scripted test users (ADMIN_USER_PASSWORD_AUTH only). Off by default. */
   automationClient?: boolean;
@@ -47,7 +46,6 @@ export function optionsFromContext(app: App): AcpAppOptions {
     certificateArn: ctx('certificateArn'),
     lambdaDir: ctx('lambdaDir') ?? join(REPO_ROOT, 'dist', 'lambdas'),
     consoleAssetDir: ctx('consoleAssetDir') ?? join(REPO_ROOT, 'apps', 'console', 'dist'),
-    boundaryDocPath: join(REPO_ROOT, 'config', 'defaults', 'permissions-boundary.md'),
     version,
     env: process.env.CDK_DEFAULT_ACCOUNT || process.env.CDK_DEFAULT_REGION ? { account: process.env.CDK_DEFAULT_ACCOUNT, region: process.env.CDK_DEFAULT_REGION } : undefined,
   };
@@ -83,9 +81,8 @@ export function buildStacks(app: App, o: AcpAppOptions) {
     consoleBucket: consoleStack.bucket,
     distribution: consoleStack.distribution,
     lambdaDir: o.lambdaDir,
-    boundaryDocPath: o.boundaryDocPath,
     env: o.env,
-    description: 'Agent Control Plane application: APIs, gateways and control functions (no agent runtime)',
+    description: 'Agent Control Plane application: human API and reporting functions (no agent runtime)',
   });
   consoleStack.addStackDependency(foundation);
   application.addStackDependency(consoleStack);

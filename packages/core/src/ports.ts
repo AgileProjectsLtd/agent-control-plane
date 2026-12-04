@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Ports to external systems. AWS implementations live in @acp/aws-adapters;
 // in-memory/simulated implementations live in ./adapters and are labelled as such.
-import type { CompiledWorkloadRole, ObservedRole } from '@acp/iam-policy-compiler';
 import type { Clock } from './ids';
 import type { TableStore } from './store';
 
@@ -9,66 +8,6 @@ export interface BlobStore {
   /** Writes an immutable object. Implementations must refuse to overwrite. */
   putImmutable(key: string, body: string, contentType: string): Promise<void>;
   get(key: string): Promise<string | undefined>;
-}
-
-/**
- * Reads the account's Amazon Bedrock model invocation logging configuration (metadata only). ACP uses the logs to
- * check agents' model usage; it never calls a model itself.
- */
-export interface BedrockLoggingStatus {
-  enabled: boolean;
-  /** Logs are delivered to this installation's log bucket. */
-  deliveredToAcp: boolean;
-  /** True when any prompt/response content (text, image, embedding, video) is delivered; ACP expects metadata only. */
-  contentDelivery: boolean;
-  detail: string;
-  simulated: boolean;
-}
-export interface BedrockLoggingInspector {
-  status(): Promise<BedrockLoggingStatus>;
-}
-
-export interface ModelPreflightResult {
-  ok: boolean;
-  modelId: string;
-  checks: Array<{ name: string; ok: boolean; detail: string }>;
-}
-
-export interface ModelCatalogueInspector {
-  /** Verifies model availability metadata without inference permissions. */
-  preflight(modelId: string, region: string, inferenceProfileArn?: string | null): Promise<ModelPreflightResult>;
-}
-
-export interface EmailMessage {
-  sender: string;
-  recipient: string;
-  subject: string;
-  body: string;
-  idempotencyKey: string;
-}
-export interface EmailSender {
-  send(msg: EmailMessage): Promise<{ messageId: string }>;
-}
-
-export interface IamController {
-  readonly simulated: boolean;
-  /** Creates or updates an ACP-owned role to the compiled desired state. */
-  apply(desired: CompiledWorkloadRole): Promise<ObservedRole>;
-  /** Reads actual configuration of a role (by name) without modifying it. */
-  observe(roleName: string, path?: string): Promise<ObservedRole>;
-}
-
-export interface LambdaObservation {
-  functionArn: string;
-  version: string;
-  codeSha256: string; // base64
-  roleArn: string;
-  state?: string;
-  lastModified?: string;
-}
-export interface DeploymentVerifier {
-  readonly simulated: boolean;
-  observeLambda(functionArn: string, version: string): Promise<LambdaObservation | undefined>;
 }
 
 export interface DirectoryUser {
@@ -86,15 +25,6 @@ export interface IdentityDirectory {
   setGroups(userId: string, groups: string[]): Promise<DirectoryUser>;
 }
 
-export interface QueueMessage {
-  type: 'approval.dispatch' | 'telemetry.event';
-  id: string;
-  payload: Record<string, unknown>;
-}
-export interface QueuePublisher {
-  publish(queue: 'approvals' | 'telemetry', msg: QueueMessage): Promise<void>;
-}
-
 export interface Logger {
   info(msg: string, fields?: Record<string, unknown>): void;
   warn(msg: string, fields?: Record<string, unknown>): void;
@@ -106,9 +36,7 @@ export interface InstallationInfo {
   region: string;
   accountId: string;
   partition: string;
-  agentApiId: string;
   tablePrefix: string;
-  secretPrefix: string;
   version: string;
   /** True only for the local demo server; never true in AWS. */
   local: boolean;
@@ -124,13 +52,7 @@ export interface AppContext {
   clock: Clock;
   log: Logger;
   installation: InstallationInfo;
-  bedrockLogging?: BedrockLoggingInspector;
-  modelInspector?: ModelCatalogueInspector;
-  email?: EmailSender;
-  iam?: IamController;
-  deployments?: DeploymentVerifier;
   directory?: IdentityDirectory;
-  queue?: QueuePublisher;
 }
 
 export const consoleLogger: Logger = {

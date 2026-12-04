@@ -3,28 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { InMemoryTableStore, matchRoute } from '../src';
 import { can, type HumanPrincipal } from '../src/rbac';
-import * as registryService from '../src/services/registry';
-import { registerAgent, setup } from './service-fixtures';
-
-const roleArn = (name: string) => `arn:aws:iam::111111111111:role/${name}`;
-
-describe('workload binding locks', () => {
-  it('a role revoked from one agent and re-bound to another never resolves as the first agent’s binding', async () => {
-    const h = await setup();
-    await registerAgent(h, 'invoice-review');
-    await registerAgent(h, 'other');
-    const a = await registryService.createBinding(h.ctx, { agentId: 'invoice-review', stage: 'sandbox', kind: 'workload', roleArn: roleArn('shared') }, 'admin');
-    await registryService.revokeBinding(h.ctx, 'invoice-review', a.bindingId, 'admin');
-    const b = await registryService.createBinding(h.ctx, { agentId: 'other', stage: 'sandbox', kind: 'workload', roleArn: roleArn('shared') }, 'admin');
-
-    expect(await registryService.activeWorkloadBinding(h.ctx, 'invoice-review', 'sandbox')).toBeUndefined();
-    expect((await registryService.activeWorkloadBinding(h.ctx, 'other', 'sandbox'))?.bindingId).toBe(b.bindingId);
-    // The first agent can bind a new sandbox role: the stale lock no longer blocks it.
-    const fresh = await registryService.createBinding(h.ctx, { agentId: 'invoice-review', stage: 'sandbox', kind: 'workload', roleArn: roleArn('fresh') }, 'admin');
-    expect((await registryService.activeWorkloadBinding(h.ctx, 'invoice-review', 'sandbox'))?.bindingId).toBe(fresh.bindingId);
-    expect((await registryService.activeWorkloadBinding(h.ctx, 'other', 'sandbox'))?.bindingId).toBe(b.bindingId);
-  });
-});
+import { setup } from './service-fixtures';
 
 describe('malformed client input is a 4xx, not a 500', () => {
   it('rejects a malformed audit cursor with 422', async () => {
@@ -40,10 +19,6 @@ describe('malformed client input is a 4xx, not a 500', () => {
   it('rejects a malformed store cursor with a validation error', async () => {
     const s = new InMemoryTableStore();
     await expect(s.query('runs', { pk: 'Q', cursor: 'not-json' })).rejects.toMatchObject({ code: 'validation_failed', status: 422 });
-    const h = await setup();
-    await registerAgent(h);
-    const r = await h.as('cto').get('/api/v1/agents/invoice-review/runs?cursor=abc');
-    expect(r.status, r.text).toBe(422);
   });
 
   it('treats malformed percent-encoding in a path as an unknown route', async () => {

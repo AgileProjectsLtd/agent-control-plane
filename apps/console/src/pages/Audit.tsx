@@ -69,7 +69,7 @@ export function AuditPage() {
       <div className="page-head">
         <div>
           <h1>Audit</h1>
-          <p className="acp-muted acp-small">AWS actions taken outside Agent Control Plane are in CloudTrail, not here.</p>
+          <p className="acp-muted acp-small">What people did in this register, and when. It does not record what the AI tools themselves did.</p>
         </div>
         <Button onClick={() => download(`/api/v1/audit-export${qs(applied)}`, 'acp-audit.csv').catch(setError)}>Export CSV</Button>
       </div>
@@ -106,17 +106,13 @@ export function AuditPage() {
         empty={loading ? <Spinner /> : <EmptyState title="No audit events for these filters" />}
         columns={[
           { key: 'at', header: 'When', render: (e) => dateTime(e.at) },
-          { key: 'actor', header: 'Actor', render: (e) => <span className="acp-small">{e.actor.type}: {short(e.actor.id, 48)}</span> },
+          { key: 'actor', header: 'Who', render: (e) => <span className="acp-small">{e.actor.type}: {short(e.actor.id, 48)}</span> },
           { key: 'action', header: 'Action', render: (e) => <code className="acp-small nowrap">{e.action}</code> },
           { key: 'target', header: 'Target', render: (e) => <span className="acp-small">{e.target.type}: {short(e.target.id, 32)}</span> },
           { key: 'outcome', header: 'Outcome', render: (e) => <Badge tone={e.outcome === 'success' ? 'ok' : e.outcome === 'denied' ? 'danger' : 'warn'}>{e.outcome}</Badge> },
           { key: 'reason', header: 'Reason', render: (e) => e.reason ?? '—' },
           { key: 'agent', header: 'Agent', render: (e) => (e.agentId ? <Link to={`/agents/${e.agentId}`}>{names.get(e.agentId) ?? e.agentId}</Link> : '—') },
-          {
-            key: 'hash',
-            header: 'Before → after',
-            render: (e) => (e.beforeHash || e.afterHash ? <code className="acp-small">{short(e.beforeHash, 8)} → {short(e.afterHash, 8)}</code> : '—'),
-          },
+          { key: 'rev', header: 'Config revision', numeric: true, render: (e) => e.configRevision ?? '—' },
         ]}
       />
       {cursor ? (

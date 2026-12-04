@@ -11,9 +11,6 @@
     "schemaVersion": {
       "const": 1
     },
-    "confirmedByAdministrator": {
-      "type": "boolean"
-    },
     "organisationMonthlyLimitMicroUsd": {
       "type": "integer",
       "minimum": 0,
@@ -56,43 +53,6 @@
         "production",
         "sandbox"
       ]
-    },
-    "perRun": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "maxModelCalls": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 10000
-        },
-        "maxToolCalls": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 10000
-        },
-        "maxTotalTokens": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 100000000
-        },
-        "timeoutSeconds": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 86400
-        }
-      },
-      "required": [
-        "maxModelCalls",
-        "maxToolCalls",
-        "maxTotalTokens",
-        "timeoutSeconds"
-      ]
-    },
-    "maxConcurrentRunsPerAgentStage": {
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 10000
     },
     "dailyAlertThresholdPercent": {
       "type": "integer",
@@ -148,10 +108,7 @@
   "required": [
     "kind",
     "schemaVersion",
-    "confirmedByAdministrator",
     "organisationMonthlyLimitMicroUsd",
-    "defaults",
-    "perRun",
-    "maxConcurrentRunsPerAgentStage"
+    "defaults"
   ]
 }

@@ -8,15 +8,8 @@ businessOwnerUserId: mei.tanaka-ross
 technicalOwnerUserId: daniel.mensah
 risk: high
 purpose: "Inspect audit evidence for control exceptions and draft findings for the compliance team."
-runtime:
-  provider: aws
-  service: lambda
-  managedByACP: false
-accessProfile: iam-managed
 modelRefs: [quill-pro]
-toolRefs: [audit-evidence-read, report-draft]
 budgetRef: compliance-monitoring-budget
-evaluationRef: risk-evaluation
 successMetric: finding_confirmed
 benefitMethod: risk
 tags: [demo, fictional]
@@ -30,5 +23,4 @@ Inspect audit evidence for control exceptions and draft findings for the complia
 Drafts findings for human review. It never closes a control exception or alters evidence.
 
 ## Notes
-Runs in the owning team's own workload. Agent Control Plane governs its model and tool access and does not run its
-code.
+Run by the owning team. Agent Control Plane records it in the register and does not run it.

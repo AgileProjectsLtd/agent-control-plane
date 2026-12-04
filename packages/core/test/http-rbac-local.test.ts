@@ -1,18 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-// Router transport behaviour, RBAC helpers and the in-memory/simulated adapters (local only, not AWS evidence).
+// Router transport behaviour, RBAC helpers and the in-memory adapters (local only, not AWS evidence).
 import { beforeAll, describe, expect, it } from 'vitest';
 import { ROUTES, type RolesDocument } from '@acp/contracts';
-import type { CompiledWorkloadRole } from '@acp/iam-policy-compiler';
 import {
   AcpError,
-  CollectingQueue,
   InMemoryBlobStore,
   InMemoryDirectory,
-  RecordingEmailSender,
-  SimulatedBedrockLogging,
-  SimulatedDeploymentVerifier,
-  SimulatedIamController,
-  SimulatedModelInspector,
   StoreUnavailableError,
   can,
   checkClaims,
@@ -21,11 +14,8 @@ import {
   hasRole,
   matchRoute,
   pageParams,
-  parseRoleArn,
-  parseWorkloadCaller,
   require as requirePermission,
   resolveHumanPrincipal,
-  stageShort,
   visibleUnits,
   type HttpRequest,
   type RouteContext,
@@ -44,7 +34,7 @@ describe('router', () => {
     h = await createHarness();
     h.ctx.log = { info: () => undefined, warn: () => undefined, error: (msg: string, fields?: Record<string, unknown>) => logged.push({ msg, fields }) };
   });
-  const routerWith = (overrides: Partial<Record<string, RouteHandler>>, opts: { service?: 'approvals' } = {}) => createRouter(h.ctx, { handlers: { ...handlers, ...overrides }, ...opts });
+  const routerWith = (overrides: Partial<Record<string, RouteHandler>>, opts: { service?: 'reporting-api' } = {}) => createRouter(h.ctx, { handlers: { ...handlers, ...overrides }, ...opts });
 
   it('answers 405 for a known path with another method and 404 for unknown paths', async () => {
     const r = await h.handle(req({ method: 'DELETE' }));
@@ -59,9 +49,14 @@ describe('router', () => {
   });
 
   it('serves only the routes of its own service, and only implemented ones', async () => {
-    const approvalsOnly = routerWith({}, { service: 'approvals' });
-    expect((await approvalsOnly(req({}))).status).toBe(404);
-    expect((await approvalsOnly(req({ path: '/api/v1/approvals', claims: { ...adminClaims, sub: 'approver', username: 'approver', groups: ['acp-approvers'] } }))).status).toBe(200);
+    const reportingOnly = routerWith({}, { service: 'reporting-api' });
+    const me = await reportingOnly(req({}));
+    expect(me.status).toBe(404);
+    expect(parse(me.body).error!.message).toBe('route not found');
+    expect((await reportingOnly(req({ path: '/api/v1/audit' }))).status).toBe(200);
+    const controlOnly = createRouter(h.ctx, { handlers, service: 'control-api' });
+    expect((await controlOnly(req({}))).status).toBe(200);
+    expect((await controlOnly(req({ path: '/api/v1/audit' }))).status).toBe(404);
     const empty = createRouter(h.ctx, { handlers: {} });
     const r = await empty(req({}));
     expect(r.status).toBe(404);
@@ -82,7 +77,7 @@ describe('router', () => {
     expect(parse(empty.body).error!.message).toBe('markdown is required');
   });
 
-  it('requires authentication of the right kind', async () => {
+  it('requires a valid access token and the route permission', async () => {
     const none = await h.handle(req({ claims: undefined }));
     expect(none.status).toBe(401);
     expect(parse(none.body).error).toMatchObject({ code: 'unauthenticated', message: 'authentication required', retryable: false });
@@ -94,8 +89,9 @@ describe('router', () => {
     expect(parse((await strict(req({ claims: { ...adminClaims, client_id: 'other' } }))).body).error!.message).toBe('token issued for another client');
     expect(parse((await strict(req({ claims: { ...adminClaims, client_id: 'console', iss: 'https://evil.example' } }))).body).error!.message).toBe('unexpected token issuer');
     expect((await strict(req({ claims: { ...adminClaims, client_id: 'console', iss: 'https://issuer.example' } }))).status).toBe(200);
-    const machine = await h.handle(req({ method: 'POST', path: '/agent/v1/runs', rawBody: '{}' }));
-    expect(machine.status).toBe(401);
+    const unmapped = await h.handle(req({ claims: { ...adminClaims, groups: ['acp-unmapped'] } }));
+    expect(unmapped.status).toBe(200);
+    expect((await h.handle(req({ path: '/api/v1/agents', claims: { ...adminClaims, groups: ['acp-unmapped'] } }))).status).toBe(403);
     const noPerm = await h.handle(req({ path: '/api/v1/users', claims: { ...adminClaims, sub: 'ceo', username: 'ceo', groups: ['acp-ceo'] } }));
     expect(noPerm.status).toBe(403);
     expect(parse(noPerm.body).error).toMatchObject({ code: 'forbidden', message: 'missing permission users.admin' });
@@ -183,7 +179,7 @@ describe('router', () => {
   it('handlers refuse to run without the principal their route needs', async () => {
     const rc = (path: string, method = 'GET'): RouteContext => ({ ctx: h.ctx, req: req({ path, method }), route: ROUTES.find((r) => r.path === path && r.method === method)!, params: {}, body: {}, requestId: 'direct' });
     await expect(handlers['GET /api/v1/me']!(rc('/api/v1/me'))).rejects.toMatchObject({ code: 'unauthenticated', status: 401 });
-    await expect(handlers['GET /agent/v1/config']!(rc('/agent/v1/config'))).rejects.toMatchObject({ code: 'unauthenticated', status: 401 });
+    await expect(handlers['GET /api/v1/dashboards/{role}']!(rc('/api/v1/dashboards/{role}'))).rejects.toMatchObject({ code: 'unauthenticated', status: 401 });
   });
 });
 
@@ -238,7 +234,7 @@ describe('rbac helpers', () => {
     expect(hasRole(p, 'cto', { businessUnitId: 'operations' })).toBe(true);
     expect(hasRole(p, 'cto', { businessUnitId: 'finance' })).toBe(false);
     expect(hasRole(p, 'agent_owner', { businessUnitId: 'finance' })).toBe(true);
-    expect(hasRole(p, 'approver')).toBe(false);
+    expect(hasRole(p, 'cfo')).toBe(false);
   });
 
   it('computes visible business units per permission', () => {
@@ -250,31 +246,9 @@ describe('rbac helpers', () => {
     expect(visibleUnits(admin, 'config.read')).toBe('*');
   });
 
-  it('parses workload callers and role ARNs strictly', () => {
-    expect(parseWorkloadCaller({ userArn: 'arn:aws-us-gov:sts::123456789012:assumed-role/r1/sess', callerId: 'AROAABCDEFGHIJKL:sess' })).toMatchObject({ partition: 'aws-us-gov', roleName: 'r1', roleId: 'AROAABCDEFGHIJKL' });
-    expect(parseWorkloadCaller({ userArn: 'arn:aws:sts::123456789012:assumed-role/r1/sess', userId: 'AIDAUSER:sess' }).roleId).toBeUndefined();
-    expect(parseWorkloadCaller({ userArn: 'arn:aws:sts::123456789012:assumed-role/r1/sess' }).roleId).toBeUndefined();
-    expect(() => parseWorkloadCaller({ userArn: 'arn:aws:sts::123456789012:assumed-role/r1/sess', accountId: '222222222222' })).toThrow('caller account mismatch');
-    expect(() => parseWorkloadCaller({})).toThrow(expect.objectContaining({ code: 'unregistered_principal' }));
-    expect(parseRoleArn('arn:aws-cn:iam::123456789012:role/plain')).toEqual({ partition: 'aws-cn', accountId: '123456789012', path: '/', roleName: 'plain' });
-    expect(() => parseRoleArn('arn:aws:iam::123:role/x')).toThrow(expect.objectContaining({ status: 422, code: 'validation_failed' }));
-    expect(stageShort('production')).toBe('prod');
-    expect(stageShort('sandbox')).toBe('sbx');
-  });
 });
 
-describe('local simulated adapters', () => {
-  const compiled = (roleName: string) =>
-    ({
-      roleName,
-      path: '/acp/',
-      trustPolicy: { Version: '2012-10-17' },
-      boundaryPolicyArn: 'arn:aws:iam::111111111111:policy/boundary',
-      inlinePolicyName: 'acp-inline',
-      inlinePolicy: { Version: '2012-10-17', Statement: [] },
-      tags: { 'acp:managed': 'true' },
-    }) as unknown as CompiledWorkloadRole;
-
+describe('local in-memory adapters', () => {
   it('keeps blobs immutable', async () => {
     const blobs = new InMemoryBlobStore();
     await blobs.putImmutable('k', 'v1');
@@ -282,49 +256,6 @@ describe('local simulated adapters', () => {
     await expect(blobs.putImmutable('k', 'v2')).rejects.toThrow('refusing to overwrite immutable object k');
     expect(await blobs.get('k')).toBe('v1');
     expect(await blobs.get('missing')).toBeUndefined();
-  });
-
-  it('labels simulated Bedrock logging and model preflight', async () => {
-    expect(await new SimulatedBedrockLogging().status()).toMatchObject({ simulated: true, enabled: true, contentDelivery: false });
-    expect(await new SimulatedModelInspector().preflight('m-1')).toEqual({ ok: false, modelId: 'm-1', checks: [{ name: 'simulated', ok: false, detail: 'local mode cannot verify Bedrock model access' }] });
-  });
-
-  it('records email and simulates one ambiguous failure', async () => {
-    const email = new RecordingEmailSender();
-    email.failNext = true;
-    const msg = { to: 'a@example.org', from: 'noreply@example.org', subject: 's', body: 'b' } as never;
-    await expect(email.send(msg)).rejects.toThrow('simulated ambiguous network failure');
-    expect(email.failNext).toBe(false);
-    expect(await email.send(msg)).toEqual({ messageId: 'local-1' });
-    expect(email.sent).toHaveLength(1);
-  });
-
-  it('simulates IAM role lifecycle and ownership', async () => {
-    const iam = new SimulatedIamController('111111111111');
-    expect((await iam.observe('nope')).exists).toBe(false);
-    const created = await iam.apply(compiled('acp-role'));
-    expect(created).toMatchObject({ exists: true, roleArn: 'arn:aws:iam::111111111111:role/acp/acp-role', path: '/acp/', boundaryArn: 'arn:aws:iam::111111111111:policy/boundary', complete: true });
-    const reapplied = await iam.apply(compiled('acp-role'));
-    expect(reapplied.roleId).toBe(created.roleId);
-    iam.tamper('acp-role', (r) => (r.boundaryArn = null));
-    expect((await iam.observe('acp-role')).boundaryArn).toBeNull();
-    iam.recreate('acp-role');
-    expect((await iam.observe('acp-role')).roleId).not.toBe(created.roleId);
-    iam.tamper('missing', () => {
-      throw new Error('should not run');
-    });
-    iam.recreate('missing');
-    expect(iam.roles.has('missing')).toBe(false);
-    iam.createCustomerRole('customer-role');
-    await expect(iam.apply(compiled('customer-role'))).rejects.toThrow('refusing to modify a role not owned by ACP');
-  });
-
-  it('registers simulated Lambda observations', async () => {
-    const d = new SimulatedDeploymentVerifier();
-    const o = { functionArn: 'arn:aws:lambda:us-east-1:111111111111:function:f', version: '3', codeSha256: 'x', roleArn: 'r' };
-    d.register(o);
-    expect(await d.observeLambda(o.functionArn, '3')).toEqual(o);
-    expect(await d.observeLambda(o.functionArn, '4')).toBeUndefined();
   });
 
   it('manages directory users', async () => {
@@ -336,16 +267,5 @@ describe('local simulated adapters', () => {
     expect(await dir.setGroups('u1', ['g3'])).toMatchObject({ groups: ['g3'] });
     await expect(dir.setGroups('ghost', [])).rejects.toThrow('user not found');
     expect(await dir.getUser('ghost')).toBeUndefined();
-  });
-
-  it('collects and drains queued messages', async () => {
-    const q = new CollectingQueue();
-    await q.publish('approvals', { a: 1 } as never);
-    await q.publish('telemetry', { t: 1 } as never);
-    await q.publish('approvals', { a: 2 } as never);
-    expect(q.drain('approvals')).toEqual([{ a: 1 }, { a: 2 }]);
-    expect(q.messages).toHaveLength(1);
-    expect(q.drain()).toEqual([{ t: 1 }]);
-    expect(q.drain()).toEqual([]);
   });
 });

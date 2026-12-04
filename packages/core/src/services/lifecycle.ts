@@ -1,37 +1,38 @@
 // SPDX-License-Identifier: Apache-2.0
-// Suspension, resume and retirement. Suspension blocks new mediated authorisations and
-// pending approvals immediately after commit. It cannot terminate external in-flight work.
+// Lifecycle decisions: activate, suspend, resume and retire. These are recorded decisions. Until an entry is
+// connected to its provider, nothing here switches the underlying tool on or off.
 import type { AppContext } from '../ports';
 import { conflict, invalid } from '../errors';
 import { audit } from './audit';
-import { cancelPendingForAgent } from './approvals';
-import { listAgentItems, mutateAgent, requireAgent, getIamState, type AgentItem } from './registry';
-import { loadActiveConfig } from './config';
+import { listAgentItems, mutateAgent, requireAgent, type AgentItem } from './registry';
 
 export const SUSPENSION_NOTICE =
-  'Suspension stops new controlled actions and pending approvals. Actions already dispatched to external systems may still complete, and Agent Control Plane cannot terminate external runtimes or reverse completed side effects.';
+  'Recorded as suspended. Agent Control Plane is not connected to this tool, so it has not been switched off: do that with its provider or owner.';
 
-export async function suspendAgent(ctx: AppContext, agentId: string, reason: string, actor: string, requestId?: string): Promise<{ agent: AgentItem; cancelledApprovals: number; notice: string }> {
+/** Marks a draft entry as in use. */
+export async function activateAgent(ctx: AppContext, agentId: string, actor: string, requestId?: string): Promise<AgentItem> {
+  const current = await requireAgent(ctx, agentId);
+  if (current.state !== 'draft') throw conflict(`only a draft entry can be activated; this one is ${current.state}`);
+  if (!current.businessOwnerUserId) throw conflict('a business owner is required before activation');
+  const agent = await mutateAgent(ctx, agentId, (a) => (a.state === 'draft' ? { ...a, state: 'active' } : null));
+  await audit(ctx, { actor: { type: 'human', id: actor }, action: 'agent.activate', target: { type: 'agent', id: agentId }, outcome: 'success', agentId, requestId });
+  return agent;
+}
+
+export async function suspendAgent(ctx: AppContext, agentId: string, reason: string, actor: string, requestId?: string): Promise<{ agent: AgentItem; notice: string }> {
   if (typeof reason !== 'string' || reason.trim().length < 3 || reason.length > 500) throw invalid('a suspension reason (3-500 characters) is required');
   const agent = await mutateAgent(ctx, agentId, (a) => {
     if (a.state === 'retired') throw conflict('agent is retired');
     if (a.state === 'suspended') return null;
     return { ...a, previousState: a.state, state: 'suspended', suspendedReason: reason, suspendedAt: ctx.clock.now().toISOString() };
   });
-  const cancelled = await cancelPendingForAgent(ctx, agentId, 'agent_suspended');
-  await audit(ctx, { actor: { type: 'human', id: actor }, action: 'agent.suspend', target: { type: 'agent', id: agentId }, outcome: 'success', reason, agentId, requestId, details: { cancelledApprovals: cancelled } });
-  return { agent, cancelledApprovals: cancelled, notice: SUSPENSION_NOTICE };
+  await audit(ctx, { actor: { type: 'human', id: actor }, action: 'agent.suspend', target: { type: 'agent', id: agentId }, outcome: 'success', reason, agentId, requestId });
+  return { agent, notice: SUSPENSION_NOTICE };
 }
 
-/** Explicit resume with revalidation: IAM must not have critical drift and config must load. */
 export async function resumeAgent(ctx: AppContext, agentId: string, actor: string, requestId?: string): Promise<AgentItem> {
   const current = await requireAgent(ctx, agentId);
   if (current.state !== 'suspended') throw conflict('agent is not suspended');
-  await loadActiveConfig(ctx);
-  for (const stage of ['sandbox', 'production'] as const) {
-    const iam = await getIamState(ctx, agentId, stage);
-    if (iam?.drift.critical) throw conflict(`cannot resume: critical IAM drift on ${stage} role; reconcile first`);
-  }
   const agent = await mutateAgent(ctx, agentId, (a) => (a.state === 'suspended' ? { ...a, state: a.previousState ?? 'draft', previousState: undefined, suspendedReason: undefined, suspendedAt: undefined } : null));
   await audit(ctx, { actor: { type: 'human', id: actor }, action: 'agent.resume', target: { type: 'agent', id: agentId }, outcome: 'success', agentId, requestId });
   return agent;
@@ -39,29 +40,22 @@ export async function resumeAgent(ctx: AppContext, agentId: string, actor: strin
 
 export async function retireAgent(ctx: AppContext, agentId: string, actor: string, requestId?: string): Promise<AgentItem> {
   const agent = await mutateAgent(ctx, agentId, (a) => (a.state === 'retired' ? null : { ...a, state: 'retired', previousState: a.state }));
-  await cancelPendingForAgent(ctx, agentId, 'agent_retired');
   await audit(ctx, { actor: { type: 'human', id: actor }, action: 'agent.retire', target: { type: 'agent', id: agentId }, outcome: 'success', agentId, requestId });
   return agent;
 }
 
-/** Bulk suspension by business unit, model or capability (tool). Returns affected agents. */
+/** Bulk suspension by business unit or model. Returns affected agents. */
 export async function bulkSuspend(
   ctx: AppContext,
-  selector: { businessUnitId?: string; modelRef?: string; toolId?: string },
+  selector: { businessUnitId?: string; modelRef?: string },
   reason: string,
   actor: string,
   canSuspend: (a: AgentItem) => boolean,
 ): Promise<{ suspended: string[]; skipped: string[]; notice: string }> {
   const keys = Object.keys(selector ?? {}).filter((k) => (selector as Record<string, unknown>)[k] !== undefined);
-  if (keys.length !== 1) throw invalid('exactly one of businessUnitId, modelRef or toolId is required');
+  if (keys.length !== 1) throw invalid('exactly one of businessUnitId or modelRef is required');
   const agents = await listAgentItems(ctx);
-  const matches = agents.filter(
-    (a) =>
-      a.state !== 'retired' &&
-      ((selector.businessUnitId && a.businessUnitId === selector.businessUnitId) ||
-        (selector.modelRef && a.modelRefs.includes(selector.modelRef)) ||
-        (selector.toolId && a.toolRefs.includes(selector.toolId))),
-  );
+  const matches = agents.filter((a) => a.state !== 'retired' && ((selector.businessUnitId && a.businessUnitId === selector.businessUnitId) || (selector.modelRef && a.modelRefs.includes(selector.modelRef))));
   const suspended: string[] = [];
   const skipped: string[] = [];
   for (const a of matches) {

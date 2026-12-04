@@ -244,28 +244,25 @@ describe('best-effort bookkeeping writes', () => {
   });
 });
 
-describe('per-workspace rate limits', () => {
-  it('keeps separate per-minute budgets for ticks and requests', async () => {
-    const { sessions, clock } = setup({ ticksPerMinutePerWorkspace: 2, requestsPerMinutePerWorkspace: 3 });
+describe('per-workspace rate limit', () => {
+  it('keeps a per-minute request budget for each workspace', async () => {
+    const { sessions, clock } = setup({ requestsPerMinutePerWorkspace: 3 });
     const ws = 'w'.repeat(24);
-    await sessions.rateLimit(ws, 'tick');
-    await sessions.rateLimit(ws, 'tick');
-    const e = await sessions.rateLimit(ws, 'tick').catch((x) => x);
+    for (let i = 0; i < 3; i++) await sessions.rateLimit(ws);
+    const e = await sessions.rateLimit(ws).catch((x) => x);
     expect(e).toBeInstanceOf(AcpError);
-    expect(e).toMatchObject({ code: 'rate_limited', status: 429, retryable: true, message: 'Simulation is advancing as fast as allowed.' });
-    for (let i = 0; i < 3; i++) await sessions.rateLimit(ws, 'request');
-    await expect(sessions.rateLimit(ws, 'request')).rejects.toMatchObject({ message: 'Too many requests; slow down.' });
-    await expect(sessions.rateLimit('v'.repeat(24), 'request')).resolves.toBeUndefined();
+    expect(e).toMatchObject({ code: 'rate_limited', status: 429, retryable: true, message: 'Too many requests; slow down.' });
+    await expect(sessions.rateLimit('v'.repeat(24))).resolves.toBeUndefined();
     clock.t += 60_000;
-    await expect(sessions.rateLimit(ws, 'tick')).resolves.toBeUndefined();
+    await expect(sessions.rateLimit(ws)).resolves.toBeUndefined();
   });
 
   it('retries counter contention and propagates storage errors', async () => {
     const { sessions, store } = setup();
     store.conflictsLeft = 2;
-    await expect(sessions.rateLimit('w'.repeat(24), 'tick')).resolves.toBeUndefined();
-    expect((await store.get('registry', `DEMORATE#${'w'.repeat(24)}#${new Date(T0).toISOString().slice(0, 16)}`, 'tick'))!.n).toBe(1);
+    await expect(sessions.rateLimit('w'.repeat(24))).resolves.toBeUndefined();
+    expect((await store.get('registry', `DEMORATE#${'w'.repeat(24)}#${new Date(T0).toISOString().slice(0, 16)}`, 'request'))!.n).toBe(1);
     store.failWith = new Error('down');
-    await expect(sessions.rateLimit('w'.repeat(24), 'tick')).rejects.toThrow('down');
+    await expect(sessions.rateLimit('w'.repeat(24))).rejects.toThrow('down');
   });
 });

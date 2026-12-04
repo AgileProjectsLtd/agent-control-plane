@@ -49,44 +49,6 @@
       "type": "string",
       "maxLength": 2000
     },
-    "runtime": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "provider": {
-          "const": "aws"
-        },
-        "service": {
-          "type": "string",
-          "enum": [
-            "lambda",
-            "ecs",
-            "agentcore",
-            "other"
-          ]
-        },
-        "managedByACP": {
-          "const": false
-        }
-      },
-      "required": [
-        "provider",
-        "service",
-        "managedByACP"
-      ]
-    },
-    "accessProfile": {
-      "type": "string",
-      "enum": [
-        "registered",
-        "iam-managed",
-        "restricted-network"
-      ]
-    },
-    "permissionsRef": {
-      "type": "string",
-      "pattern": "^[a-z][a-z0-9-]{0,62}$"
-    },
     "modelRefs": {
       "type": "array",
       "items": {
@@ -96,20 +58,7 @@
       "maxItems": 20,
       "uniqueItems": true
     },
-    "toolRefs": {
-      "type": "array",
-      "items": {
-        "type": "string",
-        "pattern": "^[a-z][a-z0-9-]{0,62}$"
-      },
-      "maxItems": 50,
-      "uniqueItems": true
-    },
     "budgetRef": {
-      "type": "string",
-      "pattern": "^[a-z][a-z0-9-]{0,62}$"
-    },
-    "evaluationRef": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9-]{0,62}$"
     },
@@ -146,9 +95,6 @@
     "businessUnitId",
     "risk",
     "purpose",
-    "runtime",
-    "accessProfile",
-    "modelRefs",
-    "toolRefs"
+    "modelRefs"
   ]
 }

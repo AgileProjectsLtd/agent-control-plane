@@ -31,24 +31,24 @@ beforeEach(() => {
 });
 
 describe('control-api HTTP entry point', () => {
-  it('requests every adapter the management and deployment APIs need', async () => {
+  it('requests only the user directory on top of the store', async () => {
     local.ctx = (await createHarness()).ctx;
     const claims = { sub: 'admin', username: 'admin', token_use: 'access', 'cognito:groups': '[acp-administrators]' };
     const res = await httpHandler({ rawPath: '/api/v1/me', requestContext: { requestId: 'r', http: { method: 'GET', path: '/api/v1/me' }, authorizer: { jwt: { claims } } } }, { invokedFunctionArn: ARN });
     expect(res.statusCode).toBe(200);
-    expect(createAwsContext).toHaveBeenCalledWith(process.env, { iam: true, deployments: true, directory: true, modelInspector: true, queues: ['approvals'] }, ARN);
-    // Approval routes belong to the approvals function.
-    expect((await httpHandler({ rawPath: '/api/v1/approvals', requestContext: { requestId: 'r', http: { method: 'GET', path: '/api/v1/approvals' }, authorizer: { jwt: { claims } } } })).statusCode).toBe(404);
+    expect(createAwsContext).toHaveBeenCalledWith(process.env, { directory: true }, ARN);
+    // Audit routes belong to the reporting function.
+    expect((await httpHandler({ rawPath: '/api/v1/audit', requestContext: { requestId: 'r', http: { method: 'GET', path: '/api/v1/audit' }, authorizer: { jwt: { claims } } } })).statusCode).toBe(404);
     expect(createAwsContext).toHaveBeenCalledTimes(1);
   });
 });
 
 describe('ops entry point', () => {
-  it('builds an IAM + directory context and runs the requested action', async () => {
+  it('builds a directory context and runs the requested action', async () => {
     local.ctx = (await createHarness()).ctx;
     const r = await opsHandler({ action: 'create-admin', email: 'ops-admin@example.org' }, { invokedFunctionArn: ARN });
     expect(r).toMatchObject({ created: true });
-    expect(createAwsContext).toHaveBeenCalledWith(process.env, { iam: true, directory: true }, ARN);
+    expect(createAwsContext).toHaveBeenCalledWith(process.env, { directory: true }, ARN);
     expect(loadBundledDefaults).not.toHaveBeenCalled();
     await expect(opsHandler({ action: 'nope' } as never)).rejects.toThrow(/unknown ops action/);
   });

@@ -2,50 +2,36 @@
 // Builds an in-memory application context (tests, local demo server). Never used in AWS.
 import type { AppContext, Clock, InstallationInfo, Logger } from './index';
 import { InMemoryTableStore } from './store';
-import { InMemoryBlobStore, InMemoryDirectory, RecordingEmailSender, SimulatedDeploymentVerifier, SimulatedIamController, SimulatedModelInspector, SimulatedBedrockLogging, CollectingQueue } from './adapters/local';
+import { InMemoryBlobStore, InMemoryDirectory } from './adapters/local';
 import { seedDefaults } from './services/config';
 import { systemClock } from './ids';
 
 export interface LocalContext extends AppContext {
   store: InMemoryTableStore;
   blobs: InMemoryBlobStore;
-  iam: SimulatedIamController;
-  deployments: SimulatedDeploymentVerifier;
   directory: InMemoryDirectory;
-  email: RecordingEmailSender;
-  collectingQueue?: CollectingQueue;
 }
 
 export const silentLogger: Logger = { info: () => undefined, warn: () => undefined, error: () => undefined };
 
-export function createLocalContext(opts: { clock?: Clock; logger?: Logger; installation?: Partial<InstallationInfo>; queue?: boolean } = {}): LocalContext {
+export function createLocalContext(opts: { clock?: Clock; logger?: Logger; installation?: Partial<InstallationInfo> } = {}): LocalContext {
   const installation: InstallationInfo = {
     installationName: 'acp',
     region: 'us-east-1',
     accountId: '111111111111',
     partition: 'aws',
-    agentApiId: 'localapi01',
     tablePrefix: 'acp-acp-',
-    secretPrefix: 'acp/acp/',
     version: '0.1.0-local',
     local: true,
     ...opts.installation,
   };
-  const queue = opts.queue ? new CollectingQueue() : undefined;
   return {
     store: new InMemoryTableStore(),
     blobs: new InMemoryBlobStore(),
     clock: opts.clock ?? systemClock,
     log: opts.logger ?? silentLogger,
     installation,
-    bedrockLogging: new SimulatedBedrockLogging(),
-    modelInspector: new SimulatedModelInspector(),
-    email: new RecordingEmailSender(),
-    iam: new SimulatedIamController(installation.accountId, installation.partition),
-    deployments: new SimulatedDeploymentVerifier(),
     directory: new InMemoryDirectory(),
-    queue,
-    collectingQueue: queue,
   };
 }
 
