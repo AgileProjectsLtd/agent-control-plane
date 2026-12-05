@@ -56,7 +56,8 @@ describe('API HTTP entry point', () => {
     expect((await call('amira', 'GET', '/api/v1/dashboards/ceo', { workspaceId })).statusCode).toBe(200);
     expect((await call('amira', 'GET', '/api/v1/audit', { workspaceId })).statusCode).toBe(200);
     expect(createAwsContext).toHaveBeenCalledTimes(1);
-    expect(createAwsContext).toHaveBeenCalledWith(process.env, { directory: true }, ARN);
+    // It asks for the connection to AWS agents too; whether there is one is the installation's choice.
+    expect(createAwsContext).toHaveBeenCalledWith(process.env, { directory: true, agents: true }, ARN);
   });
 
   it('refuses a request without verified claims, and a workspace the caller is not a member of', async () => {

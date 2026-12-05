@@ -5,11 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { App } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
-import { INDEX_NAMES, ROUTES, TABLE_NAMES, WORKSPACE_HEADER, opsFunctionName } from '@acp/contracts';
+import { AGENT_SWITCH_OFF_SID, INDEX_NAMES, ROUTES, TABLE_NAMES, WORKSPACE_HEADER, agentsFunctionName, opsFunctionName } from '@acp/contracts';
 import { buildStacks, optionsFromContext, type AcpAppOptions } from '../lib/app';
-import { TABLE_ACCESS, functionName } from '../lib/application-stack';
+import { AGENT_ACTIONS, TABLE_ACCESS, functionName } from '../lib/application-stack';
 import { TABLE_INDEXES } from '../lib/foundation-stack';
-import { LAMBDA_ENTRIES, type FunctionKey } from '../lib/lambda-entries';
+import { AGENT_FUNCTIONS, LAMBDA_ENTRIES, type FunctionKey } from '../lib/lambda-entries';
 
 let foundation: Template;
 let consoleT: Template;
@@ -19,6 +19,8 @@ type Statement = { Sid?: string; Effect: string; Action: string | string[]; Reso
 const actionsOf = (s: Statement) => (Array.isArray(s.Action) ? s.Action : [s.Action]);
 const allowed = (stmts: Statement[]) => stmts.filter((s) => s.Effect === 'Allow').flatMap(actionsOf);
 const KEYS = LAMBDA_ENTRIES.map((e) => e.name);
+/** The functions that hold the installation's data. The agents function holds none. */
+const DATA_KEYS = KEYS.filter((k) => k !== 'agents');
 const onTable = (stmts: Statement[], table: string) => stmts.filter((s) => JSON.stringify(s.Resource ?? '').includes(`Table${table}`));
 const tableActions = (stmts: Statement[], table: string) => allowed(onTable(stmts, table)).sort();
 const DELETES = /^dynamodb:(DeleteItem|BatchWriteItem)$/;
@@ -29,7 +31,7 @@ function statementsByFunction(t: Template): Record<FunctionKey, Statement[]> {
   const policies = Object.values(t.findResources('AWS::IAM::Policy'));
   for (const key of KEYS) {
     out[key] = policies
-      .filter((p) => (p.Properties.Roles as Array<{ Ref: string }>).some((r) => r.Ref.startsWith(`Fn${key}ServiceRole`)))
+      .filter((p) => (p.Properties.Roles as Array<{ Ref: string }>).some((r) => r.Ref.startsWith(`Fn${key.replace(/-/g, '')}ServiceRole`)))
       .flatMap((p) => p.Properties.PolicyDocument.Statement as Statement[]);
   }
   return out;
@@ -206,6 +208,23 @@ describe('deployment switches (CDK context)', () => {
   it('refuses a setting that does not exist instead of ignoring it', () => {
     expect(() => options({ existingUserPoolId: 'pool' })).toThrow(/existingUserPoolId/);
   });
+  it('AWS agents: switching is on unless turned down, in the region installed in unless others are named', () => {
+    expect(options({})).toMatchObject({ agentControl: 'full' });
+    expect(options({}).agentRegions).toBeUndefined();
+    expect(options({}).agentTag).toBeUndefined();
+    expect(options({ agentControl: 'read-only', agentRegions: 'eu-west-1, us-east-1,eu-west-1' })).toMatchObject({ agentControl: 'read-only', agentRegions: ['eu-west-1', 'us-east-1'] });
+    expect(options({ agentControl: 'off' }).agentControl).toBe('off');
+    expect(options({ agentTag: 'acp-switch=allowed' }).agentTag).toEqual({ key: 'acp-switch', value: 'allowed' });
+    expect(() => options({ agentControl: 'everything' })).toThrow(/agentControl must be full, read-only or off/);
+    expect(() => options({ agentRegions: 'eu-west-1,*' })).toThrow(/agentRegions/);
+    expect(() => options({ agentRegions: 'Europe' })).toThrow(/agentRegions/);
+    expect(() => options({ agentRegions: Array.from('abcdefghijk', (c) => `${c}u-west-1`).join(',') })).toThrow(/at most 10/);
+    expect(() => options({ agentTag: 'no-value' })).toThrow(/agentTag must be key=value/);
+    expect(() => options({ agentTag: 'aws:created-by=someone' })).toThrow(/agentTag must be key=value/);
+    // A tag limits switching, so it means nothing without switching; regions mean nothing without a connection.
+    expect(() => options({ agentControl: 'read-only', agentTag: 'acp-switch=allowed' })).toThrow(/only used with agentControl=full/);
+    expect(() => options({ agentControl: 'off', agentRegions: 'eu-west-1' })).toThrow(/not used with agentControl=off/);
+  });
 });
 
 describe('console stack', () => {
@@ -279,20 +298,22 @@ describe('application stack: API', () => {
     expect(cors.AllowCredentials).toBeUndefined();
     expect(cors.AllowHeaders).toEqual(['authorization', 'content-type', WORKSPACE_HEADER]);
   });
-  it('only API Gateway and the schedule may invoke a function; the AWS administrator’s function has no trigger at all', () => {
+  it('only API Gateway and the schedules may invoke a function; the AWS administrator’s function and the agents function have no trigger at all', () => {
     const permissions = Object.values(application.findResources('AWS::Lambda::Permission')).map((p) => `${p.Properties.Principal as string} → ${JSON.stringify(p.Properties.FunctionName).match(/Fn[a-z]+/)?.[0] ?? '?'}`);
-    expect([...new Set(permissions)].sort()).toEqual(['apigateway.amazonaws.com → Fnapi', 'events.amazonaws.com → Fnhousekeeping']);
+    expect([...new Set(permissions)].sort()).toEqual(['apigateway.amazonaws.com → Fnapi', 'events.amazonaws.com → Fnagentsync', 'events.amazonaws.com → Fnhousekeeping']);
     application.resourceCountIs('AWS::Lambda::Url', 0);
   });
 });
 
 describe('application stack: functions', () => {
-  it('deploys exactly the API, AWS administrator and housekeeping functions', () => {
+  it('deploys exactly the API, AWS administrator and housekeeping functions, and the two for AWS agents', () => {
     const fns = Object.values(application.findResources('AWS::Lambda::Function')).map((f) => f.Properties.FunctionName).filter(Boolean);
-    expect(fns.sort()).toEqual(['acp-acp-api', 'acp-acp-housekeeping', 'acp-acp-ops']);
+    expect(fns.sort()).toEqual(['acp-acp-agent-sync', 'acp-acp-agents', 'acp-acp-api', 'acp-acp-housekeeping', 'acp-acp-ops']);
     expect(KEYS.map((k) => functionName('acp', k)).sort()).toEqual(fns);
     expect(functionName('acp', 'ops')).toBe(opsFunctionName('acp'));
-    expect(LAMBDA_ENTRIES.map((e) => e.entry)).toEqual(['services/api/src/index.ts', 'services/api/src/ops.ts', 'services/api/src/housekeeping.ts']);
+    expect(functionName('acp', 'agents')).toBe(agentsFunctionName('acp'));
+    expect(LAMBDA_ENTRIES.map((e) => e.entry)).toEqual(['services/api/src/index.ts', 'services/api/src/ops.ts', 'services/api/src/housekeeping.ts', 'services/api/src/agents.ts', 'services/api/src/agent-sync.ts']);
+    expect(AGENT_FUNCTIONS).toEqual(['agents', 'agent-sync']);
   });
   it('logs go with the stack, so that a retried install or installing again after an uninstall is not blocked by a leftover name', () => {
     const groups = Object.values(application.findResources('AWS::Logs::LogGroup'));
@@ -309,27 +330,34 @@ describe('application stack: functions', () => {
       env[f.Properties.FunctionName as string] = names;
     }
     const state = ['ACP_ADMIN_EMAIL', 'ACP_CONFIG_BUCKET', 'ACP_INSTALLATION_NAME', 'ACP_TABLE_PREFIX', 'ACP_VERSION', 'NODE_OPTIONS'];
-    expect(env['acp-acp-api']).toEqual([...state, 'ACP_JWT_ISSUER', 'ACP_USER_POOL_CLIENT_ID', 'ACP_USER_POOL_ID'].sort());
     // The ops function makes an administrator's account, so it knows the pool; it verifies no tokens.
     expect(env['acp-acp-ops']).toEqual([...state, 'ACP_USER_POOL_ID'].sort());
     expect(env['acp-acp-housekeeping']).toEqual(state);
-    for (const f of Object.values(application.findResources('AWS::Lambda::Function')).filter((x) => typeof x.Properties.FunctionName === 'string')) {
+    // The functions that use the connection to AWS agents are told its settings and the one function to ask.
+    const connection = ['ACP_AGENT_CONTROL', 'ACP_AGENT_REGIONS'];
+    expect(env['acp-acp-api']).toEqual([...state, ...connection, 'ACP_AGENTS_FUNCTION', 'ACP_JWT_ISSUER', 'ACP_USER_POOL_CLIENT_ID', 'ACP_USER_POOL_ID'].sort());
+    expect(env['acp-acp-agent-sync']).toEqual([...state, ...connection, 'ACP_AGENTS_FUNCTION'].sort());
+    // The agents function is told what it may look at, and nothing about the installation's data or people.
+    expect(env['acp-acp-agents']).toEqual([...connection, 'NODE_OPTIONS']);
+    for (const f of Object.values(application.findResources('AWS::Lambda::Function')).filter((x) => typeof x.Properties.FunctionName === 'string' && x.Properties.FunctionName !== 'acp-acp-agents')) {
       expect((f.Properties.Environment.Variables as Record<string, unknown>).ACP_ADMIN_EMAIL).toBe('admin@example.org');
     }
   });
-  it('runs housekeeping once a day, and nothing else on a schedule', () => {
+  it('runs housekeeping and the look at AWS agents once a day, and nothing else on a schedule', () => {
     const rules = Object.values(application.findResources('AWS::Events::Rule'));
-    expect(rules.map((r) => r.Properties.Name)).toEqual(['acp-acp-housekeeping']);
-    const rule = rules[0]!.Properties;
-    expect(rule.ScheduleExpression).toBe('rate(1 day)');
-    expect(rule.State).toBe('ENABLED');
-    expect(rule.Targets).toHaveLength(1);
-    expect(JSON.stringify(rule.Targets[0].Arn)).toContain('Fnhousekeeping');
-    expect(rule.Targets[0].Input).toBeUndefined();
+    expect(rules.map((r) => r.Properties.Name).sort()).toEqual(['acp-acp-agent-sync', 'acp-acp-housekeeping']);
+    for (const r of rules) {
+      const rule = r.Properties;
+      expect(rule.ScheduleExpression).toBe('rate(1 day)');
+      expect(rule.State).toBe('ENABLED');
+      expect(rule.Targets).toHaveLength(1);
+      expect(JSON.stringify(rule.Targets[0].Arn)).toContain(rule.Name === 'acp-acp-housekeeping' ? 'Fnhousekeeping' : 'Fnagentsync');
+      expect(rule.Targets[0].Input).toBeUndefined();
+    }
   });
-  it('alarms on errors from the API and from housekeeping', () => {
+  it('alarms on errors from the API and from the jobs nobody watches', () => {
     const alarms = Object.values(application.findResources('AWS::CloudWatch::Alarm')).map((a) => a.Properties.AlarmName as string);
-    expect(alarms.sort()).toEqual(['acp-acp-api-errors', 'acp-acp-housekeeping-errors']);
+    expect(alarms.sort()).toEqual(['acp-acp-agent-sync-errors', 'acp-acp-api-errors', 'acp-acp-housekeeping-errors']);
   });
 });
 
@@ -338,10 +366,11 @@ describe('application stack: least privilege', () => {
   beforeAll(() => {
     byFn = statementsByFunction(application);
   });
-  it('no function can reach a model, send email, read secrets, write IAM or change code', () => {
-    const forbidden = /^(bedrock|bedrock-[a-z-]+|ses|sesv2|secretsmanager|ssm|kms|sqs|sns|states|ecs|sts):|^iam:|^lambda:|^\*$|:\*$/;
-    for (const key of KEYS) {
-      const actions = allowed(byFn[key]);
+  it('no function that holds the installation’s data can reach a model or an agent, send email, read secrets, write IAM or change code', () => {
+    const forbidden = /^(bedrock|bedrock-[a-z-]+|cloudwatch|ses|sesv2|secretsmanager|ssm|kms|sqs|sns|states|ecs|sts):|^iam:|^lambda:|^\*$|:\*$/;
+    for (const key of DATA_KEYS) {
+      // The one exception, tested on its own below: asking the agents function.
+      const actions = allowed(byFn[key].filter((s) => s.Sid !== 'AgentsAsk'));
       expect(actions.length, key).toBeGreaterThan(0);
       expect(actions.filter((a) => forbidden.test(a)), key).toEqual([]);
       // Everything a function may do is state access, looking a person up, or tracing.
@@ -358,7 +387,7 @@ describe('application stack: least privilege', () => {
         for (const s of onTable(byFn[key], t)) expect(JSON.stringify(s.Resource), `${key}/${t}`).not.toMatch(/"\*"/);
       }
       const dynamo = byFn[key].filter((s) => actionsOf(s).some((a) => a.startsWith('dynamodb:')));
-      expect(dynamo, key).toHaveLength(TABLE_NAMES.length);
+      expect(dynamo, key).toHaveLength(TABLE_NAMES.filter((t) => TABLE_ACCESS[key][t].length > 0).length);
       for (const s of dynamo) expect(TABLE_NAMES.filter((t) => JSON.stringify(s.Resource).includes(`Table${t}`)), key).toHaveLength(1);
     }
   });
@@ -404,6 +433,178 @@ describe('application stack: least privilege', () => {
     // Housekeeping adds nothing to the audit table; the AWS administrator's function records what was done from the AWS account.
     expect(tableActions(byFn.housekeeping, 'audit')).toEqual(['dynamodb:BatchWriteItem', 'dynamodb:DeleteItem', 'dynamodb:Query']);
     expect(tableActions(byFn.ops, 'audit')).toEqual(['dynamodb:BatchWriteItem', 'dynamodb:DeleteItem', 'dynamodb:PutItem', 'dynamodb:Query']);
+  });
+});
+
+describe('application stack: AI agents in this AWS account', () => {
+  const INVOKES = /Invoke|Converse|Retrieve|StartSession|RunTask|^bedrock:(Create|Delete|Prepare|Associate|Disassociate|Put|Tag|Untag)|^bedrock-agentcore:(Create|Delete(?!ResourcePolicy$)|Update|Put(?!ResourcePolicy$)|Tag|Untag|Stop|Start)|^iam:|^sts:|^\*$|:\*$/;
+  // Every function may send traces (X-Ray); that statement is set aside here and checked once below.
+  const isTracing = (x: Statement) => actionsOf(x).every((a) => a.startsWith('xray:'));
+  const agentsOf = (t: Template) => statementsByFunction(t).agents.filter((x) => !isTracing(x));
+  const bySid = (stmts: Statement[]) => Object.fromEntries(stmts.map((s) => [s.Sid ?? '?', s]));
+  const text = (v: unknown) => JSON.stringify(v);
+  let full: Statement[];
+  beforeAll(() => {
+    full = agentsOf(application);
+  });
+
+  it('the agents function may find agents, read their state and usage, and switch them: exactly these actions and no other', () => {
+    expect(allowed(full).sort()).toEqual(
+      [
+        'bedrock-agentcore:DeleteResourcePolicy',
+        'bedrock-agentcore:GetAgentRuntime',
+        'bedrock-agentcore:GetResourcePolicy',
+        'bedrock-agentcore:ListAgentRuntimes',
+        'bedrock-agentcore:PutResourcePolicy',
+        'bedrock:GetAgentAlias',
+        'bedrock:ListAgentAliases',
+        'bedrock:ListAgents',
+        'bedrock:UpdateAgentAlias',
+        'cloudwatch:GetMetricData',
+        'cloudwatch:ListMetrics',
+      ].sort(),
+    );
+    // What the code lists as its actions is what the role is given.
+    const declared = [AGENT_ACTIONS.list, AGENT_ACTIONS.aliasesRead, AGENT_ACTIONS.runtimeRead, AGENT_ACTIONS.metrics, AGENT_ACTIONS.aliasRead, AGENT_ACTIONS.aliasSwitch, AGENT_ACTIONS.runtimeSwitch].flat();
+    expect(allowed(full).sort()).toEqual([...declared].sort());
+  });
+  it('it cannot invoke an agent, a runtime or a model, create or delete one, touch IAM, or reach the installation’s data', () => {
+    expect(allowed(full).filter((a) => INVOKES.test(a))).toEqual([]);
+    expect(allowed(full).filter((a) => !/^(bedrock|bedrock-agentcore|cloudwatch):/.test(a))).toEqual([]);
+    expect(allowed(full).filter((a) => /^(dynamodb|s3|cognito-idp|lambda|logs|secretsmanager|ssm|kms):/.test(a))).toEqual([]);
+    // Every action of the two agent services, by name: nothing arrives by wildcard.
+    for (const a of allowed(full)) expect(a).toMatch(/^[a-z-]+:[A-Za-z]+$/);
+    // The same holds for every other function: none holds a permission over agents or metrics at all.
+    for (const key of DATA_KEYS) expect(allowed(statementsByFunction(application)[key]).filter((a) => /^(bedrock|bedrock-agentcore|cloudwatch):/.test(a)), key).toEqual([]);
+  });
+  it('everything it may change is in this account and the region it is installed in; only listing and metrics have no narrower resource', () => {
+    const s = bySid(full);
+    expect(Object.keys(s).sort()).toEqual(['AgentAliasRead', 'AgentAliasSwitch', 'AgentAliasesRead', 'AgentUsageRead', 'AgentsFind', 'EndpointPoliciesNever', 'RuntimePolicySwitch', 'RuntimesRead']);
+    expect(s.AgentsFind!.Resource).toBe('*');
+    expect(s.AgentUsageRead!.Resource).toBe('*');
+    const scoped: Array<[string, string, string]> = [
+      ['AgentAliasesRead', 'bedrock', 'agent/*'],
+      ['AgentAliasRead', 'bedrock', 'agent-alias/*'],
+      ['AgentAliasSwitch', 'bedrock', 'agent-alias/*'],
+      ['RuntimesRead', 'bedrock-agentcore', 'runtime/*'],
+      ['RuntimePolicySwitch', 'bedrock-agentcore', 'runtime/*'],
+      ['EndpointPoliciesNever', 'bedrock-agentcore', 'runtime/*/runtime-endpoint/*'],
+    ];
+    for (const [sid, service, resource] of scoped) {
+      expect(s[sid]!.Resource, sid).toEqual({ 'Fn::Join': ['', ['arn:', { Ref: 'AWS::Partition' }, `:${service}:`, { Ref: 'AWS::Region' }, ':', { Ref: 'AWS::AccountId' }, `:${resource}`]] });
+      expect(s[sid]!.Condition, sid).toBeUndefined();
+    }
+    expect(actionsOf(s.AgentAliasSwitch!)).toEqual(['bedrock:UpdateAgentAlias']);
+    expect(actionsOf(s.RuntimePolicySwitch!).sort()).toEqual(['bedrock-agentcore:DeleteResourcePolicy', 'bedrock-agentcore:PutResourcePolicy']);
+  });
+  it('it never writes the policy of a runtime endpoint: the one explicit Deny in the stack', () => {
+    const denies = full.filter((x) => x.Effect !== 'Allow');
+    expect(denies).toHaveLength(1);
+    expect(denies[0]!.Sid).toBe('EndpointPoliciesNever');
+    expect(actionsOf(denies[0]!).sort()).toEqual(['bedrock-agentcore:DeleteResourcePolicy', 'bedrock-agentcore:PutResourcePolicy']);
+    expect(text(denies[0]!.Resource)).toContain(':runtime/*/runtime-endpoint/*');
+    // The statement the function writes is named in the contracts, so that it can be found and removed by hand.
+    expect(AGENT_SWITCH_OFF_SID).toBe('AgentControlPlaneSwitchedOff');
+  });
+  it('only the API and the daily check may ask it, and that is the only function either may invoke', () => {
+    const byFn = statementsByFunction(application);
+    for (const key of ['api', 'agent-sync'] as const) {
+      const lambdas = byFn[key].filter((x) => actionsOf(x).some((a) => a.startsWith('lambda:')));
+      expect(lambdas, key).toHaveLength(1);
+      expect(lambdas[0]!.Sid, key).toBe('AgentsAsk');
+      expect(actionsOf(lambdas[0]!), key).toEqual(['lambda:InvokeFunction']);
+      expect(text(lambdas[0]!.Resource), key).toMatch(/^\{"Fn::GetAtt":\["Fnagents[A-F0-9]+","Arn"\]\}$/);
+    }
+    for (const key of ['ops', 'housekeeping', 'agents'] as const) expect(allowed(byFn[key]).filter((a) => a.startsWith('lambda:')), key).toEqual([]);
+  });
+  it('the daily check writes what it found and nothing else: no card, no setting, no object, no deletion, no person', () => {
+    const sync = statementsByFunction(application)['agent-sync'];
+    expect(tableActions(sync, 'registry')).toEqual(['dynamodb:ConditionCheckItem', 'dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:Query']);
+    expect(tableActions(sync, 'ledger')).toEqual(['dynamodb:ConditionCheckItem', 'dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:Query']);
+    expect(tableActions(sync, 'audit')).toEqual(['dynamodb:PutItem']);
+    expect(tableActions(sync, 'config')).toEqual([]);
+    expect(allowed(sync).filter((a) => /^(s3|cognito-idp):/.test(a) || DELETES.test(a))).toEqual([]);
+  });
+  it('the agents function has no table, no bucket and no user pool; besides agents and metrics it may only send traces', () => {
+    const tracing = statementsByFunction(application).agents.filter(isTracing);
+    expect(tracing.flatMap(actionsOf).sort()).toEqual(['xray:PutTelemetryRecords', 'xray:PutTraceSegments']);
+    expect(full.filter((x) => actionsOf(x).some((a) => /^(dynamodb|s3|cognito-idp):/.test(a)))).toEqual([]);
+    expect(text(full)).not.toMatch(/Table|Bucket|UserPool/);
+  });
+
+  describe('agentControl=read-only', () => {
+    let readOnly: Template;
+    beforeAll(() => {
+      readOnly = synth({ agentControl: 'read-only' }).application;
+    });
+    it('grants nothing that changes anything at AWS', () => {
+      const stmts = agentsOf(readOnly);
+      expect(allowed(stmts).sort()).toEqual(['bedrock-agentcore:GetAgentRuntime', 'bedrock-agentcore:GetResourcePolicy', 'bedrock-agentcore:ListAgentRuntimes', 'bedrock:ListAgentAliases', 'bedrock:ListAgents', 'cloudwatch:GetMetricData', 'cloudwatch:ListMetrics']);
+      expect(allowed(stmts).filter((a) => /:(Update|Put|Delete|Create|Tag|Untag)/.test(a))).toEqual([]);
+      expect(stmts.filter((x) => x.Effect !== 'Allow')).toEqual([]);
+    });
+    it('tells the functions so', () => {
+      for (const f of Object.values(readOnly.findResources('AWS::Lambda::Function')).filter((x) => /agent|api/.test(String(x.Properties.FunctionName)))) {
+        expect((f.Properties.Environment.Variables as Record<string, unknown>).ACP_AGENT_CONTROL, f.Properties.FunctionName as string).toBe('read-only');
+      }
+    });
+  });
+
+  describe('agentControl=off', () => {
+    let off: Template;
+    beforeAll(() => {
+      off = synth({ agentControl: 'off' }).application;
+    });
+    it('deploys neither function, no schedule for them, and no permission over agents anywhere', () => {
+      const fns = Object.values(off.findResources('AWS::Lambda::Function')).map((f) => f.Properties.FunctionName).filter(Boolean);
+      expect(fns.sort()).toEqual(['acp-acp-api', 'acp-acp-housekeeping', 'acp-acp-ops']);
+      expect(Object.values(off.findResources('AWS::Events::Rule')).map((r) => r.Properties.Name)).toEqual(['acp-acp-housekeeping']);
+      expect(Object.values(off.findResources('AWS::CloudWatch::Alarm')).map((a) => a.Properties.AlarmName as string).sort()).toEqual(['acp-acp-api-errors', 'acp-acp-housekeeping-errors']);
+      const everything = Object.values(off.findResources('AWS::IAM::Policy')).flatMap((p) => p.Properties.PolicyDocument.Statement as Statement[]);
+      expect(allowed(everything).filter((a) => /^(bedrock|bedrock-agentcore|cloudwatch|lambda):/.test(a))).toEqual([]);
+      expect(everything.filter((x) => x.Effect !== 'Allow')).toEqual([]);
+    });
+    it('tells no function about a connection', () => {
+      for (const f of Object.values(off.findResources('AWS::Lambda::Function')).filter((x) => typeof x.Properties.FunctionName === 'string')) {
+        expect(Object.keys(f.Properties.Environment.Variables as Record<string, unknown>).filter((n) => n.startsWith('ACP_AGENT')), f.Properties.FunctionName as string).toEqual([]);
+      }
+      expect(text(off.findOutputs('InstallOptions'))).toContain('agentControl');
+    });
+  });
+
+  describe('agentRegions and agentTag', () => {
+    let t: Template;
+    beforeAll(() => {
+      t = synth({ agentRegions: ['eu-west-1', 'us-east-1'], agentTag: { key: 'acp-switch', value: 'allowed' } }).application;
+    });
+    it('names each region’s resources and no other region’s', () => {
+      const s = bySid(agentsOf(t));
+      const expected = (service: string, resource: string) => ['eu-west-1', 'us-east-1'].map((region) => ({ 'Fn::Join': ['', ['arn:', { Ref: 'AWS::Partition' }, `:${service}:${region}:`, { Ref: 'AWS::AccountId' }, `:${resource}`]] }));
+      expect(s.AgentAliasSwitch!.Resource).toEqual(expected('bedrock', 'agent-alias/*'));
+      expect(s.RuntimePolicySwitch!.Resource).toEqual(expected('bedrock-agentcore', 'runtime/*'));
+      expect(s.AgentAliasesRead!.Resource).toEqual(expected('bedrock', 'agent/*'));
+      expect(text(agentsOf(t))).not.toContain('AWS::Region');
+    });
+    it('with a tag, AWS refuses a switch of anything that does not carry it; reading stays unconditional', () => {
+      const s = bySid(agentsOf(t));
+      const tagged = { StringEquals: { 'aws:ResourceTag/acp-switch': 'allowed' } };
+      expect(s.AgentAliasSwitch!.Condition).toEqual(tagged);
+      expect(s.RuntimePolicySwitch!.Condition).toEqual(tagged);
+      for (const sid of ['AgentsFind', 'AgentAliasesRead', 'RuntimesRead', 'AgentUsageRead', 'AgentAliasRead']) expect(s[sid]!.Condition, sid).toBeUndefined();
+      // Reading tags is granted only here, so that the page can say which agents may be switched.
+      expect(actionsOf(s.AgentAliasTagsRead!)).toEqual(['bedrock:ListTagsForResource']);
+      expect(text(s.AgentAliasTagsRead!.Resource)).toContain(':agent-alias/*');
+      expect(actionsOf(s.RuntimeTagsRead!)).toEqual(['bedrock-agentcore:ListTagsForResource']);
+      expect(allowed(agentsOf(t)).filter((a) => INVOKES.test(a))).toEqual([]);
+      expect(allowed(full).filter((a) => a.endsWith(':ListTagsForResource'))).toEqual([]);
+    });
+    it('tells the functions the regions and the tag, and records the choices for the next upgrade', () => {
+      const api = Object.values(t.findResources('AWS::Lambda::Function')).find((f) => f.Properties.FunctionName === 'acp-acp-api')!.Properties.Environment.Variables as Record<string, unknown>;
+      expect(api).toMatchObject({ ACP_AGENT_CONTROL: 'full', ACP_AGENT_REGIONS: 'eu-west-1,us-east-1', ACP_AGENT_TAG: 'acp-switch=allowed' });
+      const options = text(t.findOutputs('InstallOptions'));
+      expect(options).toContain('eu-west-1,us-east-1');
+      expect(options).toContain('acp-switch=allowed');
+    });
   });
 });
 

@@ -10,7 +10,7 @@ import { DeleteStackCommand } from '@aws-sdk/client-cloudformation';
 import { DeleteUserPoolCommand, UpdateUserPoolCommand } from '@aws-sdk/client-cognito-identity-provider';
 import { DeleteTableCommand } from '@aws-sdk/client-dynamodb';
 import { DeleteBucketCommand, DeleteObjectsCommand, ListObjectVersionsCommand } from '@aws-sdk/client-s3';
-import { EMAIL_REGEX, INSTALL_OPTION_KEYS, LIMITS, OUTPUTS, STACKS, TABLE_NAMES, physicalTableName, stackName, type InstallOptionKey, type InstallOptions } from '@acp/contracts';
+import { AGENT_CONTROL_MODES, EMAIL_REGEX, INSTALL_OPTION_KEYS, LIMITS, OUTPUTS, STACKS, TABLE_NAMES, physicalTableName, stackName, type InstallOptionKey, type InstallOptions } from '@acp/contracts';
 import { UsageError, type ParsedCommand } from './lib/args';
 import { assertNotRoot, callerIdentity, describeStack, installationStacks, invokeOps, mergedOutputs, type AwsClients, type StackInfo } from './lib/aws';
 import { CliError, confirm, confirmTyped } from './lib/io';
@@ -43,6 +43,9 @@ export const OPTION_FLAGS: Array<[string, InstallOptionKey]> = [
   ['ses-region', 'sesRegion'],
   ['mfa', 'mfa'],
   ['log-retention-days', 'logRetentionDays'],
+  ['agent-control', 'agentControl'],
+  ['agent-regions', 'agentRegions'],
+  ['agent-tag', 'agentTag'],
 ];
 
 /** The choices recorded by an earlier install (the InstallOptions stack output). Unknown keys are dropped. */
@@ -73,7 +76,33 @@ export function resolveOptions(p: ParsedCommand, stored: InstallOptions): Instal
   if (o.mfa && o.mfa !== 'optional' && o.mfa !== 'required') throw new UsageError('--mfa must be optional or required');
   if (o.sesRegion && !o.sesFromEmail) throw new UsageError('--ses-region is only used together with --ses-from-email');
   if (o.logRetentionDays && !/^\d{1,4}$/.test(o.logRetentionDays)) throw new UsageError('--log-retention-days must be a number of days');
+  if (o.agentControl && !(AGENT_CONTROL_MODES as readonly string[]).includes(o.agentControl)) throw new UsageError('--agent-control must be full, read-only or off');
+  if (o.agentRegions) {
+    const regions = [...new Set(o.agentRegions.split(',').map((r) => r.trim()).filter(Boolean))];
+    if (regions.length === 0 || regions.length > 10 || regions.some((r) => !REGION_RE.test(r))) throw new UsageError('--agent-regions takes up to 10 AWS region codes separated by commas, for example eu-west-1,us-east-1');
+    o.agentRegions = regions.join(',');
+  }
+  if (o.agentTag && (!/^[A-Za-z0-9 _.:/+@-]{1,128}=[A-Za-z0-9 _.:/+@-]{0,256}$/.test(o.agentTag) || o.agentTag.toLowerCase().startsWith('aws:'))) throw new UsageError('--agent-tag must be key=value, for example acp-switch=allowed');
+  const control = o.agentControl ?? 'full';
+  // Turning the connection down drops the choices that only made sense with it, unless they were given in this run.
+  if (control !== 'full' && o.agentTag) {
+    if (typeof p.values['agent-tag'] === 'string' && p.values['agent-tag'].trim() !== '') throw new UsageError('--agent-tag limits switching, so it is only used with --agent-control full');
+    delete o.agentTag;
+  }
+  if (control === 'off' && o.agentRegions) {
+    if (typeof p.values['agent-regions'] === 'string' && p.values['agent-regions'].trim() !== '') throw new UsageError('--agent-regions is not used with --agent-control off');
+    delete o.agentRegions;
+  }
   return o;
+}
+
+/** What the installation will be able to do with AI agents in the AWS account, said before anyone agrees to it. */
+export function describeAgentControl(o: InstallOptions, region: string): string {
+  const control = o.agentControl ?? 'full';
+  if (control === 'off') return 'nothing: the installation is given no permission over AI agents, and every entry stays "declared"';
+  const where = (o.agentRegions ?? region).split(',').join(', ');
+  if (control === 'read-only') return `find Amazon Bedrock agents and AgentCore runtimes in this account (${where}) and read how often they are used. It is given no permission to change anything`;
+  return `find Amazon Bedrock agents and AgentCore runtimes in this account (${where}), read how often they are used, and switch ${o.agentTag ? `those tagged ${o.agentTag}` : 'them'} off and on when a person pauses, resumes or retires the entry. It cannot run one`;
 }
 
 export interface Preflight {
@@ -98,14 +127,14 @@ export async function preflight(deps: Deps, aws: AwsClients, name: string): Prom
 export const RESOURCE_PLAN = [
   'Sign-in: an Amazon Cognito user pool with its sign-in pages. Nobody can register themselves; accounts are made by invitation',
   'Data: four Amazon DynamoDB tables (on-demand, with point-in-time recovery) and a private, versioned Amazon S3 bucket for documents',
-  'The application: an Amazon API Gateway HTTP API and three AWS Lambda functions (the API, your AWS administrator’s actions, daily housekeeping), with a log group and an error alarm each',
+  'The application: an Amazon API Gateway HTTP API and five AWS Lambda functions (the API, your AWS administrator’s actions, daily housekeeping, and two for AI agents in this account: one that talks to AWS about them and a daily check), with a log group each and three error alarms. With --agent-control off: three functions and two alarms',
   'The console: a private S3 bucket served through an Amazon CloudFront distribution',
-  'IAM: one role per function, limited to this installation’s tables, bucket and user pool. No IAM users or access keys. Nothing can reach a model or run an AI tool',
+  'IAM: one role per function, limited to this installation’s tables, bucket and user pool. One function, which holds none of your data, may list Amazon Bedrock agents and AgentCore runtimes, read their usage and switch them off and on (see "AI agents" above). No IAM users or access keys. Nothing can invoke a model, an agent or a runtime',
 ];
 
 export const COST_NOTES = [
   'AWS bills your account for what the installation uses: Lambda, API Gateway, DynamoDB, S3, CloudFront, CloudWatch and Cognito. Almost all of it is priced by use; three CloudWatch alarms have a small fixed monthly price.',
-  'Nothing in it runs when nobody uses it except a once-a-day housekeeping function. We have no verified monthly figure: look at AWS Cost Explorer after a few days.',
+  'Nothing in it runs when nobody uses it except two once-a-day functions: housekeeping, and a look at the AI agents in the account (a few AWS list calls and CloudWatch metric reads). We have no verified monthly figure: look at AWS Cost Explorer after a few days.',
   'The maintainers charge nothing and receive nothing: no licence fee, no usage data.',
 ];
 
@@ -181,6 +210,7 @@ export async function install(deps: Deps, p: ParsedCommand, mode: 'install' | 'u
   io.log(`  Console at:    ${options.domainName ? `https://${options.domainName} (you point this name at the CloudFront distribution yourself)` : 'a cloudfront.net address, shown at the end'}`);
   io.log(`  Email sender:  ${options.sesFromEmail ? `${options.sesFromEmail} through Amazon SES` : 'the Cognito built-in sender (about 50 emails a day)'}`);
   io.log(`  Second factor: ${options.mfa === 'required' ? 'required for everyone (authenticator app)' : 'optional (each person may turn on an authenticator app)'}`);
+  io.log(`  AI agents:     ${describeAgentControl(options, region)}${pf.installed && !stored.agentControl && (options.agentControl ?? 'full') !== 'off' ? '\n                 (new in this version: --agent-control read-only or off turns it down)' : ''}`);
   io.log(pf.installed ? '\nThis installation exists: it will be updated in place. Your data is not touched.' : '\nNothing is installed under this name yet.');
   if (pf.installed) io.log('There is no data migration between versions, and this is a pre-release: a newer version may not read everything an older one stored. Export first (Settings, Export everything).');
   io.log('\nWhat it creates in your account:');

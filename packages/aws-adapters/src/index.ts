@@ -5,3 +5,5 @@ export * from './cognito';
 export * from './context';
 export * from './lambda-http';
 export * from './lambda-jobs';
+export * from './aws-agents';
+export * from './agents-function';

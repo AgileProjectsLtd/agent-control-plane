@@ -8,7 +8,7 @@ import { parseCommand, UsageError } from '../lib/args';
 import type { AwsClients, Sendable } from '../lib/aws';
 import type { Deps } from '../lib/context';
 import type { Io } from '../lib/io';
-import { cdkDeployArgs, checkNodeVersion, describeAdmin, keptResources, resolveOptions, resolveRegion, storedOptions } from '../install';
+import { cdkDeployArgs, checkNodeVersion, describeAdmin, describeAgentControl, keptResources, resolveOptions, resolveRegion, storedOptions } from '../install';
 import { main } from '../ac';
 
 const REPO = join(__dirname, '..', '..');
@@ -140,6 +140,32 @@ describe('options', () => {
     expect(bad('--log-retention-days', 'forever')).toThrow(/number of days/);
   });
 
+  it('AWS agents: full unless turned down, checked before anything is contacted, and kept by an upgrade', () => {
+    const resolve = (stored: Record<string, string>, ...args: string[]) => resolveOptions(parseCommand(['upgrade', ...args]), stored);
+    expect(resolve({})).toEqual({});
+    expect(resolve({}, '--agent-control', 'read-only', '--agent-regions', ' eu-west-1, us-east-1,eu-west-1 ')).toEqual({ agentControl: 'read-only', agentRegions: 'eu-west-1,us-east-1' });
+    expect(resolve({}, '--agent-tag', 'acp-switch=allowed')).toEqual({ agentTag: 'acp-switch=allowed' });
+    const stored = { agentControl: 'full', agentRegions: 'eu-west-1,us-east-1', agentTag: 'acp-switch=allowed' };
+    expect(resolve(stored)).toEqual(stored);
+    // Turning the connection down drops what only made sense with it.
+    expect(resolve(stored, '--agent-control', 'read-only')).toEqual({ agentControl: 'read-only', agentRegions: 'eu-west-1,us-east-1' });
+    expect(resolve(stored, '--agent-control', 'off')).toEqual({ agentControl: 'off' });
+    expect(() => resolve({}, '--agent-control', 'everything')).toThrow(/full, read-only or off/);
+    expect(() => resolve({}, '--agent-regions', 'eu-west-1,*')).toThrow(/region codes/);
+    expect(() => resolve({}, '--agent-tag', 'no-value')).toThrow(/key=value/);
+    expect(() => resolve({}, '--agent-tag', 'aws:cloudformation:stack-name=x')).toThrow(/key=value/);
+    expect(() => resolve({}, '--agent-control', 'read-only', '--agent-tag', 'acp-switch=allowed')).toThrow(/only used with --agent-control full/);
+    expect(() => resolve({}, '--agent-control', 'off', '--agent-regions', 'eu-west-1')).toThrow(/not used with --agent-control off/);
+    expect(contextOf(cdkDeployArgs({ name: 'acp', options: { adminEmail: 'a@example.org', ...stored } }))).toMatchObject(stored);
+  });
+
+  it('says what the installation will be able to do with AI agents, in each mode', () => {
+    expect(describeAgentControl({}, 'eu-west-1')).toMatch(/find Amazon Bedrock agents and AgentCore runtimes in this account \(eu-west-1\), read how often they are used, and switch them off and on when a person pauses.*It cannot run one/);
+    expect(describeAgentControl({ agentRegions: 'eu-west-1,us-east-1', agentTag: 'acp-switch=allowed' }, 'eu-west-2')).toMatch(/\(eu-west-1, us-east-1\).*switch those tagged acp-switch=allowed off and on/);
+    expect(describeAgentControl({ agentControl: 'read-only' }, 'eu-west-1')).toMatch(/no permission to change anything/);
+    expect(describeAgentControl({ agentControl: 'off' }, 'eu-west-1')).toMatch(/no permission over AI agents.*declared/);
+  });
+
   it('passes every choice to cdk as context and asks cdk for no second approval', () => {
     const args = cdkDeployArgs({ name: 'acp', profile: 'work', options: { adminEmail: 'a@example.org', mfa: 'required', sesFromEmail: 'no-reply@example.org' } });
     expect(args.slice(0, 6)).toEqual(['--filter', '@acp/infra-cdk', 'exec', 'cdk', 'deploy', '--all']);
@@ -157,6 +183,8 @@ describe('install', () => {
     expect(out).toContain(`AWS account:   ${ACCOUNT}`);
     expect(out).toContain('Administrator: head.of.it@example.org');
     expect(out).toMatch(/Nobody can register themselves/);
+    expect(out).toMatch(/AI agents: {5}find Amazon Bedrock agents and AgentCore runtimes in this account \(eu-west-1\)/);
+    expect(out).not.toMatch(/new in this version/);
     expect(out).toMatch(/AWS bills your account/);
     expect(out).toMatch(/no verified monthly figure/);
     expect(out).toMatch(/maintainers charge nothing and receive nothing/);
@@ -262,6 +290,8 @@ describe('install', () => {
     const f = fake({ stacks: INSTALLED, opsResult: (p) => ({ email: p.email, account: 'created', outcome: 'invited' }) });
     expect(await main(['install', '--admin-email', 'new.admin@example.org', '--region', 'eu-west-1', '--yes'], f.deps)).toBe(0);
     expect(contextOf(execOf(f, 'deploy')!.args)).toEqual({ installationName: 'acp', adminEmail: 'new.admin@example.org', mfa: 'required', domainName: 'register.example.org', certificateArn: CERT, stageLabel: 'prod', logRetentionDays: '30' });
+    // An installation made before the connection to AWS agents existed is told about it before anyone agrees.
+    expect(text(f)).toMatch(/new in this version: --agent-control read-only or off turns it down/);
     expect(text(f)).toContain('Administrator: new.admin@example.org (was head.of.it@example.org)');
     expect(text(f)).toMatch(/An administrator invitation is waiting for them/);
   });

@@ -33,6 +33,9 @@ const OPTIONS = {
   'ses-region': { type: 'string' },
   mfa: { type: 'string' },
   'log-retention-days': { type: 'string' },
+  'agent-control': { type: 'string' },
+  'agent-regions': { type: 'string' },
+  'agent-tag': { type: 'string' },
   bootstrap: { type: 'boolean', default: false },
   'dry-run': { type: 'boolean', default: false },
   'delete-data': { type: 'boolean', default: false },
@@ -98,6 +101,11 @@ Install and look after the register in your own AWS account. These commands use 
                            [--domain <name> --certificate-arn <arn>]   your own address for the console
                            [--ses-from-email <address> [--ses-region <region>]]   send email through Amazon SES
                            [--mfa optional|required] [--log-retention-days <n>]
+                           [--agent-control full|read-only|off]   AI agents in this AWS account: find them, read
+                                          their usage and switch them off and on (full, the default); find and
+                                          read only; or nothing at all
+                           [--agent-regions <region,region>]      where to look for them (default: --region)
+                           [--agent-tag <key=value>]              switch only agents that carry this tag
                            [--bootstrap]  prepare the account for CDK if it has not been (asks otherwise)
                            [--dry-run]    show the plan and stop    [--yes]  do not ask
   upgrade         Deploy the version in this checkout to an existing installation, keeping the choices made at

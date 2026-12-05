@@ -1,14 +1,40 @@
 // SPDX-License-Identifier: Apache-2.0
 // The register: one card per AI use case (kept as versioned Markdown), its lifecycle state and what the
 // workspace's rules have to say about it.
-import { LIMITS, type ApprovalRecord, type ApprovalStatus, type CoverageLevel, type RuleId, type UseCaseCardDocument, type UseCaseImportResult, type UseCaseImportRowResult, type UseCaseState, type UseCaseSummary, type ValidationIssue } from '@acp/contracts';
+import { LIMITS, type AgentSwitchProblem, type AgentSwitchState, type ApprovalRecord, type AwsAgentKind, type AwsAgentLink, type ApprovalStatus, type CoverageLevel, type RuleId, type UseCaseCardDocument, type UseCaseImportResult, type UseCaseImportRowResult, type UseCaseState, type UseCaseSummary, type ValidationIssue } from '@acp/contracts';
 import { toMarkdown, validateMarkdown } from '@acp/config';
-import type { AppContext } from '../ports';
+import type { AgentConnector, AgentRestore, AppContext } from '../ports';
 import { AcpError, conflict, contention, invalid, namedId, notFound } from '../errors';
 import { mutateRevisioned, notExists, orConflict, queryAll, revisionIs, type Item } from '../store';
 import { audit, byHuman, stripKeys } from './audit';
 import { loadActiveConfig, loadRevision, uploadRevision } from './config';
 import { enabledRules, flagsFor, outgrows, reviewDue, type EnabledRules } from './rules';
+
+/** The link from a register entry to an agent found in the installation's AWS account, as stored with the entry. */
+export interface StoredAwsLink {
+  agentKey: string;
+  kind: AwsAgentKind;
+  region: string;
+  resourceId: string;
+  arn: string;
+  name: string;
+  linkedAt: string;
+  linkedBy: string;
+  /** Set while the register's decision and what AWS reports differ. */
+  problem?: { code: AgentSwitchProblem; message: string; at: string };
+  /** What the last switch-off changed, so that switching on puts back only that. */
+  restore?: AgentRestore;
+  /** True from the moment this register switched the agent off (even partly) until it switched it back on. */
+  offByRegister?: boolean;
+}
+
+/** What the latest look at AWS found for one agent. Kept apart from the entry, so a daily check does not touch it. */
+export interface AgentObservation {
+  present: boolean;
+  canSwitch: boolean;
+  reported?: AgentSwitchState;
+  checkedAt?: string;
+}
 
 export interface UseCaseItem extends Item {
   useCaseId: string;
@@ -32,6 +58,7 @@ export interface UseCaseItem extends Item {
   lastReviewedAt: string;
   pausedReason?: string;
   pausedAt?: string;
+  awsAgent?: StoredAwsLink;
 }
 
 export const useCaseKey = (useCaseId: string) => ({ pk: `USECASE#${useCaseId}`, sk: 'META' });
@@ -348,12 +375,47 @@ export async function mutateUseCase(ctx: AppContext, useCaseId: string, fn: (a: 
 
 // ---- reading: summaries ----
 
+/** What a register entry's state asks of a linked agent: off when paused or retired, otherwise nothing (on). */
+export const wantedOf = (useCase: Pick<UseCaseItem, 'state'>): 'on' | 'off' => (useCase.state === 'paused' || useCase.state === 'retired' ? 'off' : 'on');
+
+/** What the register can see of the connection to AWS when it describes its entries. */
+export interface AgentsInView {
+  connector: Pick<AgentConnector, 'mode' | 'simulated'>;
+  observations: ReadonlyMap<string, AgentObservation>;
+}
+
+/** The link as the API shows it, or undefined when the entry has none or the installation has no connection. */
+export function awsLinkOf(useCase: UseCaseItem, agents: AgentsInView | undefined): AwsAgentLink | undefined {
+  const link = useCase.awsAgent;
+  if (!link || !agents) return undefined;
+  const seen = agents.observations.get(link.agentKey);
+  return {
+    agentKey: link.agentKey,
+    kind: link.kind,
+    region: link.region,
+    resourceId: link.resourceId,
+    arn: link.arn,
+    name: link.name,
+    linkedAt: link.linkedAt,
+    linkedBy: link.linkedBy,
+    canSwitch: agents.connector.mode === 'full' && seen?.canSwitch === true,
+    wanted: wantedOf(useCase),
+    reported: seen?.reported ?? 'unknown',
+    checkedAt: seen?.checkedAt,
+    problem: link.problem,
+    simulated: agents.connector.simulated,
+  };
+}
+
 /**
- * How far the control plane reaches into this entry. Nothing here reads from or acts on a provider yet, so every
- * entry is `declared`: recorded by its owner and not checked. Higher levels arrive with provider connections.
+ * How far the control plane reaches into this entry. `declared` unless it is linked to an agent that the
+ * installation's connection to AWS found: then `connected` (its state and usage are read), or `enforced` when the
+ * installation also holds permission to switch that agent. Nothing a person typed raises it.
  */
-export function coverageOf(_useCase: UseCaseItem): CoverageLevel {
-  return 'declared';
+export function coverageOf(useCase: UseCaseItem, agents?: AgentsInView): CoverageLevel {
+  const link = awsLinkOf(useCase, agents);
+  if (!link) return 'declared';
+  return link.canSwitch ? 'enforced' : 'connected';
 }
 
 /** Storage item to API record. */
@@ -372,10 +434,26 @@ export interface RegisterView {
   rules: EnabledRules;
   approvals: ApprovalRecord[];
   now: Date;
+  /** Present when the installation has a connection to AWS. */
+  agents?: AgentsInView;
 }
+
+/** Where found agents are kept: one item per agent, inside the workspace. */
+export const AWS_AGENTS_PK = 'AWSAGENTS';
+export const awsAgentSk = (agentKey: string) => `AGENT#${agentKey}`;
+
+/** The connection and what its latest look at AWS found, or undefined when the installation has no connection. */
+export async function agentsInView(ctx: AppContext): Promise<AgentsInView | undefined> {
+  if (!ctx.agents) return undefined;
+  const items = await queryAll(ctx.store, 'registry', { pk: AWS_AGENTS_PK, skPrefix: 'AGENT#' }, 5000);
+  const observations = new Map<string, AgentObservation>();
+  for (const i of items) observations.set(i.agentKey as string, { present: i.present !== false, canSwitch: i.canSwitch === true, reported: i.reported as AgentSwitchState | undefined, checkedAt: i.checkedAt as string | undefined });
+  return { connector: { mode: ctx.agents.mode, simulated: ctx.agents.simulated }, observations };
+}
+
 export async function registerView(ctx: AppContext): Promise<RegisterView> {
-  const [config, approvals] = await Promise.all([loadActiveConfig(ctx), listApprovalRecords(ctx)]);
-  return { rules: enabledRules(config.rules), approvals, now: ctx.clock.now() };
+  const [config, approvals, agents] = await Promise.all([loadActiveConfig(ctx), listApprovalRecords(ctx), agentsInView(ctx)]);
+  return { rules: enabledRules(config.rules), approvals, now: ctx.clock.now(), agents };
 }
 
 /**
@@ -408,7 +486,8 @@ export function summariseWith(items: UseCaseItem[], view: RegisterView): UseCase
       risk: a.risk,
       dataCategories: a.dataCategories,
       state: a.state,
-      coverage: coverageOf(a),
+      coverage: coverageOf(a, view.agents),
+      awsAgent: awsLinkOf(a, view.agents),
       approval,
       approvalCurrent,
       flags: flagsFor(a, approval, view.rules, exceptions),

@@ -8,7 +8,7 @@
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WORKSPACE_HEADER } from '@acp/contracts';
-import { createLocalContext, createRouter, handlers, hostedTenancy, type Clock, type HttpRequest, type HttpResponse, type LocalContext, type VerifiedClaims } from '@acp/core';
+import { createLocalContext, createRouter, handlers, hostedTenancy, type AgentConnector, type Clock, type HttpRequest, type HttpResponse, type LocalContext, type VerifiedClaims } from '@acp/core';
 
 export const REPO_ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..', '..');
 /** The made-up organisation used by the interactive demo and by `--demo` (see config/demo/README.md). */
@@ -70,8 +70,9 @@ export interface Harness {
   as(userId: string, workspaceId?: string): Api;
 }
 
-export function createHarness(opts: { clock?: Clock; people?: LocalPerson[]; adminEmail?: string } = {}): Harness {
+export function createHarness(opts: { clock?: Clock; people?: LocalPerson[]; adminEmail?: string; /** A simulated connection to AWS agents. */ agents?: AgentConnector } = {}): Harness {
   const root = createLocalContext({ clock: opts.clock, installation: opts.adminEmail ? { singleOrganisation: { adminEmail: opts.adminEmail } } : {} });
+  if (opts.agents) root.agents = opts.agents;
   const handle = createRouter(root, { handlers, tenancy: hostedTenancy() });
   const people = new Map<string, LocalPerson>();
   const addPerson = (p: LocalPerson): LocalPerson => {

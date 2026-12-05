@@ -53,11 +53,18 @@ export const ROUTES: RouteDef[] = [
   w('GET', '/api/v1/use-cases/{id}/card', 'Export the card as Markdown', 'usecases.read', [200, 401, 403, 404]),
   w('POST', '/api/v1/use-cases/{id}/assess', 'Record that an idea has been assessed', 'usecases.assess', [200, 401, 403, 404, 409]),
   w('POST', '/api/v1/use-cases/{id}/go-live', 'Record that an approved use case is in use', 'usecases.golive', [200, 401, 403, 404, 409]),
-  w('POST', '/api/v1/use-cases/{id}/pause', 'Record that a use case is switched off', 'usecases.pause', [200, 401, 403, 404, 409, 422]),
-  w('POST', '/api/v1/use-cases/{id}/resume', 'Record that a paused use case is switched back on', 'usecases.pause', [200, 401, 403, 404, 409]),
-  w('POST', '/api/v1/use-cases/{id}/retire', 'Retire a use case (history retained)', 'usecases.retire', [200, 401, 403, 404, 409]),
+  w('POST', '/api/v1/use-cases/{id}/pause', 'Pause a use case; a linked AWS agent is switched off', 'usecases.pause', [200, 401, 403, 404, 409, 422]),
+  w('POST', '/api/v1/use-cases/{id}/resume', 'Resume a paused use case; a linked AWS agent is switched back on', 'usecases.pause', [200, 401, 403, 404, 409]),
+  w('POST', '/api/v1/use-cases/{id}/retire', 'Retire a use case (history retained); a linked AWS agent is switched off', 'usecases.retire', [200, 401, 403, 404, 409]),
   w('POST', '/api/v1/use-cases/{id}/review', 'Confirm the entry is still accurate', 'usecases.write', [200, 401, 403, 404, 409]),
   w('POST', '/api/v1/pauses', 'Pause every use case of a business unit or provider', 'usecases.pause', [200, 401, 403, 422]),
+
+  // ---- AWS agents (the installation's own AWS account) ----
+  w('GET', '/api/v1/aws-agents', 'Agents found in the AWS account and whether each is in the register', 'agents.read'),
+  w('POST', '/api/v1/aws-agents/refresh', 'Look at AWS again now: agents, their state and usage', 'agents.manage', [200, 401, 403, 409]),
+  w('PUT', '/api/v1/use-cases/{id}/aws-agent', 'Link a use case to an agent found in the AWS account', 'agents.manage', WRITE),
+  w('DELETE', '/api/v1/use-cases/{id}/aws-agent', 'Remove the link between a use case and its AWS agent', 'agents.manage', [200, 401, 403, 404, 409]),
+  w('POST', '/api/v1/use-cases/{id}/aws-agent/apply', 'Try again to apply the recorded decision (off or on) at AWS', 'usecases.pause', [200, 401, 403, 404, 409]),
 
   // ---- approvals and rules ----
   w('GET', '/api/v1/approvals', 'Approval requests, newest first', 'usecases.read'),

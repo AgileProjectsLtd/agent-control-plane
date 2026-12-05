@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // Application: the HTTP API (Cognito JWT) served by one function, the AWS administrator's function and
-// daily housekeeping, each with least-privilege grants.
-// No use case runtime, workflow engine, queue or code deployment capability exists here.
+// daily housekeeping, each with least-privilege grants. Unless installed with agentControl=off, also the agents
+// function (the only holder of permissions over AI agents in the account, and of nothing else) and its daily check.
+// No use case runtime, workflow engine, queue or code deployment capability exists here, and no function may
+// invoke an agent, a runtime or a model.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { Aws, CfnOutput, Duration, RemovalPolicy, Stack, Tags, type StackProps } from 'aws-cdk-lib';
@@ -20,8 +22,8 @@ import * as logs from 'aws-cdk-lib/aws-logs';
 import type * as s3 from 'aws-cdk-lib/aws-s3';
 import * as s3deploy from 'aws-cdk-lib/aws-s3-deployment';
 import type { Construct } from 'constructs';
-import { LAMBDA_ENV, OUTPUTS, ROUTES, WORKSPACE_HEADER, opsFunctionName, tablePrefix, type InstallOptions } from '@acp/contracts';
-import { LAMBDA_ENTRIES, type FunctionKey } from './lambda-entries';
+import { LAMBDA_ENV, OUTPUTS, ROUTES, WORKSPACE_HEADER, agentsFunctionName, opsFunctionName, tablePrefix, type AgentControlMode, type InstallOptions } from '@acp/contracts';
+import { AGENT_FUNCTIONS, LAMBDA_ENTRIES, type FunctionKey } from './lambda-entries';
 import type { LogicalTable } from './foundation-stack';
 
 export interface ApplicationStackProps extends StackProps {
@@ -45,10 +47,16 @@ export interface ApplicationStackProps extends StackProps {
   distribution: cloudfront.IDistribution;
   /** Directory containing dist/lambdas/<name>/ bundles. */
   lambdaDir: string;
+  /** What the installation may do with AI agents in this AWS account. Default `full`. */
+  agentControl?: AgentControlMode;
+  /** Regions in which agents are looked for. Default: the stack's own region. */
+  agentRegions?: string[];
+  /** Limits switching to agent aliases and runtimes that carry this tag. */
+  agentTag?: { key: string; value: string };
 }
 
 /** Physical function name. The ops name is part of the deployment contract (the `ac` CLI invokes it by name). */
-export const functionName = (installationName: string, key: FunctionKey) => (key === 'ops' ? opsFunctionName(installationName) : `acp-${installationName}-${key}`);
+export const functionName = (installationName: string, key: FunctionKey) => (key === 'ops' ? opsFunctionName(installationName) : key === 'agents' ? agentsFunctionName(installationName) : `acp-${installationName}-${key}`);
 
 /** Every object the product stores belongs to one workspace and lives under this key prefix. */
 export const OBJECT_PREFIX = 'workspaces/';
@@ -73,15 +81,44 @@ export const TABLE_ACCESS: Record<FunctionKey, Record<LogicalTable, string[]>> =
   api: { registry: [...READ, ...PUT, ...REMOVE], config: [...READ, ...PUT], ledger: [...READ, ...PUT], audit: ['dynamodb:GetItem', 'dynamodb:Query', ...PUT] },
   ops: { registry: [...READ, ...PUT, ...REMOVE], config: ERASE, ledger: ERASE, audit: [...ERASE, ...PUT] },
   housekeeping: { registry: [...READ, ...PUT, ...REMOVE], config: ERASE, ledger: ERASE, audit: ERASE },
+  // The agents function holds permissions over agents and none over the installation's data.
+  agents: { registry: [], config: [], ledger: [], audit: [] },
+  // The daily check records what it found: agents and links in `registry`, usage read from AWS in `ledger`, and an
+  // audit entry. It reads no card and no setting, and deletes nothing.
+  'agent-sync': { registry: [...READ, ...PUT], config: [], ledger: [...READ, ...PUT], audit: PUT },
 };
+
+/**
+ * What the agents function may do at AWS, and nothing else. Written out here, in one place, so that it can be
+ * read and tested. No action invokes an agent, a runtime or a model; none creates or deletes one; none touches IAM.
+ */
+export const AGENT_ACTIONS = {
+  /** Finding agents. AWS offers no narrower resource for listing. */
+  list: ['bedrock:ListAgents', 'bedrock-agentcore:ListAgentRuntimes'],
+  /** Whether a Bedrock agent's aliases accept requests. */
+  aliasesRead: ['bedrock:ListAgentAliases'],
+  /** Whether a runtime exists and what its resource-based policy says. */
+  runtimeRead: ['bedrock-agentcore:GetAgentRuntime', 'bedrock-agentcore:GetResourcePolicy'],
+  /** How often agents were used. */
+  metrics: ['cloudwatch:ListMetrics', 'cloudwatch:GetMetricData'],
+  /** Switching a Bedrock agent: read one alias, then set whether it accepts requests. */
+  aliasRead: ['bedrock:GetAgentAlias'],
+  aliasSwitch: ['bedrock:UpdateAgentAlias'],
+  /** Switching an AgentCore runtime: add or remove one statement in its resource-based policy. */
+  runtimeSwitch: ['bedrock-agentcore:PutResourcePolicy', 'bedrock-agentcore:DeleteResourcePolicy'],
+  /** Only when switching is limited to a tag: whether an alias or a runtime carries it. */
+  aliasTags: ['bedrock:ListTagsForResource'],
+  runtimeTags: ['bedrock-agentcore:ListTagsForResource'],
+} as const;
 
 /** Functions that erase deleted workspaces: the only ones allowed to delete objects. */
 const ERASERS: FunctionKey[] = ['ops', 'housekeeping'];
 
-const TIMEOUT_SECONDS: Record<FunctionKey, number> = { api: 29, ops: 900, housekeeping: 900 };
+const TIMEOUT_SECONDS: Record<FunctionKey, number> = { api: 29, ops: 900, housekeeping: 900, agents: 120, 'agent-sync': 900 };
 
 export class ApplicationStack extends Stack {
   readonly api: apigw.HttpApi;
+  /** `agents` and `agent-sync` are absent when installed with agentControl=off. */
   readonly functions = {} as Record<FunctionKey, lambda.Function>;
 
   constructor(scope: Construct, id: string, props: ApplicationStackProps) {
@@ -133,7 +170,35 @@ export class ApplicationStack extends Stack {
       [LAMBDA_ENV.issuer]: issuer,
     };
     const objects = props.configBucket.arnForObjects(`${OBJECT_PREFIX}*`);
+    const agentControl: AgentControlMode = props.agentControl ?? 'full';
+    const agentRegions = props.agentRegions?.length ? [...new Set(props.agentRegions)] : [Aws.REGION];
+    // What the functions that use the connection are told about it. The agents function is told the same.
+    const agentEnv: Record<string, string> =
+      agentControl === 'off'
+        ? {}
+        : {
+            [LAMBDA_ENV.agentControl]: agentControl,
+            [LAMBDA_ENV.agentRegions]: agentRegions.join(','),
+            ...(props.agentTag && agentControl === 'full' ? { [LAMBDA_ENV.agentTag]: `${props.agentTag.key}=${props.agentTag.value}` } : {}),
+          };
+    const callerEnv: Record<string, string> = agentControl === 'off' ? {} : { ...agentEnv, [LAMBDA_ENV.agentsFunction]: agentsFunctionName(name) };
+    const environmentOf = (key: FunctionKey): Record<string, string> => {
+      switch (key) {
+        case 'api':
+          return { ...stateEnv, ...signInEnv, ...callerEnv };
+        case 'ops':
+          return { ...stateEnv, ...poolEnv };
+        case 'agents':
+          // No table, no bucket, no user pool: it is told only what it may look at.
+          return { ...agentEnv, NODE_OPTIONS: '--enable-source-maps' };
+        case 'agent-sync':
+          return { ...stateEnv, ...callerEnv };
+        default:
+          return stateEnv;
+      }
+    };
     for (const e of LAMBDA_ENTRIES) {
+      if (agentControl === 'off' && AGENT_FUNCTIONS.includes(e.name)) continue;
       const dir = join(props.lambdaDir, e.name);
       if (!existsSync(join(dir, 'index.mjs'))) throw new Error(`missing Lambda bundle ${dir}; run pnpm build:lambdas`);
       const physicalName = functionName(name, e.name);
@@ -148,15 +213,18 @@ export class ApplicationStack extends Stack {
         memorySize: 1024,
         timeout: Duration.seconds(TIMEOUT_SECONDS[e.name]),
         logGroup,
-        environment: e.name === 'api' ? { ...stateEnv, ...signInEnv } : e.name === 'ops' ? { ...stateEnv, ...poolEnv } : stateEnv,
+        environment: environmentOf(e.name),
         tracing: lambda.Tracing.ACTIVE,
       });
       this.functions[e.name] = fn;
       for (const [t, actions] of Object.entries(TABLE_ACCESS[e.name]) as Array<[LogicalTable, string[]]>) {
+        if (actions.length === 0) continue;
         const table = props.tables[t];
         fn.addToRolePolicy(new iam.PolicyStatement({ sid: `Table${t.replace(/^\w/, (c) => c.toUpperCase())}`, actions, resources: [table.tableArn, `${table.tableArn}/index/*`] }));
       }
-      if (ERASERS.includes(e.name)) {
+      if (AGENT_FUNCTIONS.includes(e.name)) {
+        // Neither reads nor writes objects: cards and settings are not their business.
+      } else if (ERASERS.includes(e.name)) {
         // A deleted workspace's objects are removed with every stored version. These functions never read or write objects.
         fn.addToRolePolicy(new iam.PolicyStatement({ sid: 'ObjectsFind', actions: ['s3:ListBucketVersions'], resources: [props.configBucket.bucketArn], conditions: { StringLike: { 's3:prefix': `${OBJECT_PREFIX}*` } } }));
         fn.addToRolePolicy(new iam.PolicyStatement({ sid: 'ObjectsErase', actions: ['s3:DeleteObject', 's3:DeleteObjectVersion'], resources: [objects] }));
@@ -175,7 +243,45 @@ export class ApplicationStack extends Stack {
       fn.addToRolePolicy(new iam.PolicyStatement({ sid: 'Accounts', actions: ['cognito-idp:AdminGetUser', 'cognito-idp:AdminCreateUser'], resources: [props.userPool.userPoolArn] }));
     }
 
-    // The only schedule: once a day, erase what deleted workspaces held (never use case work).
+    // ---------------- AI agents in this AWS account ----------------
+    if (agentControl !== 'off') {
+      const A = AGENT_ACTIONS;
+      // Resources are this account's, in the regions named at install, and nothing wider.
+      const arns = (service: 'bedrock' | 'bedrock-agentcore', resource: string) => agentRegions.map((region) => `arn:${Aws.PARTITION}:${service}:${region}:${Aws.ACCOUNT_ID}:${resource}`);
+      const agentArns = arns('bedrock', 'agent/*');
+      const aliasArns = arns('bedrock', 'agent-alias/*');
+      const runtimeArns = arns('bedrock-agentcore', 'runtime/*');
+      const endpointArns = arns('bedrock-agentcore', 'runtime/*/runtime-endpoint/*');
+      const g = (sid: string, actions: readonly string[], resources: string[], conditions?: Record<string, Record<string, string>>) =>
+        f.agents.addToRolePolicy(new iam.PolicyStatement({ sid, actions: [...actions], resources, ...(conditions ? { conditions } : {}) }));
+      g('AgentsFind', A.list, ['*']);
+      g('AgentAliasesRead', A.aliasesRead, agentArns);
+      g('RuntimesRead', A.runtimeRead, runtimeArns);
+      g('AgentUsageRead', A.metrics, ['*']);
+      if (agentControl === 'full') {
+        // With a tag named at install, AWS itself refuses to let this function switch anything that does not carry it.
+        const tagged = props.agentTag ? { StringEquals: { [`aws:ResourceTag/${props.agentTag.key}`]: props.agentTag.value } } : undefined;
+        g('AgentAliasRead', A.aliasRead, aliasArns);
+        g('AgentAliasSwitch', A.aliasSwitch, aliasArns, tagged);
+        g('RuntimePolicySwitch', A.runtimeSwitch, runtimeArns, tagged);
+        if (props.agentTag) {
+          g('AgentAliasTagsRead', A.aliasTags, aliasArns);
+          g('RuntimeTagsRead', A.runtimeTags, runtimeArns);
+        }
+        // A runtime's ARN pattern also matches its endpoints. Only the runtime's own policy is ever written.
+        f.agents.addToRolePolicy(new iam.PolicyStatement({ sid: 'EndpointPoliciesNever', effect: iam.Effect.DENY, actions: [...A.runtimeSwitch], resources: endpointArns }));
+      }
+      // The API (a person pausing, linking or refreshing) and the daily check ask the agents function. Nothing else may.
+      for (const fn of [f.api, f['agent-sync']]) fn.addToRolePolicy(new iam.PolicyStatement({ sid: 'AgentsAsk', actions: ['lambda:InvokeFunction'], resources: [f.agents.functionArn] }));
+      new events.Rule(this, 'AgentSync', {
+        ruleName: `acp-${name}-agent-sync`,
+        description: 'Daily: look at the AI agents in this AWS account (state, drift, usage). Changes nothing at AWS.',
+        schedule: events.Schedule.rate(Duration.days(1)),
+        targets: [new targets.LambdaFunction(f['agent-sync'], { retryAttempts: 2 })],
+      });
+    }
+
+    // Once a day, erase what deleted workspaces held (never use case work).
     new events.Rule(this, 'Housekeeping', {
       ruleName: `acp-${name}-housekeeping`,
       description: 'Daily: erase the contents of deleted workspaces',
@@ -183,8 +289,8 @@ export class ApplicationStack extends Stack {
       targets: [new targets.LambdaFunction(f.housekeeping, { retryAttempts: 2 })],
     });
 
-    // Error alarms: the API people use, and the job nobody watches.
-    for (const key of ['api', 'housekeeping'] as const) {
+    // Error alarms: the API people use, and the jobs nobody watches.
+    for (const key of ['api', 'housekeeping', ...(agentControl === 'off' ? [] : (['agent-sync'] as const))] as const) {
       new cloudwatch.Alarm(this, `Errors-${key}`, {
         alarmName: `${functionName(name, key)}-errors`,
         metric: f[key].metricErrors({ period: key === 'api' ? Duration.minutes(5) : Duration.days(1) }),

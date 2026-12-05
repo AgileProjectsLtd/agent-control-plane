@@ -205,6 +205,8 @@ export function workspaceContext(root: AppContext, ws: Pick<WorkspaceRecord, 'wo
     clock: root.clock,
     log: root.log,
     installation: root.installation,
+    // A connection to a provider is not data: it is the same one whichever workspace asks.
+    ...(root.agents ? { agents: root.agents } : {}),
     workspace: { workspaceId: ws.workspaceId, name: ws.name },
   };
 }

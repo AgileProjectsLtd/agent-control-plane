@@ -15,8 +15,9 @@ export type RiskLevel = (typeof RISK_LEVELS)[number];
 
 /**
  * How far the control plane reaches into an AI use case. `declared`: recorded here by its owner, nothing checked.
- * `connected`: activity is read from the provider. `enforced`: a decision made here is applied at the provider.
- * Nothing is reported above `declared` until a connection exists.
+ * `connected`: linked to an agent found at the provider, whose state and usage are read from it. `enforced`: as
+ * `connected`, and pausing, retiring or resuming it here is applied at the provider. Only an entry linked to an
+ * agent in the installation's own AWS account can be above `declared`; what a person typed never raises it.
  */
 export const COVERAGE_LEVELS = ['enforced', 'connected', 'declared'] as const;
 export type CoverageLevel = (typeof COVERAGE_LEVELS)[number];
@@ -61,9 +62,50 @@ export type BenefitType = (typeof BENEFIT_TYPES)[number];
 export const BENEFIT_STATES = ['claimed', 'validated', 'realised', 'rejected', 'correction_requested', 'superseded'] as const;
 export type BenefitState = (typeof BENEFIT_STATES)[number];
 
-/** Where a recorded activity figure came from. Every figure carries one. */
-export const ACTIVITY_SOURCES = ['manual', 'import', 'synthetic-demo'] as const;
+/**
+ * Where a recorded activity figure came from. Every figure carries one. `aws`: the number of uses was read from
+ * Amazon CloudWatch for a linked AWS agent (never its cost, which AWS does not report per agent). `simulated-aws`:
+ * the same path in the demo, where AWS is simulated and the figure is made up. A person can enter neither.
+ */
+export const ACTIVITY_SOURCES = ['manual', 'import', 'aws', 'simulated-aws', 'synthetic-demo'] as const;
+/** Sources that mean "read from the provider by the connection", not entered by a person. */
+export const PROVIDER_ACTIVITY_SOURCES: readonly (typeof ACTIVITY_SOURCES)[number][] = ['aws', 'simulated-aws'];
 export type ActivitySource = (typeof ACTIVITY_SOURCES)[number];
+
+/**
+ * What an installation may do with AI agents in its own AWS account, chosen at install. `full`: find them, read
+ * their usage and switch them off and on. `read-only`: find them and read their usage; no permission to change
+ * anything at AWS is granted. `off`: nothing is deployed for it and every entry stays `declared`.
+ */
+export const AGENT_CONTROL_MODES = ['full', 'read-only', 'off'] as const;
+export type AgentControlMode = (typeof AGENT_CONTROL_MODES)[number];
+
+/** The kinds of AWS agent the connection covers. */
+export const AWS_AGENT_KINDS = ['bedrock-agent', 'agentcore-runtime'] as const;
+export type AwsAgentKind = (typeof AWS_AGENT_KINDS)[number];
+export const AWS_AGENT_KIND_LABELS: Record<AwsAgentKind, string> = {
+  'bedrock-agent': 'Amazon Bedrock agent',
+  'agentcore-runtime': 'Amazon Bedrock AgentCore runtime',
+};
+/** `kind:region:id`, e.g. `agentcore-runtime:eu-west-1:enquiries-a1B2c3D4e5`. Names one agent in the installation's account. */
+export const AWS_AGENT_KEY_PATTERN = '^(bedrock-agent|agentcore-runtime):[a-z]{2}(-[a-z]+)+-\\d:[A-Za-z0-9_-]{1,100}$';
+export const AWS_AGENT_KEY_REGEX = new RegExp(AWS_AGENT_KEY_PATTERN);
+export const AWS_REGION_REGEX = /^[a-z]{2}(-[a-z]+)+-\d$/;
+
+/**
+ * Whether an agent takes new requests, as AWS last reported it. `partly_off`: some of a Bedrock agent's aliases
+ * refuse requests and others accept them. `unknown`: AWS could not be asked, or did not answer.
+ */
+export const AGENT_SWITCH_STATES = ['on', 'off', 'partly_off', 'unknown'] as const;
+export type AgentSwitchState = (typeof AGENT_SWITCH_STATES)[number];
+
+/**
+ * Why what the register says and what AWS reports differ. `not_applied`: the last attempt to switch the agent
+ * failed. `partly_applied`: it worked for some aliases only. `drift`: a later check found the agent in another
+ * state than the register's decision. `agent_missing`: AWS no longer lists the agent.
+ */
+export const AGENT_SWITCH_PROBLEMS = ['not_applied', 'partly_applied', 'drift', 'agent_missing'] as const;
+export type AgentSwitchProblem = (typeof AGENT_SWITCH_PROBLEMS)[number];
 
 /** Closed set of application permissions. Roles map to these. */
 export const PERMISSIONS = [
@@ -87,6 +129,8 @@ export const PERMISSIONS = [
   'dashboards.compliance',
   'members.admin',
   'workspace.admin',
+  'agents.read',
+  'agents.manage',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -119,8 +163,8 @@ export const ROLE_DEFINITIONS: Record<BuiltinRole, RoleDefinition> = {
   },
   cto: {
     label: 'IT lead',
-    description: 'Keeps the register: registers, assesses, approves, switches on and off, and retires use cases.',
-    permissions: ['usecases.read', 'usecases.write', 'usecases.assess', 'usecases.golive', 'usecases.pause', 'usecases.retire', 'activity.write', 'dashboards.cto', 'audit.read', 'approvals.decide'],
+    description: 'Keeps the register: registers, assesses, approves, switches on and off, and retires use cases. Links entries to the AWS agents found in the account.',
+    permissions: ['usecases.read', 'usecases.write', 'usecases.assess', 'usecases.golive', 'usecases.pause', 'usecases.retire', 'activity.write', 'dashboards.cto', 'audit.read', 'approvals.decide', 'agents.read', 'agents.manage'],
   },
   compliance: {
     label: 'Compliance lead',
@@ -135,8 +179,8 @@ export const ROLE_DEFINITIONS: Record<BuiltinRole, RoleDefinition> = {
   },
   administrator: {
     label: 'Administrator',
-    description: 'Manages people, organisation details and the workspace itself. Does not validate benefits.',
-    permissions: ['usecases.read', 'members.admin', 'workspace.admin', 'organisation.write', 'audit.read'],
+    description: 'Manages people, organisation details and the workspace itself, and links entries to the AWS agents found in the account. Does not validate benefits.',
+    permissions: ['usecases.read', 'members.admin', 'workspace.admin', 'organisation.write', 'audit.read', 'agents.read', 'agents.manage'],
   },
 };
 

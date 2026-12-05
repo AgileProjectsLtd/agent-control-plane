@@ -5,7 +5,7 @@
 // In-memory storage and simulated sign-in: this does NOT certify AWS behaviour (API Gateway, Cognito, IAM).
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_ROLES, DASHBOARD_ROLES, FOUNDER_ROLES, ROLE_DEFINITIONS, ROUTES, WORKSPACE_HEADER, routeKey, type BuiltinRole, type Permission, type RouteDef } from '@acp/contracts';
-import { handlers, redactFields, type HttpResponse, type VerifiedClaims } from '@acp/core';
+import { SimulatedAgentConnector, handlers, memoryAgentState, redactFields, type AgentConnector, type HttpResponse, type VerifiedClaims } from '@acp/core';
 import { createHarness, LOCAL_PEOPLE, type Api, type ApiResult, type Harness, type LocalPerson } from '../../scripts/local/harness';
 import { createWorkspace, joinWorkspace, registerLiveUseCase, sampleCard } from '../../scripts/local/scenario';
 
@@ -73,10 +73,10 @@ async function populate(h: Harness, ws: string, founder: string, owner: string, 
   return { useCase, waiting, approval, benefit, invitation };
 }
 
-async function scene(): Promise<Scene> {
+async function scene(opts: { agents?: AgentConnector } = {}): Promise<Scene> {
   let now = Date.parse('2026-12-02T09:00:00.000Z');
   // Every reading of the clock is a second later, so events have an order.
-  const h = createHarness({ clock: { now: () => new Date((now += 1000)) }, people: [...LOCAL_PEOPLE, ...EXTRA_PEOPLE] });
+  const h = createHarness({ clock: { now: () => new Date((now += 1000)) }, people: [...LOCAL_PEOPLE, ...EXTRA_PEOPLE], agents: opts.agents });
   const ws = await createWorkspace(h, 'alex', NAME);
   await joinWorkspace(h, ws, 'alex', 'sam', ['owner']);
   for (const role of BUILTIN_ROLES) await joinWorkspace(h, ws, 'alex', HOLDER[role], [role]);
@@ -109,6 +109,10 @@ const BODIES: Record<string, unknown> = {
   'POST /api/v1/use-cases/{id}/retire': {},
   'POST /api/v1/use-cases/{id}/review': {},
   'POST /api/v1/pauses': { provider: 'Example vendor', reason: 'Paused by someone else' },
+  'POST /api/v1/aws-agents/refresh': {},
+  'PUT /api/v1/use-cases/{id}/aws-agent': { agentKey: 'agentcore-runtime:us-east-1:enquiries-a1B2c3D4e5' },
+  'DELETE /api/v1/use-cases/{id}/aws-agent': {},
+  'POST /api/v1/use-cases/{id}/aws-agent/apply': {},
   'POST /api/v1/use-cases/{id}/approvals': {},
   'POST /api/v1/approvals/{id}/decide': { decision: 'approve' },
   'POST /api/v1/approvals/{id}/withdraw': {},
@@ -286,6 +290,51 @@ describe('a workspace is closed to everyone who is not in it', () => {
     expect(exported).not.toContain('ness@example.org');
     const audit = JSON.stringify(data(await s.as('alex').get('/api/v1/audit')));
     expect(audit).not.toContain('southside');
+  });
+
+  it('keeps what one workspace found and linked at AWS from every other: nothing is seen, linked, switched or unlinked across', async () => {
+    const KEY = 'agentcore-runtime:us-east-1:enquiries-a1B2c3D4e5';
+    const state = memoryAgentState([{ kind: 'agentcore-runtime', region: 'us-east-1', resourceId: 'enquiries-a1B2c3D4e5', name: 'enquiries', status: 'READY' }]);
+    const aws = new SimulatedAgentConnector({ state });
+    const s = await scene({ agents: aws });
+    // Kim (IT lead) looks at AWS and links the agent to this workspace's live use case; Alex pauses it, which switches it off.
+    expect(data(await s.as('kim').post('/api/v1/aws-agents/refresh')).counts).toMatchObject({ found: 1, unregistered: 1 });
+    expect(data(await s.as('kim').put(`/api/v1/use-cases/${s.ids.useCase}/aws-agent`, { agentKey: KEY })).coverage).toBe('enforced');
+    expect(data(await s.as('alex').post(`/api/v1/use-cases/${s.ids.useCase}/pause`, { reason: 'Under review' })).atAws).toBe('applied');
+    const switches = () => aws.calls.filter((c) => c.startsWith('switch-')).length;
+    expect(switches()).toBe(1);
+    const before = s.stored();
+
+    // Mo founded the other workspace and holds every permission there. It has looked at nothing, so it knows of no agent.
+    const mo = s.h.as('mo', s.other);
+    const theirs = data(await mo.get('/api/v1/aws-agents'));
+    expect(theirs.agents).toEqual([]);
+    expect(theirs.lastCheck).toBeUndefined();
+    expect(JSON.stringify(theirs)).not.toContain('enquiries');
+    // It cannot link an agent it has not itself found, to its own use case or to this workspace's.
+    refused(await mo.put(`/api/v1/use-cases/${s.otherIds.useCase}/aws-agent`, { agentKey: KEY }), 404, 'not_found');
+    refused(await mo.put(`/api/v1/use-cases/${s.ids.useCase}/aws-agent`, { agentKey: KEY }), 404, 'not_found');
+    refused(await mo.post('/api/v1/use-cases', { card: sampleCard({ name: 'Southside reach', ownerName: 'Ness Park', ownerEmail: 'ness@example.org' }), awsAgentKey: 'agentcore-runtime:us-east-1:../../AWSAGENTS' }), 422, 'validation_failed');
+    refused(await mo.post('/api/v1/use-cases', { card: sampleCard({ name: 'Southside reach', ownerName: 'Ness Park', ownerEmail: 'ness@example.org' }), awsAgentKey: KEY }), 404, 'not_found');
+    // Nor switch this workspace's agent back on, retry it, or remove its link, by the use case's id.
+    refused(await mo.post(`/api/v1/use-cases/${s.ids.useCase}/resume`, {}), 404, 'not_found');
+    refused(await mo.post(`/api/v1/use-cases/${s.ids.useCase}/aws-agent/apply`, {}), 404, 'not_found');
+    refused(await mo.del(`/api/v1/use-cases/${s.ids.useCase}/aws-agent`), 404, 'not_found');
+    // Its own entries say nothing of the agent, and its IT view carries no notice about it.
+    expect(JSON.stringify(data(await mo.get('/api/v1/use-cases')))).not.toMatch(/awsAgent|enquiries/);
+    expect(JSON.stringify(data(await mo.get('/api/v1/dashboards/cto')))).not.toMatch(/aws_|enquiries/);
+    expect(switches()).toBe(1);
+    expect(s.stored()).toBe(before);
+    expect((await state.read())[0]!.denied).toBe(true);
+
+    // A workspace id in the query string or the body does not move the request either.
+    const sneaky = await s.h.handle({ method: 'GET', path: '/api/v1/aws-agents', query: { workspaceId: s.ws }, headers: { [WORKSPACE_HEADER]: s.other }, claims: s.h.claimsFor('mo') });
+    expect(JSON.parse(sneaky.body).data.agents).toEqual([]);
+    // Someone in no workspace, and a member without the permission, get nothing.
+    refused(await s.h.as('vic', s.ws).get('/api/v1/aws-agents'), 404, 'not_found');
+    refused(await s.as('olive').get('/api/v1/aws-agents'), 403, 'forbidden');
+    refused(await s.as('pat').post('/api/v1/aws-agents/refresh'), 403, 'forbidden');
+    expect(s.stored()).toBe(before);
   });
 
   it('ends access the moment someone is removed, and an invitation that was withdrawn lets nobody in', async () => {

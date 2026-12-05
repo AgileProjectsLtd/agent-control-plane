@@ -20,6 +20,8 @@ export * as settingsService from './services/settings';
 export * as activityService from './services/activity';
 export * as approvalService from './services/approvals';
 export * as ruleService from './services/rules';
+export * as agentService from './services/agents';
+export * from './adapters/simulated-agents';
 export { toDetail } from './services/detail';
 export { audit, listAudit } from './services/audit';
 export * from './adapters/local';

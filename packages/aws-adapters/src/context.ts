@@ -6,10 +6,13 @@ import { consoleLogger, systemClock, type AppContext, type InstallationInfo } fr
 import { DynamoDbTableStore } from './dynamodb-store';
 import { S3BlobStore } from './s3-blob-store';
 import { CognitoDirectory } from './cognito';
+import { RemoteAgentConnector, agentControlFromEnv } from './agents-function';
 
 export interface AwsContextOptions {
   /** The Cognito user pool: a person's verified email address, and the account made for someone who is invited. */
   directory?: boolean;
+  /** The connection to AWS agents, when the installation has one: requests go to the agents function. */
+  agents?: boolean;
 }
 
 export type Env = Record<string, string | undefined>;
@@ -62,5 +65,10 @@ export function createAwsContext(env: Env, opts: AwsContextOptions, invokedFunct
     installation,
   };
   if (opts.directory) ctx.directory = new CognitoDirectory(required(env, LAMBDA_ENV.userPoolId));
+  if (opts.agents) {
+    // Installed with agentControl=off: no setting, no function, no connection. Every entry stays declared.
+    const settings = agentControlFromEnv(env);
+    if (settings) ctx.agents = new RemoteAgentConnector(required(env, LAMBDA_ENV.agentsFunction), settings);
+  }
   return ctx;
 }
