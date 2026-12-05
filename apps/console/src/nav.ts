@@ -15,6 +15,7 @@ export const NAV: readonly NavItem[] = [
   { to: '/overview', label: 'Overview', icon: 'grid' },
   { to: '/use-cases', label: 'Use cases', icon: 'rows', anyOf: ['usecases.read'] },
   { to: '/approvals', label: 'Approvals', icon: 'approve', anyOf: ['usecases.read'] },
+  { to: '/aws-agents', label: 'AWS agents', icon: 'cpu', anyOf: ['agents.read'] },
   { to: '/cost-and-value', label: 'Cost and value', icon: 'wallet', anyOf: ['activity.write', 'budgets.write', 'benefits.write', 'benefits.validate', 'dashboards.cfo'] },
   { to: '/rules', label: 'Rules', icon: 'shield', anyOf: ['usecases.read'] },
   { to: '/audit', label: 'Audit', icon: 'list', anyOf: ['audit.read'] },

@@ -1,0 +1,22 @@
+{
+  "region": "us-east-1",
+  "agents": [
+    {
+      "kind": "agentcore-runtime",
+      "resourceId": "client_enquiries-Kp4Tz8Lm2Q",
+      "name": "client_enquiries",
+      "status": "READY",
+      "monthlyUses": 11240,
+      "useCaseId": "client-enquiry-assistant",
+      "linkedBy": "demo-cto"
+    },
+    {
+      "kind": "bedrock-agent",
+      "resourceId": "WQ7RT2M9XA",
+      "name": "after-hours-triage-trial",
+      "status": "PREPARED",
+      "monthlyUses": 37,
+      "aliases": [{ "id": "TSTALIASID", "name": "AgentTestAlias", "accepting": true }]
+    }
+  ]
+}

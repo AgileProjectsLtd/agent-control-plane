@@ -45,6 +45,10 @@ This is not authentication. A missing or unknown name gets `401`. To choose a wo
 | `jordan` | Jordan Lee | jordan@example.org | Confirmed address, no workspace. |
 | `casey` | Casey Wright | casey@example.org | Address not confirmed: cannot create a workspace or accept an invitation yet. |
 
+With `--demo` the server also has a **simulated AWS account** (`config/demo/aws-agents.json`): two made-up agents kept
+in memory, so the "AWS agents" page and switching a linked entry off can be tried. Nothing reaches AWS, and the
+console labels it "simulated". Without `--demo` there is no connection, and the page says so.
+
 With `--demo` these are added:
 
 - Sam has an invitation to Wattlebrook Veterinary Group waiting (role: owner).

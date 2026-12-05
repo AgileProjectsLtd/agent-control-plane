@@ -15,10 +15,10 @@ test('the example is labelled as made up, and each role is offered its own scree
   const expected: Array<{ user: string; email: string; role: string; nav: string[]; view: string | null }> = [
     { user: 'demo-ceo', email: at('helen.marsh'), role: 'Chief executive', nav: ['Overview', 'Use cases', 'Approvals', 'Rules', 'People'], view: 'Chief executive' },
     { user: 'demo-cfo', email: at('marcus.oyelaran'), role: 'Finance lead', nav: ['Overview', 'Use cases', 'Approvals', 'Cost and value', 'Rules', 'People'], view: 'Finance' },
-    { user: 'demo-cto', email: at('priya.raman'), role: 'IT lead', nav: ['Overview', 'Use cases', 'Approvals', 'Cost and value', 'Rules', 'Audit', 'People'], view: 'IT' },
+    { user: 'demo-cto', email: at('priya.raman'), role: 'IT lead', nav: ['Overview', 'Use cases', 'Approvals', 'AWS agents', 'Cost and value', 'Rules', 'Audit', 'People'], view: 'IT' },
     { user: 'demo-compliance', email: at('tom.ashby'), role: 'Compliance lead', nav: ['Overview', 'Use cases', 'Approvals', 'Rules', 'Audit', 'People'], view: 'Compliance' },
     { user: 'demo-owner', email: at('sarah.lindqvist'), role: 'Use-case owner', nav: ['Overview', 'Use cases', 'Approvals', 'Cost and value', 'Rules', 'People'], view: null },
-    { user: 'demo-administrator', email: at('jo.petrakis'), role: 'Administrator', nav: ['Overview', 'Use cases', 'Approvals', 'Rules', 'Audit', 'People', 'Settings'], view: null },
+    { user: 'demo-administrator', email: at('jo.petrakis'), role: 'Administrator', nav: ['Overview', 'Use cases', 'Approvals', 'AWS agents', 'Rules', 'Audit', 'People', 'Settings'], view: null },
   ];
   for (const who of expected) {
     await signInAs(page, who.user, who.email);

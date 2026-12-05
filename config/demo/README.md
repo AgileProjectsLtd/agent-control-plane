@@ -13,6 +13,7 @@ its accounts in Australian dollars.
 | `rules.md` | Which rules are switched on |
 | `budgets.md` | Monthly limits for the organisation and for some use cases |
 | `use-cases/` | One card for each AI use case in the register |
+| `aws-agents.json` | The simulated AWS account: made-up agents, and which entry each is linked to. Nothing in it exists at AWS |
 | `scenarios/` | One profile for each use case that has monthly usage and cost: the ranges the made-up figures fall in |
 | `people.json` | The people in the demo workspace. Six of them (`demo-ceo`, `demo-cfo`, `demo-cto`, `demo-compliance`, `demo-owner`, `demo-administrator`) are the people a visitor can act as; the others own use cases |
 | `seed.json` | What has happened to each use case (registered, assessed, approved, paused and so on, and how many days ago), and the benefits that have been claimed |

@@ -295,6 +295,51 @@ describe('demo gateway', () => {
     expect(paused.body.data.notice).toMatch(/not connected to the tool/);
   });
 
+  it('switches a simulated AWS agent off for the visitor who paused it, for nobody else, and starting fresh puts it back', async () => {
+    const mine = browser(env.app);
+    const theirs = browser(env.app);
+    await mine.start('cto');
+    await theirs.start('cto');
+    const entry = '/api/v1/use-cases/client-enquiry-assistant';
+    const before = (await mine.get('/api/v1/aws-agents')).body.data;
+    expect(before).toMatchObject({ mode: 'full', simulated: true, counts: { found: 2, unregistered: 1, problems: 0 } });
+
+    const paused = await mine.post(`${entry}/pause`, { reason: 'Checking how it answers out-of-hours questions' });
+    expect(paused.status).toBe(200);
+    expect(paused.body.data).toMatchObject({ atAws: 'applied', useCase: { state: 'paused', coverage: 'enforced', awsAgent: { simulated: true, wanted: 'off', reported: 'off' } } });
+    expect(paused.body.data.notice).toMatch(/simulat/i);
+    expect((await theirs.get(entry)).body.data).toMatchObject({ state: 'live', awsAgent: { wanted: 'on', reported: 'on' } });
+    expect((await theirs.post('/api/v1/aws-agents/refresh')).body.data.counts.problems).toBe(0);
+    expect((await theirs.get(entry)).body.data.awsAgent).toMatchObject({ reported: 'on' });
+
+    const resumed = await mine.post(`${entry}/resume`, {});
+    expect(resumed.body.meta).toMatchObject({ atAws: 'applied' });
+    expect(resumed.body.data).toMatchObject({ state: 'live', awsAgent: { wanted: 'on', reported: 'on' } });
+    await mine.post(`${entry}/pause`, { reason: 'Paused again before starting fresh' });
+    await mine.post('/demo/v1/session', { fresh: true });
+    expect((await mine.get(entry)).body.data).toMatchObject({ state: 'live', coverage: 'enforced', awsAgent: { simulated: true, wanted: 'on', reported: 'on' } });
+    expect((await mine.post('/api/v1/aws-agents/refresh')).body.data.counts).toEqual({ found: 2, unregistered: 1, problems: 0 });
+  });
+
+  it('lets a visitor add the agent nobody listed to the register, once they say what it is for and how risky it is', async () => {
+    const b = browser(env.app);
+    await b.start('cto');
+    const found = (await b.get('/api/v1/aws-agents')).body.data.agents.find((a: { useCase?: unknown }) => !a.useCase);
+    expect(found).toMatchObject({ name: 'after-hours-triage-trial', kind: 'bedrock-agent', canSwitch: true });
+    // The agent's name is not enough to list it: the register still asks what it is for and how risky it is.
+    expect((await b.post('/api/v1/use-cases', { stage: 'in_use', card: { name: 'After-hours triage trial', type: 'agent', provider: 'Amazon Web Services', businessUnitId: 'corporate-services' }, awsAgentKey: found.agentKey })).status).toBe(422);
+    const created = await b.post('/api/v1/use-cases', { stage: 'in_use', card: { name: 'After-hours triage trial', type: 'agent', provider: 'Amazon Web Services', businessUnitId: 'corporate-services', risk: 'medium', purpose: 'Trial: sort after-hours calls by urgency.' }, awsAgentKey: found.agentKey });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    expect(created.body.data).toMatchObject({ coverage: 'enforced', awsAgent: { simulated: true, name: 'after-hours-triage-trial' } });
+    expect((await b.get('/api/v1/aws-agents')).body.data.counts.unregistered).toBe(0);
+    // Each demo role that may see the page sees it; the others are refused by the product's own permissions.
+    for (const role of DEMO_ROLES) {
+      const other = browser(env.app);
+      await other.start(role);
+      expect((await other.get('/api/v1/aws-agents')).status, role).toBe(ROLE_DEFINITIONS[role].permissions.includes('agents.read') ? 200 : 403);
+    }
+  });
+
   it('marks figures a visitor enters as entered by a person, and never lets them claim the synthetic label', async () => {
     const b = browser(env.app);
     await b.start('cfo');

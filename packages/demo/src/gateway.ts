@@ -88,7 +88,7 @@ export function createDemoApp(opts: DemoAppOptions & { content: DemoContent }): 
   /** The visitor's own slice of storage, seen as an installation of its own. Its contents expire with the workspace. */
   function visitorRoot(ws: WorkspaceRecord): AppContext {
     const ttl = Math.floor(Date.parse(ws.absoluteExpiresAt) / 1000) + 86400;
-    return visitorContext({ store: opts.store, blobs: opts.blobs, log: opts.log, workspaceId: ws.workspaceId, generation: ws.generation, ttlEpochSeconds: ttl, people, release: opts.release, now });
+    return visitorContext({ store: opts.store, blobs: opts.blobs, log: opts.log, workspaceId: ws.workspaceId, generation: ws.generation, ttlEpochSeconds: ttl, people, awsAgents: opts.content.awsAgents, release: opts.release, now });
   }
   const persona = (role: DemoRole) => people.find((p) => p.userId === personaId(role))!;
 

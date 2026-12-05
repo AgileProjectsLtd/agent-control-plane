@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // One use case: where it is in its life, what needs doing next, and everything recorded about it.
 import { useState, type ReactNode } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { EXCEPTION_RULES, USE_CASE_TYPE_LABELS, type ApprovalRecord, type AuditEvent, type BenefitRecord, type RuleFlag, type UseCaseDetail, type UseCaseState } from '@acp/contracts';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
+import { AWS_AGENT_KIND_LABELS, EXCEPTION_RULES, USE_CASE_TYPE_LABELS, type ApprovalRecord, type AuditEvent, type BenefitRecord, type RuleFlag, type UseCaseDetail, type UseCaseState } from '@acp/contracts';
 import { Alert, Badge, Button, Dialog, EmptyState, Field, Icon, Spinner, Table, Tabs, useAsync } from '@acp/ui';
 import { api, download, qs } from '../api';
 import { ActivityPanel } from '../components/ActivityPanel';
@@ -13,7 +13,7 @@ import { LoadProblem, Problem } from '../errors';
 import { dateTime, day, sentence } from '../format';
 import { Markdown } from '../markdown';
 import { useSession, type Session } from '../session';
-import { APPROVAL_LABEL, APPROVAL_TONE, BENEFIT_LABEL, DATA_LABEL, DECLARED_HELP, RISK_LABEL, RISK_TONE, STATE_LABEL, STATE_MEANING, STATE_TONE, actionLabel, ruleLabel } from '../words';
+import { APPROVAL_LABEL, APPROVAL_TONE, BENEFIT_LABEL, COVERAGE_TONE, DATA_LABEL, RISK_LABEL, RISK_TONE, STATE_LABEL, STATE_MEANING, STATE_TONE, SWITCHED_OFF_MEANS, SWITCH_LABEL, SWITCH_TONE, actionLabel, coverageHelp, coverageLabel, ruleLabel } from '../words';
 
 const STEPS: UseCaseState[] = ['idea', 'assessed', 'approved', 'live'];
 
@@ -63,6 +63,28 @@ export function nextAction(u: Pick<UseCaseDetail, 'state' | 'approval' | 'approv
   if (u.approval === 'pending') return null;
   if (!approved) return 'ask-approval';
   return null;
+}
+
+/**
+ * What pausing does to the tool itself, said before and after. Only an entry linked to an AWS agent this
+ * installation may switch is more than a record.
+ */
+export function pauseEffect(u: Pick<UseCaseDetail, 'coverage' | 'awsAgent'>): { before: string; after: string } {
+  const sim = u.awsAgent?.simulated ? ' (Simulated: no real AWS agent is switched.)' : '';
+  if (u.awsAgent && u.coverage === 'enforced')
+    return {
+      before: `Pausing records the decision and switches the linked AWS agent “${u.awsAgent.name}” off. ${SWITCHED_OFF_MEANS}${sim}`,
+      after: u.awsAgent.problem ? 'Paused here, but AWS does not match. See “At AWS” below.' : u.awsAgent.reported === 'off' ? `Paused, and its AWS agent is switched off: AWS reports it is refusing requests.${sim}` : 'Paused. What AWS reports is shown under “At AWS” below.',
+    };
+  if (u.awsAgent)
+    return {
+      before: `Pausing records the decision here. This installation may not switch the linked AWS agent “${u.awsAgent.name}” off: do that at AWS.`,
+      after: 'Paused here. This installation may not switch its AWS agent off, so that has to be done at AWS. What AWS reports is shown under “At AWS” below.',
+    };
+  return {
+    before: 'Pausing records the decision here. It does not switch the tool off: do that with its provider or owner.',
+    after: 'This is a record that the use case is switched off. This register is not connected to the tool, so the tool itself has not been switched off: that is done with its provider or owner.',
+  };
 }
 
 const NEXT_WORDS: Record<Exclude<NextAction, null>, { button: string; why: string; permission: 'usecases.write' | 'usecases.assess' | 'usecases.golive' | 'usecases.pause'; who: string }> = {
@@ -117,10 +139,10 @@ function Details({ u, unitName }: { u: UseCaseDetail; unitName: (id: string | un
           </Fact>
         ) : null}
         <Fact label="How much is checked">
-          <Badge tone="neutral" title={DECLARED_HELP}>
-            Declared
+          <Badge tone={u.awsAgent?.simulated ? 'neutral' : COVERAGE_TONE[u.coverage]} title={coverageHelp(u)}>
+            <span data-testid="use-case-coverage">{coverageLabel(u)}</span>
           </Badge>{' '}
-          <span className="acp-muted acp-small">{DECLARED_HELP.replace(/^Declared: /, '').replace(/^./, (x) => x.toUpperCase())}</span>
+          <span className="acp-muted acp-small">{coverageHelp(u)}</span>
         </Fact>
       </dl>
       {u.notes.trim() ? (
@@ -175,11 +197,12 @@ export function UseCaseDetailPage() {
   const { unitName } = useBusinessUnits();
   const { personName } = usePeople();
   const [params, setParams] = useSearchParams();
+  const arrivedWith = (useLocation().state as { notice?: unknown } | null)?.notice;
   const tab = params.get('tab') ?? 'details';
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
-  const [notice, setNotice] = useState<string>();
-  const [dialog, setDialog] = useState<'pause' | 'retire' | 'ask-approval' | { exception: RuleFlag } | null>(null);
+  const [notice, setNotice] = useState<string | undefined>(typeof arrivedWith === 'string' ? arrivedWith : undefined);
+  const [dialog, setDialog] = useState<'pause' | 'retire' | 'unlink' | 'ask-approval' | { exception: RuleFlag } | null>(null);
   const [text, setText] = useState('');
   const [correcting, setCorrecting] = useState<BenefitRecord>();
 
@@ -213,7 +236,11 @@ export function UseCaseDetailPage() {
       setBusy(false);
     }
   };
-  const post = (path: string, body?: unknown) => api.post(`/api/v1/use-cases/${key}/${path}`, body);
+  const post = (path: string, body?: unknown) => api.post<{ notice?: string }>(`/api/v1/use-cases/${key}/${path}`, body);
+  /** What the server said was done, at AWS as well as here: on the response itself or beside it. */
+  const saidBy = (r: { data?: { notice?: string }; meta?: Record<string, unknown> }): string | undefined => (typeof r.meta?.notice === 'string' ? r.meta.notice : typeof r.data?.notice === 'string' ? r.data.notice : undefined);
+  const aws = u.awsAgent;
+  const effect = pauseEffect(u);
 
   const pending = (approvals.data ?? []).filter((a) => a.state === 'pending');
   const pendingUse = pending.find((a) => a.kind === 'use_case');
@@ -229,7 +256,7 @@ export function UseCaseDetailPage() {
     if (next === 'review') return void act(async () => (await post('review'), 'Thank you. This entry is confirmed as accurate today.'));
     if (next === 'assess') return void act(async () => void (await post('assess')));
     if (next === 'go-live') return void act(async () => void (await post('go-live')));
-    if (next === 'resume') return void act(async () => void (await post('resume')));
+    if (next === 'resume') return void act(async () => saidBy(await post('resume')));
     if (next === 'ask-approval') return setDialog('ask-approval');
   };
   const openFlags = u.flags.filter((f) => !f.exception);
@@ -274,8 +301,8 @@ export function UseCaseDetailPage() {
             {u.state === 'paused' && u.pausedReason ? ` Reason given: ${u.pausedReason}` : ''}
           </p>
           {u.state === 'paused' ? (
-            <Alert tone="warn" role="status">
-              <p data-testid="pause-notice">This is a record that the use case is switched off. This register is not connected to the tool, so the tool itself has not been switched off: that is done with its provider or owner.</p>
+            <Alert tone={aws && u.coverage === 'enforced' && !aws.problem && aws.reported === 'off' ? 'info' : 'warn'} role="status">
+              <p data-testid="pause-notice">{effect.after}</p>
             </Alert>
           ) : null}
           <Problem error={error} />
@@ -289,7 +316,7 @@ export function UseCaseDetailPage() {
               <>
                 <div>
                   <h2>Next step</h2>
-                  <p>{words.why}</p>
+                  <p>{next === 'resume' && aws && u.coverage === 'enforced' ? 'Record that it is back in use. If this register switched its AWS agent off, it is switched back on.' : words.why}</p>
                   {!mayNext ? <p className="acp-muted">This is for {words.who} to do.</p> : null}
                 </div>
                 {mayNext ? (
@@ -338,6 +365,49 @@ export function UseCaseDetailPage() {
             </Button>
           </div>
         </section>
+
+        {aws ? (
+          <section className="acp-card" aria-labelledby="aws-title" data-testid="aws-link" data-coverage={u.coverage} data-reported={aws.reported} data-problem={aws.problem?.code}>
+            <h2 id="aws-title">At AWS</h2>
+            {aws.simulated ? (
+              <p className="acp-small" data-testid="aws-link-simulated">
+                <Badge tone="warn">Simulated</Badge> This agent is made up. Nothing here is read from, or switched at, a real AWS account.
+              </p>
+            ) : null}
+            <dl className="facts">
+              <Fact label="Linked agent">
+                {aws.name} · {AWS_AGENT_KIND_LABELS[aws.kind]} · {aws.region}
+                <span className="acp-muted acp-small cell-sub">{aws.resourceId}</span>
+              </Fact>
+              <Fact label="What AWS reports">
+                <Badge tone={SWITCH_TONE[aws.reported]}>
+                  <span data-testid="aws-reported">{SWITCH_LABEL[aws.reported]}</span>
+                </Badge>{' '}
+                <span className="acp-muted acp-small">{aws.checkedAt ? `as of ${dateTime(aws.checkedAt)}` : 'not asked yet'}</span>
+              </Fact>
+              <Fact label="What this register can do">{aws.canSwitch ? `Read its usage, and switch it off when this use case is paused or retired. ${SWITCHED_OFF_MEANS}` : 'Read its state and usage. It may not switch this agent: that is done at AWS.'}</Fact>
+            </dl>
+            {aws.problem ? (
+              <Alert tone="danger" role="alert">
+                <p data-testid="aws-problem">
+                  <strong>{aws.problem.code === 'agent_missing' ? 'AWS no longer lists this agent.' : 'AWS does not match this entry.'}</strong> {aws.problem.message} <span className="acp-muted">({dateTime(aws.problem.at)})</span>
+                </p>
+                {aws.problem.code !== 'agent_missing' && aws.canSwitch && s.canFor('usecases.pause', u) ? (
+                  <Button size="small" disabled={busy} data-testid="aws-try-again" onClick={() => void act(async () => saidBy(await post('aws-agent/apply')))}>
+                    Try again
+                  </Button>
+                ) : null}
+              </Alert>
+            ) : null}
+            {s.can('agents.manage') ? (
+              <div className="acp-row">
+                <Button variant="ghost" size="small" disabled={busy} onClick={() => setDialog('unlink')} data-testid="aws-unlink">
+                  Remove the link
+                </Button>
+              </div>
+            ) : null}
+          </section>
+        ) : null}
 
         {u.flags.length ? (
           <section className="acp-card" aria-labelledby="flags-title" data-testid="rule-flags">
@@ -455,8 +525,7 @@ export function UseCaseDetailPage() {
               data-testid="pause-confirm"
               onClick={() =>
                 void act(async () => {
-                  const r = await api.post<{ notice: string }>(`/api/v1/use-cases/${key}/pause`, { reason: text.trim() });
-                  return r.data.notice;
+                  return saidBy(await post('pause', { reason: text.trim() }));
                 })
               }
             >
@@ -466,7 +535,7 @@ export function UseCaseDetailPage() {
         }
       >
         <Alert tone="warn">
-          <p>Pausing records the decision here. It does not switch the tool off: do that with its provider or owner.</p>
+          <p data-testid="pause-effect">{effect.before}</p>
         </Alert>
         <Field label="Why is it being paused?" htmlFor="pause-reason" hint="Kept in the history.">
           <input id="pause-reason" className="acp-input" value={text} maxLength={500} onChange={(e) => setText(e.target.value)} data-testid="pause-reason" />
@@ -479,13 +548,45 @@ export function UseCaseDetailPage() {
         actions={
           <>
             <Button onClick={closeDialog}>Cancel</Button>
-            <Button variant="danger" disabled={busy} data-testid="retire-confirm" onClick={() => void act(async () => void (await post('retire')))}>
+            <Button variant="danger" disabled={busy} data-testid="retire-confirm" onClick={() => void act(async () => saidBy(await post('retire')))}>
               Retire
             </Button>
           </>
         }
       >
         <p>Retire a use case when it is no longer used. Its record, figures and history are kept, and it can no longer be changed.</p>
+        {aws && u.coverage === 'enforced' ? (
+          <Alert tone="warn">
+            <p data-testid="retire-effect">
+              Retiring also switches the linked AWS agent “{aws.name}” off, and this register will not switch it back on. {SWITCHED_OFF_MEANS} The agent itself is not deleted.
+            </p>
+          </Alert>
+        ) : null}
+      </Dialog>
+      <Dialog
+        open={dialog === 'unlink'}
+        title="Remove the link to the AWS agent"
+        onClose={closeDialog}
+        actions={
+          <>
+            <Button onClick={closeDialog}>Cancel</Button>
+            <Button
+              variant="danger"
+              disabled={busy}
+              data-testid="aws-unlink-confirm"
+              onClick={() =>
+                void act(async () => {
+                  await api.del(`/api/v1/use-cases/${key}/aws-agent`);
+                  return 'The link was removed. This entry is “Declared” again: nothing about it is read from AWS, and pausing it is a record only.';
+                })
+              }
+            >
+              Remove the link
+            </Button>
+          </>
+        }
+      >
+        <p>Removing the link changes nothing at AWS. This entry goes back to “Declared”, and the agent is shown as not in the register. If this register switched the agent off, resume the use case first so that it is switched back on.</p>
       </Dialog>
       <Dialog
         open={dialog === 'ask-approval' || Boolean(exceptionFlag)}

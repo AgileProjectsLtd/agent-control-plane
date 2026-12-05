@@ -62,7 +62,8 @@ export async function putMonth(ctx: AppContext, useCaseId: string, month: string
       const source: ActivitySource = fromProvider ? providerSource(ctx, current?.source as ActivitySource | undefined) : asked;
       if (fromProvider) figures.uses = reading.awsUses;
       const next: ActivityRecord = { useCaseId, month, ...figures, ...reading, source, note: typeof body.note === 'string' && body.note.trim() ? body.note.trim() : undefined, recordedBy: actor, recordedAt: ctx.clock.now().toISOString(), version: ((current?.version as number | undefined) ?? 0) + 1 };
-      await ctx.store.put('ledger', { ...key, gsi1pk: 'ACTIVITY', gsi1sk: `${month}#${useCaseId}`, ...next, revision: next.version }, revisionIs((current?.revision as number | undefined) ?? 0));
+      const revision = (current?.revision as number | undefined) ?? 0;
+      await ctx.store.put('ledger', { ...key, gsi1pk: 'ACTIVITY', gsi1sk: `${month}#${useCaseId}`, ...next, revision: revision + 1 }, revisionIs(revision));
       return { record: next, before: current };
     },
     { attempts: 4, exhausted: () => contention('this month is being changed by someone else; try again') },
@@ -98,10 +99,11 @@ export async function recordProviderReading(ctx: AppContext, useCaseId: string, 
       const awsUses = Math.max(typeof current?.awsUses === 'number' ? current.awsUses : 0, uses);
       if (current && current.awsUses === awsUses) return { written: false, created: false };
       const theirs = current !== undefined && !PROVIDER_ACTIVITY_SOURCES.includes(current.source as ActivitySource);
-      const version = ((current?.version as number | undefined) ?? 0) + 1;
+      // A reading is not a correction: the record's version counts what people entered, and stays as it is.
+      const revision = ((current?.revision as number | undefined) ?? 0) + 1;
       const next = current
-        ? { ...current, ...(theirs ? {} : { uses: awsUses }), awsUses, awsReadAt: at, version, revision: version }
-        : { ...key, gsi1pk: 'ACTIVITY', gsi1sk: `${month}#${useCaseId}`, useCaseId, month, uses: awsUses, activeUsers: null, costMicros: 0, source, awsUses, awsReadAt: at, note: simulated ? 'Simulated reading: nothing was read from AWS' : 'Uses read from Amazon CloudWatch. Cost is not read: enter it.', recordedBy: 'aws-connection', recordedAt: at, version, revision: version };
+        ? { ...current, ...(theirs ? {} : { uses: awsUses }), awsUses, awsReadAt: at, revision }
+        : { ...key, gsi1pk: 'ACTIVITY', gsi1sk: `${month}#${useCaseId}`, useCaseId, month, uses: awsUses, activeUsers: null, costMicros: 0, source, awsUses, awsReadAt: at, note: simulated ? 'Simulated reading: nothing was read from AWS' : 'Uses read from Amazon CloudWatch. Cost is not read: enter it.', recordedBy: 'aws-connection', recordedAt: at, version: 1, revision };
       await ctx.store.put('ledger', next as Item, revisionIs((current?.revision as number | undefined) ?? 0));
       return { written: true, created: !current };
     },

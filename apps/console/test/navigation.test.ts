@@ -13,10 +13,10 @@ describe('navigation follows what a person’s roles allow', () => {
   it('shows each role only its own sections', () => {
     expect(labels('ceo')).toEqual(['Overview', 'Use cases', 'Approvals', 'Rules', 'People']);
     expect(labels('cfo')).toEqual(['Overview', 'Use cases', 'Approvals', 'Cost and value', 'Rules', 'People']);
-    expect(labels('cto')).toEqual(['Overview', 'Use cases', 'Approvals', 'Cost and value', 'Rules', 'Audit', 'People']);
+    expect(labels('cto')).toEqual(['Overview', 'Use cases', 'Approvals', 'AWS agents', 'Cost and value', 'Rules', 'Audit', 'People']);
     expect(labels('compliance')).toEqual(['Overview', 'Use cases', 'Approvals', 'Rules', 'Audit', 'People']);
     expect(labels('owner')).toEqual(['Overview', 'Use cases', 'Approvals', 'Cost and value', 'Rules', 'People']);
-    expect(labels('administrator')).toEqual(['Overview', 'Use cases', 'Approvals', 'Rules', 'Audit', 'People', 'Settings']);
+    expect(labels('administrator')).toEqual(['Overview', 'Use cases', 'Approvals', 'AWS agents', 'Rules', 'Audit', 'People', 'Settings']);
   });
 
   it('shows someone who set the workspace up everything', () => {

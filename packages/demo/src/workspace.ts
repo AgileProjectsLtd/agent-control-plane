@@ -2,9 +2,9 @@
 // What one demo visitor works in: a private slice of the demo's storage that behaves like a whole installation
 // with a single workspace in it. No AWS clients, and no identity service: the people are the fictional ones in
 // the content files.
-import type { AppContext, BlobStore, DirectoryUser, IdentityDirectory, InstallationInfo, Logger, TableStore, VerifiedClaims } from '@acp/core';
-import { ScopedBlobStore, ScopedTableStore, scopePrefix } from '@acp/core';
-import type { Person } from './content';
+import type { AgentConnector, AppContext, BlobStore, DirectoryUser, IdentityDirectory, InstallationInfo, Logger, SimulatedAgent, TableStore, VerifiedClaims } from '@acp/core';
+import { ScopedBlobStore, ScopedTableStore, SimulatedAgentConnector, scopePrefix, storedAgentState } from '@acp/core';
+import type { DemoAwsAgents, Person } from './content';
 
 /** The fictional people, each with an address the workspace treats as verified. Read-only. */
 export class DemoDirectory implements IdentityDirectory {
@@ -39,6 +39,18 @@ export function demoInstallation(release: { version: string; sourceCommit: strin
   };
 }
 
+/** The made-up agents of the demo's simulated AWS account, as that account starts out. */
+export const simulatedAgents = (a: DemoAwsAgents): SimulatedAgent[] => a.agents.map(({ kind, resourceId, name, status, monthlyUses, aliases }) => ({ kind, region: a.region, resourceId, name, status, ...(monthlyUses === undefined ? {} : { monthlyUses }), ...(aliases ? { aliases: aliases.map((x) => ({ ...x })) } : {}) }));
+
+/**
+ * The demo's stand-in for the connection to AWS agents: a simulated account kept in the visitor's own storage, so
+ * that switching an agent off is seen to work and is theirs alone. It reaches no AWS account, and everything it
+ * reports is labelled simulated. Undefined when the content has no simulated account.
+ */
+export function simulatedConnection(store: TableStore, a: DemoAwsAgents | undefined): AgentConnector | undefined {
+  return a ? new SimulatedAgentConnector({ state: storedAgentState(store, simulatedAgents(a)), regions: [a.region], accountId: DEMO_ACCOUNT }) : undefined;
+}
+
 /** The sign-in details the product would see for one of the fictional people. */
 export const claimsFor = (p: Pick<Person, 'userId' | 'email'>): VerifiedClaims => ({ sub: p.userId, username: p.userId, email: p.email, token_use: 'access' });
 
@@ -53,6 +65,8 @@ export interface VisitorContextInput {
   /** When set, everything the visitor writes is deleted by storage no later than this. */
   ttlEpochSeconds?: number;
   people: Person[];
+  /** The simulated AWS account, when the demo content has one. */
+  awsAgents?: DemoAwsAgents;
   release: { version: string; sourceCommit: string | null };
   now: () => Date;
 }
@@ -63,12 +77,15 @@ export interface VisitorContextInput {
  */
 export function visitorContext(i: VisitorContextInput): AppContext {
   const prefix = scopePrefix(i.workspaceId, i.generation);
+  const store = new ScopedTableStore(i.store, prefix, i.ttlEpochSeconds);
+  const agents = simulatedConnection(store, i.awsAgents);
   return {
-    store: new ScopedTableStore(i.store, prefix, i.ttlEpochSeconds),
+    store,
     blobs: new ScopedBlobStore(i.blobs, prefix),
     clock: { now: i.now },
     log: i.log,
     installation: demoInstallation(i.release),
     directory: new DemoDirectory(i.people),
+    ...(agents ? { agents } : {}),
   };
 }

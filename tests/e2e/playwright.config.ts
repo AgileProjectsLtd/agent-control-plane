@@ -39,7 +39,8 @@ export default defineConfig({
     // install and joined only by invitation. A stranger gets nowhere.
     { name: 'installation', testMatch: '**/installation.spec.ts', use: { browserName: 'chromium', baseURL: `http://127.0.0.1:${installedPort}` } },
     // The test harness with a ready-made workspace for a made-up organisation (roles, switching, an invitation waiting).
-    { name: 'example-organisation', testMatch: '**/example-organisation.spec.ts', use: { browserName: 'chromium', baseURL: `http://127.0.0.1:${examplePort}` } },
+    // Its second file is the connection to AWS agents, against a simulated AWS account held in the server's memory.
+    { name: 'example-organisation', testMatch: ['**/example-organisation.spec.ts', '**/example-organisation-aws.spec.ts'], use: { browserName: 'chromium', baseURL: `http://127.0.0.1:${examplePort}` } },
     // Anonymous interactive demo: same console build, demo entry point, a private workspace per visitor.
     { name: 'interactive-demo', testMatch: '**/interactive-demo.spec.ts', use: { browserName: 'chromium', baseURL: `http://127.0.0.1:${demoPort}` } },
     // Same build served under /demo/ the way the website distribution serves the public demo (prefix stripped).

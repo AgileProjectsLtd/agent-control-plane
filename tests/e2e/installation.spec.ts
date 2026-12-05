@@ -28,7 +28,7 @@ test('the administrator named at install names the organisation and holds every 
   await page.getByLabel('Name of your organisation').fill(ORGANISATION);
   await page.getByTestId('create-workspace').click();
   await expect(page.getByTestId('workspace-name')).toHaveText(ORGANISATION);
-  expect(await navLabels(page)).toEqual(['Overview', 'Use cases', 'Approvals', 'Cost and value', 'Rules', 'Audit', 'People', 'Settings']);
+  expect(await navLabels(page)).toEqual(['Overview', 'Use cases', 'Approvals', 'AWS agents', 'Cost and value', 'Rules', 'Audit', 'People', 'Settings']);
   // One organisation per installation: a second is refused, and the console no longer offers the form.
   const second = await page.request.post('/api/v1/workspaces', { headers: { 'x-acp-dev-user': 'alex' }, data: { name: 'A second one', currency: 'USD' } });
   expect(second.status()).toBe(409);

@@ -20,6 +20,7 @@ import { UseCaseDetailPage } from './pages/UseCaseDetail';
 import { UseCaseFormPage } from './pages/UseCaseForm';
 import { UseCaseImportPage } from './pages/UseCaseImport';
 import { ApprovalsPage } from './pages/Approvals';
+import { AwsAgentsPage } from './pages/AwsAgents';
 import { CostValuePage } from './pages/CostValue';
 import { RulesPage } from './pages/Rules';
 import { AuditPage } from './pages/Audit';
@@ -389,6 +390,7 @@ function Shell({ me, reload, onChoose, onSwitch }: { me: MeResponse; reload: () 
               <Route path="/use-cases/:id" element={<UseCaseDetailPage />} />
               <Route path="/use-cases/:id/edit" element={<UseCaseFormPage />} />
               <Route path="/approvals" element={<ApprovalsPage />} />
+              <Route path="/aws-agents" element={<AwsAgentsPage />} />
               <Route path="/cost-and-value" element={<CostValuePage />} />
               <Route path="/rules" element={<RulesPage />} />
               <Route path="/audit" element={<AuditPage />} />

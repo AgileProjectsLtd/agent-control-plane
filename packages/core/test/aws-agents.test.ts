@@ -446,6 +446,12 @@ describe('usage read from AWS', () => {
     await refresh(s.org);
     const december = (await months(s.org, u.useCaseId)).find((r) => r.month === '2026-12')!;
     expect(december).toMatchObject({ uses: 500, costMicros: 12_000_000, source: 'manual', note: 'Counted from the enquiry log', recordedBy: 'cfo', awsUses: 420 });
+    // A reading is not a correction of what the person entered, and a later correction still saves.
+    expect(december.version).toBe(1);
+    await s.state.write((await s.state.read()).map((a) => (a.name === 'enquiries' ? { ...a, monthlyUses: 470 } : a)));
+    await refresh(s.org);
+    const corrected = ok<ActivityRecord>(await s.org.as('cfo').put(pathOf(u.useCaseId, '/activity/2026-12'), { uses: 510, costMicros: 12_000_000 }));
+    expect(corrected).toMatchObject({ uses: 510, source: 'manual', awsUses: 470, version: 2 });
   });
 
   it('lets a person add the cost and keep the AWS figure, by leaving uses blank', async () => {

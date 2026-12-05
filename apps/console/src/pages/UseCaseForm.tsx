@@ -2,8 +2,8 @@
 // Add or change a use case: a guided form in plain words. What is typed here is what the register holds;
 // nothing is checked against the tool itself.
 import { useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
-import { BENEFIT_TYPES, DATA_CATEGORIES, RISK_LEVELS, USE_CASE_TYPES, USE_CASE_TYPE_LABELS, type DataCategory, type RiskLevel, type UseCaseDetail, type UseCaseType } from '@acp/contracts';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { AWS_AGENT_KEY_REGEX, AWS_AGENT_KIND_LABELS, BENEFIT_TYPES, DATA_CATEGORIES, RISK_LEVELS, USE_CASE_TYPES, USE_CASE_TYPE_LABELS, type AwsAgentView, type AwsAgentsView, type DataCategory, type RiskLevel, type UseCaseDetail, type UseCaseType } from '@acp/contracts';
 import { Alert, Button, Field, Icon, Spinner, useAsync } from '@acp/ui';
 import { api, issuesOf } from '../api';
 import { FIELD_LABEL, checkForm, createBody, emptyForm, fieldForPath, formFromDetail, updateBody, type CardField, type CardForm } from '../cardForm';
@@ -106,16 +106,38 @@ function RiskTriage({ dataCategories, chosen, onUse, startOpen }: { dataCategori
   );
 }
 
-export function UseCaseFormPage() {
-  const { id } = useParams();
-  const editing = Boolean(id);
-  const existing = useAsync(async () => (id ? api.data<UseCaseDetail>(`/api/v1/use-cases/${encodeURIComponent(id)}`) : undefined), [id]);
-  if (editing && existing.loading && !existing.data) return <Spinner label="Loading" />;
-  if (editing && existing.error) return <LoadProblem error={existing.error} onRetry={existing.reload} />;
-  return <UseCaseFormBody key={existing.data?.useCaseId ?? 'new'} existing={existing.data} />;
+/**
+ * What is known about an agent found at AWS, as the start of its entry: its name, that it is an agent, where it
+ * runs, and that it is in use. Who owns it, what it is for and how risky it is are for a person to say.
+ */
+export function prefillFromAgent(agent: Pick<AwsAgentView, 'name' | 'kind' | 'region'>): Partial<CardForm> {
+  return { stage: 'in_use', name: agent.name, type: 'agent', provider: 'Amazon Web Services', product: `${AWS_AGENT_KIND_LABELS[agent.kind]} (${agent.region})` };
 }
 
-function UseCaseFormBody({ existing: loaded }: { existing?: UseCaseDetail }) {
+export function UseCaseFormPage() {
+  const { id } = useParams();
+  const [params] = useSearchParams();
+  const editing = Boolean(id);
+  const agentKey = !editing && AWS_AGENT_KEY_REGEX.test(params.get('awsAgent') ?? '') ? (params.get('awsAgent') as string) : undefined;
+  const existing = useAsync(async () => (id ? api.data<UseCaseDetail>(`/api/v1/use-cases/${encodeURIComponent(id)}`) : undefined), [id]);
+  // Adding an agent found at AWS: only one the connection itself found, still there and not yet in the register.
+  const found = useAsync(async () => (agentKey ? (await api.data<AwsAgentsView>('/api/v1/aws-agents')).agents.find((a) => a.agentKey === agentKey && a.present && !a.useCase) : undefined), [agentKey]);
+  if (editing && existing.loading && !existing.data) return <Spinner label="Loading" />;
+  if (editing && existing.error) return <LoadProblem error={existing.error} onRetry={existing.reload} />;
+  if (agentKey && found.loading && !found.data) return <Spinner label="Loading" />;
+  if (agentKey && found.error) return <LoadProblem error={found.error} onRetry={found.reload} />;
+  if (agentKey && !found.data)
+    return (
+      <Alert tone="warn">
+        <p data-testid="aws-prefill-missing">
+          That AWS agent is no longer waiting to be added: it is already in the register, or AWS no longer lists it. <Link to="/aws-agents">Back to AWS agents</Link>
+        </p>
+      </Alert>
+    );
+  return <UseCaseFormBody key={existing.data?.useCaseId ?? agentKey ?? 'new'} existing={existing.data} agent={found.data} />;
+}
+
+function UseCaseFormBody({ existing: loaded, agent }: { existing?: UseCaseDetail; agent?: AwsAgentView }) {
   // The entry as it was when the form opened: saving is refused if someone else has changed it since.
   const [existing] = useState(loaded);
   const s = useSession();
@@ -125,7 +147,7 @@ function UseCaseFormBody({ existing: loaded }: { existing?: UseCaseDetail }) {
   const providers = useMemo(() => [...new Set(useCases.map((u) => u.provider))].sort((a, b) => a.localeCompare(b)), [useCases]);
   // Someone who is only a use-case owner can add a use case in their own name, so their address is filled in.
   const ownerOnly = !s.canEverywhere('usecases.write');
-  const [form, setForm] = useState<CardForm>(() => (existing ? formFromDetail(existing) : emptyForm({ ownerEmail: ownerOnly ? s.me.email : undefined })));
+  const [form, setForm] = useState<CardForm>(() => (existing ? formFromDetail(existing) : { ...emptyForm({ ownerEmail: ownerOnly ? s.me.email : undefined }), ...(agent ? prefillFromAgent(agent) : {}) }));
   const [problems, setProblems] = useState<Partial<Record<CardField, string>>>({});
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
@@ -138,7 +160,7 @@ function UseCaseFormBody({ existing: loaded }: { existing?: UseCaseDetail }) {
     if (!existing && !form.businessUnitId && units.length === 1) setForm((f) => ({ ...f, businessUnitId: units[0]!.id }));
   }, [existing, form.businessUnitId, units]);
 
-  const back = existing ? `/use-cases/${encodeURIComponent(existing.useCaseId)}` : '/use-cases';
+  const back = existing ? `/use-cases/${encodeURIComponent(existing.useCaseId)}` : agent ? '/aws-agents' : '/use-cases';
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const found = checkForm(form);
@@ -153,8 +175,10 @@ function UseCaseFormBody({ existing: loaded }: { existing?: UseCaseDetail }) {
     try {
       const saved = existing
         ? await api.put<UseCaseDetail>(`/api/v1/use-cases/${encodeURIComponent(existing.useCaseId)}`, updateBody(form, existing))
-        : await api.post<UseCaseDetail>('/api/v1/use-cases', createBody(form));
-      navigate(`/use-cases/${encodeURIComponent(saved.data.useCaseId)}`);
+        : await api.post<UseCaseDetail>('/api/v1/use-cases', { ...createBody(form), ...(agent ? { awsAgentKey: agent.agentKey } : {}) });
+      // The entry was made; if only the link failed, say so on the entry so that nobody adds it twice.
+      const linkFailed = typeof saved.meta?.linkFailed === 'string' ? `This use case was added, but it could not be linked to the AWS agent: ${saved.meta.linkFailed}. Link it from the AWS agents page.` : undefined;
+      navigate(`/use-cases/${encodeURIComponent(saved.data.useCaseId)}`, linkFailed ? { state: { notice: linkFailed } } : undefined);
     } catch (err) {
       const byField: Partial<Record<CardField, string>> = {};
       for (const i of issuesOf(err)) {
@@ -192,7 +216,7 @@ function UseCaseFormBody({ existing: loaded }: { existing?: UseCaseDetail }) {
     <div className="use-case-form-page">
       <p className="crumb">
         <Link to={back}>
-          <Icon name="arrow" size={14} /> {existing ? existing.name : 'Use cases'}
+          <Icon name="arrow" size={14} /> {existing ? existing.name : agent ? 'AWS agents' : 'Use cases'}
         </Link>
       </p>
       <div className="page-head">
@@ -205,6 +229,13 @@ function UseCaseFormBody({ existing: loaded }: { existing?: UseCaseDetail }) {
           </p>
         </div>
       </div>
+      {agent ? (
+        <Alert tone="info">
+          <p data-testid="aws-prefill">
+            You are adding the AWS agent <strong>{agent.name}</strong> ({AWS_AGENT_KIND_LABELS[agent.kind]}, {agent.region}) to the register. Its name and where it runs are filled in from AWS. Say who owns it, what it is for and how risky it is. The new entry is linked to the agent{agent.canSwitch ? ', so pausing or retiring it switches the agent off at AWS' : ''}.
+          </p>
+        </Alert>
+      ) : null}
       <form className="use-case-form acp-card" onSubmit={(e) => void submit(e)} noValidate data-testid="use-case-form">
         {!existing ? (
           <Section title="Is it in use yet?">

@@ -4,8 +4,8 @@ schemaVersion: 1
 id: client-enquiry-assistant
 name: "Client enquiry assistant"
 type: agent
-provider: "Lumen Assist"
-product: "Lumen Contact Centre"
+provider: "Amazon Web Services"
+product: "Amazon Bedrock AgentCore"
 businessUnitId: corporate-services
 ownerName: "Leila Haddad"
 ownerEmail: leila.haddad@wattlebrook.example
@@ -18,3 +18,6 @@ benefitMethod: avoided_cost
 tags: [demo, fictional]
 ---
 Charged per conversation, so the cost rises with use. Finance has set a monthly limit.
+
+Built by the group's own IT team and run in its AWS account. In this demo that account is simulated: the entry is
+linked to a made-up agent, and pausing it switches off nothing real.

@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { DASHBOARD_ROLES, DATE_PRESETS, METRIC_DEFINITIONS, type DashboardResponse, type DashboardWidgetData, type Permission, type SetupStep, type UseCaseSummary, type WorkspaceView } from '@acp/contracts';
-import { BarChart, Button, EmptyState, Icon, Kpi, LineChart, Spinner, Table, Tabs, useAsync, type IconName, type KpiAccent } from '@acp/ui';
+import { Alert, BarChart, Button, EmptyState, Icon, Kpi, LineChart, Spinner, Table, Tabs, useAsync, type IconName, type KpiAccent } from '@acp/ui';
 import { api, download, qs } from '../api';
 import { LoadProblem, Problem } from '../errors';
 import { chartValue, currencySymbol, headline, metric, monthLabel } from '../format';
@@ -187,6 +187,17 @@ function Dashboard({ role }: { role: string }) {
       {error ? <LoadProblem error={error} onRetry={reload} /> : null}
       {data ? (
         <>
+          {data.notices?.length ? (
+            <div className="acp-stack" data-testid="dashboard-notices">
+              {data.notices.map((n) => (
+                <Alert key={n.code} tone={n.code === 'aws_switch_problems' ? 'danger' : 'warn'} role="status">
+                  <p data-testid={`notice-${n.code}`}>
+                    {n.message} <Link to={n.href}>Open AWS agents</Link>
+                  </p>
+                </Alert>
+              ))}
+            </div>
+          ) : null}
           <div className="acp-grid acp-grid--fit">
             {data.widgets
               .filter((w) => w.type === 'kpi')
@@ -205,7 +216,7 @@ function Dashboard({ role }: { role: string }) {
               {data.completeness.notes.map((n) => (
                 <li key={n}>{n}</li>
               ))}
-              <li>Every figure is as recorded in this register by your own people. Nothing is read from the AI tools themselves.</li>
+              <li>Figures are as recorded in this register by your own people. The one exception is how often a use case linked to an AWS agent was used, which is read from AWS where nobody has entered a figure. Cost is never read from a tool.</li>
               <li>Unknown values are shown as N/A, never as zero.</li>
             </ul>
           </div>

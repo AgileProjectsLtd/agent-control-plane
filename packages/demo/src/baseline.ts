@@ -5,12 +5,15 @@
 // figures are recorded and benefits are claimed and validated. Storage is never written directly, so the register,
 // approvals, figures and audit trail are in a state the product itself could have reached.
 //
-// Every usage and cost figure is made up, and is recorded with the source `synthetic-demo`.
+// Every usage and cost figure is made up, and is recorded with the source `synthetic-demo`. Where the content has
+// a simulated AWS account, it is looked at once, as the daily check would, and the agents the content links are
+// linked by the IT lead: what it reports is recorded with the source `simulated-aws`. No AWS account is involved.
 import type { ScenarioProfileDocument } from '@acp/contracts';
 import {
   InMemoryBlobStore,
   InMemoryTableStore,
   activityService,
+  agentService,
   approvalService,
   benefitService,
   lifecycleService,
@@ -29,7 +32,7 @@ import {
 } from '@acp/core';
 import type { DemoContent, Person, SeedStep } from './content';
 import { between, hash32, rng } from './rng';
-import { DemoDirectory, claimsFor, demoInstallation } from './workspace';
+import { DemoDirectory, claimsFor, demoInstallation, simulatedConnection } from './workspace';
 
 export const SYNTHETIC_ACTOR = 'synthetic-demo';
 const DAY = 86_400_000;
@@ -74,7 +77,8 @@ export async function buildBaseline(content: DemoContent, release: { version: st
   let now = asOf.getTime();
   const store = new InMemoryTableStore();
   const blobs = new InMemoryBlobStore();
-  const root: AppContext = { store, blobs, clock: { now: () => new Date(now) }, log: silentLogger, installation: demoInstallation(release), directory: new DemoDirectory(content.people) };
+  const agents = simulatedConnection(store, content.awsAgents);
+  const root: AppContext = { store, blobs, clock: { now: () => new Date(now) }, log: silentLogger, installation: demoInstallation(release), directory: new DemoDirectory(content.people), ...(agents ? { agents } : {}) };
 
   const people = new Map(content.people.map((p) => [p.userId, p]));
   const person = (userId: string): Person => {
@@ -212,6 +216,17 @@ export async function buildBaseline(content: DemoContent, release: { version: st
     const decision = b.state === 'rejected' ? 'reject' : b.state === 'correction_requested' ? 'request_correction' : 'approve';
     at(daysAgo(b.decidedDaysAgo!), () => benefitService.validateBenefit(ctx, principal(b.decidedBy!), benefitId, { decision, comment: b.comment }));
     if (b.state === 'realised') at(daysAgo(b.realisedDaysAgo!), () => benefitService.realiseBenefit(ctx, principal(b.decidedBy!), benefitId, {}));
+  }
+
+  // The simulated AWS account: the IT lead looks, links the agents the content says are in the register, and the
+  // daily check then reads usage for them.
+  if (agents && content.awsAgents) {
+    const linked = content.awsAgents.agents.filter((a) => a.useCaseId);
+    // Last, and after every made-up figure: a reading then sits beside a figure instead of creating the month.
+    const last = asOf.getTime();
+    at(last, () => agentService.refresh(ctx, { type: 'human', id: linked[0]?.linkedBy ?? founder.userId }));
+    linked.forEach((a) => at(last, () => agentService.linkAgent(ctx, a.useCaseId!, agentService.agentKeyOf({ kind: a.kind, region: content.awsAgents!.region, resourceId: a.resourceId }), a.linkedBy!)));
+    at(last, () => agentService.refresh(ctx, agentService.systemActor));
   }
 
   const ordered = timeline.map((e, i) => ({ ...e, i })).sort((a, b) => a.at - b.at || a.i - b.i);

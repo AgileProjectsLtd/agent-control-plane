@@ -26,7 +26,7 @@ test('a first person sets up their organisation and records its first use case',
   // Straight in, holding every role but owner until colleagues are invited.
   await expect(page.getByTestId('workspace-name')).toHaveText(ORGANISATION);
   await expect(page.getByTestId('current-user')).toContainText(PEOPLE.alex);
-  expect(await navLabels(page)).toEqual(['Overview', 'Use cases', 'Approvals', 'Cost and value', 'Rules', 'Audit', 'People', 'Settings']);
+  expect(await navLabels(page)).toEqual(['Overview', 'Use cases', 'Approvals', 'AWS agents', 'Cost and value', 'Rules', 'Audit', 'People', 'Settings']);
   const checklist = page.getByTestId('setup-checklist');
   await expect(checklist).toBeVisible();
   await expect(page.getByTestId('setup-first-use-case')).toHaveAttribute('data-done', 'false');
@@ -114,7 +114,7 @@ test('a colleague is invited, accepts as themselves, signs off, and the use case
   await expect(page.getByTestId('workspace-name')).toHaveText(ORGANISATION);
   await expect(page.getByTestId('current-user')).toContainText('IT lead');
   // Not an administrator: Settings is not offered.
-  expect(await navLabels(page)).toEqual(['Overview', 'Use cases', 'Approvals', 'Cost and value', 'Rules', 'Audit', 'People']);
+  expect(await navLabels(page)).toEqual(['Overview', 'Use cases', 'Approvals', 'AWS agents', 'Cost and value', 'Rules', 'Audit', 'People']);
 
   // The request is waiting for Sam, who signs for both roles at once.
   await open(page, 'Approvals');
@@ -207,6 +207,11 @@ test('pausing records the pause and says plainly that the tool itself has not be
   await page.getByTestId('pause-confirm').click();
   await expect(state(page)).toHaveText('Paused');
   await expect(page.getByTestId('pause-notice')).toContainText(PAUSE_NOTICE);
+  // This server has no connection to AWS agents, and the page for them says so instead of showing an empty list.
+  await open(page, 'AWS agents');
+  await expect(page.getByTestId('aws-off')).toContainText('every use case stays “Declared” and pausing one is a record only');
+  await expect(page.getByTestId('aws-refresh')).toHaveCount(0);
+  await openUseCase(page, USE_CASE);
   await expect(primary(page)).toHaveAttribute('data-action', 'resume');
   await primary(page).click();
   await expect(state(page)).toHaveText('Live');
