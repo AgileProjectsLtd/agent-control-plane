@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Shared wiring for the non-HTTP Lambda entry points (scheduled and operator jobs).
+// Shared wiring for the non-HTTP Lambda entry points (the schedule and the AWS administrator's actions).
 // Each entry point supplies only its context options and its unit of work.
 import type { AppContext } from '@acp/core';
 import { createAwsContext, type AwsContextOptions, type Env } from './context';

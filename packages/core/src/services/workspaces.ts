@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Workspaces, the people in them and the invitations to join. These records live in the shared (unscoped)
 // registry table under keys that never start with `WS#`, so nothing running inside a workspace can reach them.
+// An installation holds one workspace (its organisation); the demo and the tests keep many side by side.
 import { randomBytes } from 'node:crypto';
 import {
   BUILTIN_ROLES,
@@ -13,6 +14,7 @@ import {
   type BuiltinRole,
   type Currency,
   type Invitation,
+  type InvitationCreated,
   type InvitationView,
   type Member,
   type SetupStep,
@@ -20,10 +22,10 @@ import {
   type WorkspaceSummary,
   type WorkspaceView,
 } from '@acp/contracts';
-import type { AppContext } from '../ports';
+import type { AccountOutcome, AppContext } from '../ports';
 import type { WorkspaceBinding } from '../http';
 import { userIdOf, type VerifiedClaims } from '../rbac';
-import { conflict, contention, forbidden, invalid, notFound } from '../errors';
+import { AcpError, ConditionFailedError, conflict, contention, forbidden, invalid, notFound } from '../errors';
 import { isoNow, prefixedId } from '../ids';
 import { TABLES, conditionHeld, deleteAll, notExists, orConflict, queryAll, retryOnConflict, revisionIs, type Item, type TransactOp } from '../store';
 import { ScopedBlobStore, ScopedTableStore, blobScopePrefix, scopePrefix } from '../scope';
@@ -149,6 +151,43 @@ export async function verifiedEmail(root: AppContext, claims: VerifiedClaims): P
   return user.email.trim().toLowerCase();
 }
 
+// ---------------- one organisation per installation ----------------
+// A root record names the workspace that is the installation's organisation. Its key cannot collide with a
+// workspace's own keys (`WS#...`) or with the workspace records (`WORKSPACE#...`).
+
+const ORGANISATION_CLAIM = { pk: 'INSTALLATION', sk: 'ORGANISATION' } as const;
+const NOT_THE_INSTALLER = 'only the administrator named when this was installed can set the organisation up; ask an administrator to invite you';
+const ALREADY_SET_UP = 'this installation already has its organisation; ask one of its administrators to invite you';
+
+/** The installation's rule, with the administrator's address lower-cased; undefined where many workspaces are kept (demo, tests). */
+function singleOrganisation(root: AppContext): { adminEmail: string } | undefined {
+  const single = root.installation.singleOrganisation;
+  return single ? { adminEmail: single.adminEmail.trim().toLowerCase() } : undefined;
+}
+
+async function readClaim(root: AppContext): Promise<{ claimed?: { workspaceId: string; revision: number }; organisation?: WorkspaceRecord }> {
+  const item = await root.store.get('registry', ORGANISATION_CLAIM.pk, ORGANISATION_CLAIM.sk);
+  if (!item) return {};
+  const claimed = { workspaceId: String(item.workspaceId), revision: Number(item.revision) };
+  const ws = await getWorkspace(root, claimed.workspaceId);
+  // A deleted organisation no longer holds the claim: the administrator named at install may start again.
+  return { claimed, organisation: ws && (ws.status === 'active' || ws.status === 'suspended') ? ws : undefined };
+}
+
+/** The installation's organisation, if it has been set up and not deleted. */
+export async function organisationOf(root: AppContext): Promise<WorkspaceRecord | undefined> {
+  return (await readClaim(root)).organisation;
+}
+
+/** Whether the person with this verified address may set an organisation up now. */
+export async function canCreateWorkspace(root: AppContext, email: string | undefined): Promise<boolean> {
+  if (root.installation.demo) return false;
+  const single = singleOrganisation(root);
+  // Where many workspaces are kept (local harness, tests) anyone may try; an unverified address is refused on the attempt.
+  if (!single) return true;
+  return email === single.adminEmail && !(await organisationOf(root));
+}
+
 // ---------------- workspaces ----------------
 
 export async function getWorkspace(root: AppContext, workspaceId: string): Promise<WorkspaceRecord | undefined> {
@@ -166,6 +205,8 @@ export function workspaceContext(root: AppContext, ws: Pick<WorkspaceRecord, 'wo
     clock: root.clock,
     log: root.log,
     installation: root.installation,
+    // A connection to a provider is not data: it is the same one whichever workspace asks.
+    ...(root.agents ? { agents: root.agents } : {}),
     workspace: { workspaceId: ws.workspaceId, name: ws.name },
   };
 }
@@ -205,17 +246,29 @@ export async function createWorkspace(root: AppContext, input: { name?: unknown;
   const currency = input.currency as Currency;
   const email = await verifiedEmail(root, user.claims);
   if (!email) throw forbidden('verify your email address before creating a workspace');
-  const mine = await membershipsOf(root, user.userId);
-  const counted = mine.filter((m) => (m.workspace.status === 'active' || m.workspace.status === 'suspended') && (m.workspace.createdBy === user.userId || m.member.roles.includes('administrator')));
-  if (counted.length >= LIMITS.workspacesPerUser) throw conflict(`you can create or administer at most ${LIMITS.workspacesPerUser} workspaces`);
-
   const now = isoNow(root.clock);
   const workspace: WorkspaceRecord = { workspaceId: newWorkspaceId(), name, status: 'active', generation: 1, createdAt: now, createdBy: user.userId, revision: 1 };
+  const single = singleOrganisation(root);
+  // An installation's one organisation is claimed in the same transaction that creates it, so two attempts made
+  // at the same moment cannot both succeed.
+  let claim: TransactOp | undefined;
+  if (single) {
+    if (email !== single.adminEmail) throw forbidden(NOT_THE_INSTALLER);
+    const { claimed, organisation } = await readClaim(root);
+    if (organisation) throw conflict(ALREADY_SET_UP);
+    claim = { type: 'put', table: 'registry', item: { ...ORGANISATION_CLAIM, workspaceId: workspace.workspaceId, revision: (claimed?.revision ?? 0) + 1 }, condition: revisionIs(claimed?.revision ?? 0) };
+  } else {
+    const mine = await membershipsOf(root, user.userId);
+    const counted = mine.filter((m) => (m.workspace.status === 'active' || m.workspace.status === 'suspended') && (m.workspace.createdBy === user.userId || m.member.roles.includes('administrator')));
+    if (counted.length >= LIMITS.workspacesPerUser) throw conflict(`you can create or administer at most ${LIMITS.workspacesPerUser} workspaces`);
+  }
+
   const member: Member = { userId: user.userId, email, roles: [...FOUNDER_ROLES], addedAt: now, addedBy: user.userId };
   const wsCtx = workspaceContext(root, workspace);
   try {
     await settingsService.seedWorkspace(wsCtx, { name, currency }, user.userId);
     await root.store.transact([
+      ...(claim ? [claim] : []),
       { type: 'put', table: 'registry', item: wsItem(workspace), condition: notExists },
       { type: 'put', table: 'registry', item: memberItem(workspace.workspaceId, member, 1), condition: notExists },
     ]);
@@ -227,12 +280,14 @@ export async function createWorkspace(root: AppContext, input: { name?: unknown;
         (r) => r.clean,
         () => false,
       );
-      // The hosted API may not delete outside the registry table. What it could not clear is left under a record
+      // The API function may not delete outside the registry table. What it could not clear is left under a record
       // marked for deletion, with no name and no people, so that housekeeping removes it.
       if (!cleared) {
         const marker: WorkspaceRecord = { ...workspace, name: '', createdBy: '', status: 'deleting', deletionRequestedAt: now, deletionRequestedBy: 'operator', deletionReason: 'creation did not complete' };
         await root.store.put('registry', wsItem(marker), notExists).catch(() => root.log.error('a failed workspace creation could not be marked for clearing', { workspaceId: workspace.workspaceId }));
       }
+      // Someone else's attempt claimed the installation's organisation between the check and the write.
+      if (claim && e instanceof ConditionFailedError) throw conflict(ALREADY_SET_UP);
     }
     throw e;
   }
@@ -310,6 +365,8 @@ export async function listMembers(root: AppContext, workspaceId: string): Promis
 }
 
 const LAST_ADMIN = 'a workspace must keep at least one administrator';
+/** Who the audit trail names for a change made from the AWS account rather than by a signed-in member. */
+export const AWS_ADMINISTRATOR = 'aws-administrator';
 const isAdmin = (m: Member) => m.roles.includes('administrator');
 
 export async function setMemberRoles(root: AppContext, workspaceId: string, userId: string, roles: unknown, actor: Actor): Promise<Member> {
@@ -337,15 +394,16 @@ export async function removeMember(root: AppContext, workspaceId: string, userId
 }
 
 // ---------------- invitations ----------------
-// No email is sent: there is no way for a stranger to make the service write to a third party. The person who
-// invites shares the sign-up link; the invitation is waiting when its address signs in and has been verified.
+// Nobody can make their own account. In an installation, inviting someone also asks the sign-in service for an
+// account at that address; it emails them a temporary password. Only an administrator can cause that email, and
+// the invitation is waiting when they sign in. Where many workspaces are kept (demo, tests) nothing is emailed.
 
 export async function listInvitations(root: AppContext, workspaceId: string): Promise<Invitation[]> {
   const items = await queryAll(root.store, 'registry', { pk: wsPk(workspaceId), skPrefix: 'INVITE#' }, 1000);
   return (items as InvitationItem[]).map(toInvitation).sort((a, b) => b.invitedAt.localeCompare(a.invitedAt) || a.email.localeCompare(b.email));
 }
 
-export async function createInvitation(root: AppContext, workspaceId: string, input: { email?: unknown; roles?: unknown }, actor: Actor): Promise<Invitation> {
+export async function createInvitation(root: AppContext, workspaceId: string, input: { email?: unknown; roles?: unknown }, actor: Actor): Promise<InvitationCreated> {
   const email = cleanEmail(input.email);
   const roles = cleanRoles(input.roles);
   const { ws, invitation } = await changePeople(root, workspaceId, ({ ws, members, invitations, now }) => {
@@ -363,8 +421,73 @@ export async function createInvitation(root: AppContext, workspaceId: string, in
       result: { ws, invitation: inv },
     };
   });
+  let account: AccountOutcome | undefined;
+  if (root.directory && singleOrganisation(root)) {
+    try {
+      account = await root.directory.ensureAccount(email);
+    } catch {
+      // No account, so the invitation could never be taken up: remove it and say so, rather than leave it waiting.
+      root.log.error('the sign-in service could not make an account for an invitation', { invitationId: invitation.invitationId });
+      await changePeople(root, workspaceId, ({ invitations }) => {
+        const made = invitations.find((i) => i.invitationId === invitation.invitationId);
+        return { ops: made ? [{ type: 'delete', table: 'registry', pk: made.pk, sk: made.sk }] : [], result: undefined };
+      }).catch(() => root.log.error('an invitation that could not be emailed is still recorded', { invitationId: invitation.invitationId }));
+      throw new AcpError('dependency_unavailable', 'the invitation could not be emailed, so it was not recorded; try again');
+    }
+  }
   await auditPeople(root, ws, actor.userId, 'invitation.create', { type: 'invitation', id: invitation.invitationId }, { email, roles: roles.join(',') });
-  return invitation;
+  return account ? { ...invitation, account } : invitation;
+}
+
+/** What `inviteAdministrator` did. `outcome` says where the person now stands. */
+export interface AdministratorInvite {
+  email: string;
+  account: AccountOutcome;
+  /** `awaiting-setup`: they can sign in and set the organisation up. Otherwise how they became, or already were, an administrator. */
+  outcome: 'awaiting-setup' | 'invited' | 'made-administrator' | 'already-administrator';
+}
+
+/**
+ * For whoever administers the AWS account: gives `email` a sign-in account and, once the organisation exists,
+ * makes that person one of its administrators (an invitation if they are not a member yet). This is how the
+ * administrator named at install gets their account, and how access is recovered when no administrator is left.
+ * It is written to the organisation's audit trail as done from the AWS account.
+ */
+export async function inviteAdministrator(root: AppContext, input: unknown): Promise<AdministratorInvite> {
+  const single = singleOrganisation(root);
+  if (!single || !root.directory) throw invalid('only an installation with a sign-in service has an administrator to invite');
+  const email = cleanEmail(input);
+  const ws = await organisationOf(root);
+  if (!ws) {
+    if (email !== single.adminEmail) throw conflict('the organisation has not been set up yet, and only the administrator named at install can do that; to name someone else, install again with their address');
+    return { email, account: await root.directory.ensureAccount(email), outcome: 'awaiting-setup' };
+  }
+  if (ws.status !== 'active') throw conflict(`the organisation is ${ws.status}`);
+  // The account first: if the sign-in service fails nothing has changed, and running this again is harmless.
+  const account = await root.directory.ensureAccount(email);
+  const done = await changePeople(root, ws.workspaceId, ({ members, invitations, now }): { ops: TransactOp[]; result: { outcome: AdministratorInvite['outcome']; unchanged?: boolean; target: { type: string; id: string } } } => {
+    const member = members.find((m) => m.email === email);
+    if (member) {
+      const target = { type: 'member', id: member.userId };
+      if (isAdmin(member)) return { ops: [], result: { outcome: 'already-administrator', unchanged: true, target } };
+      const roles = BUILTIN_ROLES.filter((r) => r === 'administrator' || member.roles.includes(r));
+      return { ops: [putOp({ ...member, roles, revision: member.revision + 1 }, member.revision)], result: { outcome: 'made-administrator', target } };
+    }
+    const open = invitations.filter((i) => isOpen(i, now) && i.email === email);
+    const waiting = open.find((i) => i.roles.includes('administrator'));
+    if (waiting) return { ops: [], result: { outcome: 'invited', unchanged: true, target: { type: 'invitation', id: waiting.invitationId } } };
+    const at = new Date(now).getTime();
+    const inv: Invitation = { invitationId: prefixedId('inv', at), email, roles: ['administrator'], invitedBy: AWS_ADMINISTRATOR, invitedAt: now, expiresAt: new Date(at + LIMITS.invitationDays * DAY_MS).toISOString(), status: 'pending' };
+    return {
+      // An invitation without the administrator role is replaced, so one address never has two waiting.
+      ops: [...open.map((i) => putOp({ ...i, status: 'revoked' as const, revision: i.revision + 1 }, i.revision)), { type: 'put', table: 'registry', item: invitationItem(ws.workspaceId, inv, 1), condition: notExists }],
+      result: { outcome: 'invited', target: { type: 'invitation', id: inv.invitationId } },
+    };
+  });
+  if (!done.unchanged) {
+    await audit(workspaceContext(root, ws), { actor: { type: 'system', id: AWS_ADMINISTRATOR }, action: done.outcome === 'invited' ? 'administrator.invite' : 'administrator.grant', target: done.target, outcome: 'success', details: { email } });
+  }
+  return { email, account, outcome: done.outcome };
 }
 
 export async function revokeInvitation(root: AppContext, workspaceId: string, invitationId: string, actor: Actor): Promise<Invitation> {
@@ -652,7 +775,9 @@ export async function purgeDeleted(root: AppContext, opts: { graceMinutes?: numb
   return result;
 }
 
-// ---------------- operator ----------------
+// ---------------- outside the API ----------------
+// Nothing below is reachable through the API. An installation uses listWorkspaces (status) and the purge; closing,
+// reopening and deleting a workspace from outside are kept for the tests that prove workspaces are kept apart.
 
 const STATUSES: WorkspaceStatus[] = ['active', 'suspended', 'deleting', 'deleted'];
 
@@ -671,7 +796,7 @@ const cleanReason = (v: unknown): string => {
   return reason;
 };
 
-/** The operator closes a workspace to its members without removing anything. */
+/** Closes a workspace to its members without removing anything. */
 export async function suspendWorkspace(root: AppContext, workspaceId: string, reason: unknown): Promise<WorkspaceRecord> {
   const why = cleanReason(reason);
   const ws = await changeWorkspace(root, workspaceId, (w) => {
@@ -692,7 +817,7 @@ export async function restoreWorkspace(root: AppContext, workspaceId: string): P
   return ws;
 }
 
-/** The operator deletes a workspace (active or suspended). The purge removes its data. */
+/** Deletes a workspace (active or suspended) from outside it. The purge removes its data. */
 export async function operatorDelete(root: AppContext, workspaceId: string, reason: unknown): Promise<WorkspaceRecord> {
   const why = cleanReason(reason);
   const ws = await getWorkspace(root, workspaceId);

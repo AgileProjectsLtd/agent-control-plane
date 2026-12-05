@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { BuiltinRole, Currency, UseCaseCardInput } from '@acp/contracts';
 import { workspaceService } from '@acp/core';
-import { buildBaseline, cloneBaseline, loadDemoContent, type DemoContent } from '@acp/demo';
+import { buildBaseline, cloneBaseline, loadDemoContent, simulatedConnection, type DemoContent } from '@acp/demo';
 import { DEMO_CONTENT_DIR, REPO_ROOT, type Harness } from './harness';
 
 export function expectStatus<T>(r: { status: number; body: T; text: string }, status: number | number[], label: string): T {
@@ -85,6 +85,10 @@ export async function seedWattlebrook(h: Harness): Promise<{ workspaceId: string
   const content = wattlebrookContent();
   const baseline = await buildBaseline(content, releaseInfo(), h.root.clock.now());
   await cloneBaseline(baseline, h.root);
+  // The made-up organisation comes with a simulated AWS account (labelled as such wherever it shows). Without
+  // this connection its entries would fall back to "declared" and the link would not be shown.
+  const simulated = simulatedConnection(h.root.store, content.awsAgents);
+  if (simulated) h.root.agents = simulated;
   for (const p of content.people) h.addPerson({ userId: p.userId, displayName: p.displayName, email: p.email, emailVerified: true, title: p.title, note: `Wattlebrook Veterinary Group: ${p.roles.join(', ')}` });
   const workspaceId = baseline.workspaceId;
   const admin = content.people.find((p) => p.userId === content.seed.workspace.founder)!;

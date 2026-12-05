@@ -11,6 +11,7 @@ import { can, require as requirePerm, type HumanPrincipal } from '../rbac';
 import { utcDay, utcMonth } from '../ids';
 import { listAudit } from '../services/audit';
 import * as activity from '../services/activity';
+import * as agents from '../services/agents';
 import * as approvals from '../services/approvals';
 import * as benefits from '../services/benefits';
 import * as budgets from '../services/budgets';
@@ -86,7 +87,21 @@ const domainHandlers: Record<string, RouteHandler> = {
     // Someone who holds the permission only as an owner can propose a use case that names them as its owner.
     const ownerEmail = (rc.body.card as { ownerEmail?: unknown } | undefined)?.ownerEmail;
     if (!can(p, 'usecases.write', { ownerEmail: typeof ownerEmail === 'string' ? ownerEmail.trim() : undefined })) throw forbidden('name yourself as the owner to propose a use case');
-    return ok(await toDetail(rc.ctx, await registry.registerUseCase(rc.ctx, rc.body, p.userId, rc.requestId)), 201);
+    // Adding an agent found at AWS to the register: the new entry is linked to it in the same request.
+    const agentKey = rc.body.awsAgentKey;
+    if (agentKey !== undefined) {
+      requirePerm(p, 'agents.manage');
+      // A key that names no agent this workspace found makes no entry at all.
+      await agents.requireLinkable(rc.ctx, agentKey);
+    }
+    const created = await registry.registerUseCase(rc.ctx, rc.body, p.userId, rc.requestId);
+    if (agentKey === undefined) return ok(await toDetail(rc.ctx, created), 201);
+    try {
+      return ok(await toDetail(rc.ctx, await agents.linkAgent(rc.ctx, created.useCaseId, agentKey, p.userId, rc.requestId)), 201);
+    } catch (e) {
+      // The entry exists; only the link failed. Say so, so that nobody registers it twice.
+      return ok(await toDetail(rc.ctx, created), 201, { linkFailed: e instanceof Error ? e.message : 'the link could not be made' });
+    }
   },
   'POST /api/v1/use-cases/import': async (rc) => {
     const p = human(rc);
@@ -117,15 +132,18 @@ const domainHandlers: Record<string, RouteHandler> = {
   'POST /api/v1/use-cases/{id}/pause': async (rc) => {
     const a = await useCaseFor(rc, 'usecases.pause');
     const r = await lifecycle.pauseUseCase(rc.ctx, a.useCaseId, rc.body.reason, human(rc).userId, rc.requestId);
-    return ok({ useCase: await summary(rc, r.useCase), notice: r.notice });
+    return ok({ useCase: await summary(rc, r.useCase), notice: r.notice, atAws: r.atAws });
   },
+  // Resume and retire answer with the entry, as before; what happened at AWS travels beside it.
   'POST /api/v1/use-cases/{id}/resume': async (rc) => {
     const a = await useCaseFor(rc, 'usecases.pause');
-    return ok(await summary(rc, await lifecycle.resumeUseCase(rc.ctx, a.useCaseId, human(rc).userId, rc.requestId)));
+    const r = await lifecycle.resumeUseCase(rc.ctx, a.useCaseId, human(rc).userId, rc.requestId);
+    return ok(await summary(rc, r.useCase), 200, { notice: r.notice, atAws: r.atAws });
   },
   'POST /api/v1/use-cases/{id}/retire': async (rc) => {
     const a = await useCaseFor(rc, 'usecases.retire');
-    return ok(await summary(rc, await lifecycle.retireUseCase(rc.ctx, a.useCaseId, human(rc).userId, rc.requestId)));
+    const r = await lifecycle.retireUseCase(rc.ctx, a.useCaseId, human(rc).userId, rc.requestId);
+    return ok(await summary(rc, r.useCase), 200, { notice: r.notice, atAws: r.atAws });
   },
   'POST /api/v1/use-cases/{id}/review': async (rc) => {
     const a = await useCaseFor(rc, 'usecases.write');
@@ -134,6 +152,24 @@ const domainHandlers: Record<string, RouteHandler> = {
   'POST /api/v1/pauses': async (rc) => {
     const p = human(rc);
     return ok(await lifecycle.bulkPause(rc.ctx, { businessUnitId: rc.body.businessUnitId, provider: rc.body.provider }, rc.body.reason, p.userId, (a) => can(p, 'usecases.pause', a), rc.requestId));
+  },
+
+  // ---------------- AWS agents ----------------
+  'GET /api/v1/aws-agents': async (rc) => ok(await agents.agentsView(rc.ctx)),
+  'POST /api/v1/aws-agents/refresh': async (rc) => ok(await agents.refresh(rc.ctx, { type: 'human', id: human(rc).userId }, rc.requestId)),
+  'PUT /api/v1/use-cases/{id}/aws-agent': async (rc) => {
+    const a = await useCaseFor(rc, 'usecases.read');
+    return ok(await toDetail(rc.ctx, await agents.linkAgent(rc.ctx, a.useCaseId, rc.body.agentKey, human(rc).userId, rc.requestId)));
+  },
+  'DELETE /api/v1/use-cases/{id}/aws-agent': async (rc) => {
+    const a = await useCaseFor(rc, 'usecases.read');
+    return ok(await toDetail(rc.ctx, await agents.unlinkAgent(rc.ctx, a.useCaseId, human(rc).userId, rc.requestId)));
+  },
+  'POST /api/v1/use-cases/{id}/aws-agent/apply': async (rc) => {
+    // Whoever may pause this entry may try again to apply its decision.
+    const a = await useCaseFor(rc, 'usecases.pause');
+    const r = await agents.retryDecision(rc.ctx, a.useCaseId, human(rc).userId, rc.requestId);
+    return ok({ useCase: await summary(rc, r.useCase), notice: r.notice, atAws: r.atAws });
   },
 
   // ---------------- approvals and rules ----------------

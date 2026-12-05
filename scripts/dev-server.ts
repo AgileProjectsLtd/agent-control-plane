@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // `pnpm dev` — starts the LOCAL development server (in-memory storage). Not for production.
-//   pnpm dev                          the hosted-style service with a few test people and no workspaces yet
+//   pnpm dev                          the test harness: a few test people, no workspaces yet, any number can be made
 //   pnpm dev -- --demo                the same, plus a ready-made workspace for a made-up organisation
+//   pnpm dev -- --installed           as an installation: one organisation, set up by Alex, joined by invitation
 //   pnpm dev -- --interactive-demo    the anonymous interactive demo (a private workspace per visitor)
 //   pnpm dev -- --port 9000
 //   pnpm dev -- --interactive-demo --base-path /demo   emulate hosting under a path prefix
@@ -17,8 +18,9 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 }
 const demo = args.includes('--demo');
 const interactiveDemo = args.includes('--interactive-demo');
-if (demo && interactiveDemo) {
-  console.error('--demo and --interactive-demo are mutually exclusive');
+const installed = args.includes('--installed');
+if ([demo, interactiveDemo, installed].filter(Boolean).length > 1) {
+  console.error('--demo, --installed and --interactive-demo are mutually exclusive');
   process.exit(2);
 }
 const hostIdx = args.indexOf('--host');
@@ -30,7 +32,7 @@ if (basePath !== undefined && !interactiveDemo) {
   process.exit(2);
 }
 
-startDevServer({ port, demo, host, interactiveDemo, basePath }).catch((e) => {
+startDevServer({ port, demo, installed, host, interactiveDemo, basePath }).catch((e) => {
   console.error('[acp-local] failed to start:', e);
   process.exit(1);
 });

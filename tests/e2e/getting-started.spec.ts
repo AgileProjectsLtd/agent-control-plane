@@ -17,9 +17,8 @@ const primary = (page: Page) => page.getByTestId('primary-action');
 
 test('a first person sets up their organisation and records its first use case', async ({ page }) => {
   await signInAs(page, 'alex', PEOPLE.alex);
-  // Nobody has invited Alex and they belong to nothing yet: the welcome page offers to set one up.
+  // Alex belongs to nothing yet: the welcome page offers to set an organisation up.
   await expect(page.getByTestId('welcome')).toBeVisible();
-  await expect(page.getByTestId('no-invitations')).toBeVisible();
   await page.getByLabel('Name of your organisation').fill(ORGANISATION);
   await page.getByLabel('Currency you keep costs in').selectOption('NZD');
   await page.getByTestId('create-workspace').click();
@@ -27,7 +26,7 @@ test('a first person sets up their organisation and records its first use case',
   // Straight in, holding every role but owner until colleagues are invited.
   await expect(page.getByTestId('workspace-name')).toHaveText(ORGANISATION);
   await expect(page.getByTestId('current-user')).toContainText(PEOPLE.alex);
-  expect(await navLabels(page)).toEqual(['Overview', 'Use cases', 'Approvals', 'Cost and value', 'Rules', 'Audit', 'People', 'Settings']);
+  expect(await navLabels(page)).toEqual(['Overview', 'Use cases', 'Approvals', 'AWS agents', 'Cost and value', 'Rules', 'Audit', 'People', 'Settings']);
   const checklist = page.getByTestId('setup-checklist');
   await expect(checklist).toBeVisible();
   await expect(page.getByTestId('setup-first-use-case')).toHaveAttribute('data-done', 'false');
@@ -102,8 +101,9 @@ test('a colleague is invited, accepts as themselves, signs off, and the use case
   await page.getByTestId('send-invitation').click();
   await expect(page.getByTestId('invited')).toBeVisible();
   await expect(page.getByTestId(`invitation-${PEOPLE.sam}`)).toBeVisible();
-  // Nothing is emailed: the person inviting is told to pass the word on themselves.
+  // The local test server emails nobody, and says so (an installation emails a temporary password: installation.spec.ts).
   await expect(page.getByTestId('no-email-sent')).toBeVisible();
+  await expect(page.getByTestId('invited')).toContainText('no email goes out');
 
   // Sam finds the invitation waiting, with the organisation's name and the roles offered.
   await signInAs(page, 'sam', PEOPLE.sam);
@@ -114,7 +114,7 @@ test('a colleague is invited, accepts as themselves, signs off, and the use case
   await expect(page.getByTestId('workspace-name')).toHaveText(ORGANISATION);
   await expect(page.getByTestId('current-user')).toContainText('IT lead');
   // Not an administrator: Settings is not offered.
-  expect(await navLabels(page)).toEqual(['Overview', 'Use cases', 'Approvals', 'Cost and value', 'Rules', 'Audit', 'People']);
+  expect(await navLabels(page)).toEqual(['Overview', 'Use cases', 'Approvals', 'AWS agents', 'Cost and value', 'Rules', 'Audit', 'People']);
 
   // The request is waiting for Sam, who signs for both roles at once.
   await open(page, 'Approvals');
@@ -207,13 +207,18 @@ test('pausing records the pause and says plainly that the tool itself has not be
   await page.getByTestId('pause-confirm').click();
   await expect(state(page)).toHaveText('Paused');
   await expect(page.getByTestId('pause-notice')).toContainText(PAUSE_NOTICE);
+  // This server has no connection to AWS agents, and the page for them says so instead of showing an empty list.
+  await open(page, 'AWS agents');
+  await expect(page.getByTestId('aws-off')).toContainText('every use case stays “Declared” and pausing one is a record only');
+  await expect(page.getByTestId('aws-refresh')).toHaveCount(0);
+  await openUseCase(page, USE_CASE);
   await expect(primary(page)).toHaveAttribute('data-action', 'resume');
   await primary(page).click();
   await expect(state(page)).toHaveText('Live');
 });
 
 test('someone whose address is not confirmed cannot set up an organisation, and is told why', async ({ page }) => {
-  // Until the address is confirmed the service does not vouch for it, so the page shows the sign-in name only.
+  // Until the address is confirmed the sign-in service does not vouch for it, so the page shows the sign-in name only.
   await signInAs(page, 'casey', 'casey');
   await expect(page.getByTestId('welcome')).toBeVisible();
   await page.getByLabel('Name of your organisation').fill('Casey’s Clinic');

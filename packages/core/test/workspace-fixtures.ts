@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Shared setup for the workspace, membership and tenancy tests: the real router and handlers over the in-memory
-// store, with the hosted tenancy (membership records decide the workspace). Nothing here is AWS evidence.
+// store, where membership records decide the workspace. Nothing here is AWS evidence.
 import { expect } from 'vitest';
 import { WORKSPACE_HEADER } from '@acp/contracts';
 import { createLocalContext, type LocalContext } from '../src/local-context';

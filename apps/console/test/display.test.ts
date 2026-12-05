@@ -83,7 +83,8 @@ describe('dates and words', () => {
     expect(actionLabel('useCase.pause')).toBe('Use case paused');
     expect(actionLabel('settings.rules.change')).toBe('Rules changed');
     // An entry this console has no words for is still shown readably, never hidden or shown as a code.
-    expect(actionLabel('workspace.suspend')).toBe('Access suspended by the service operator');
+    expect(actionLabel('workspace.suspend')).toBe('Access suspended');
+    expect(actionLabel('administrator.invite')).toBe('Administrator invited from the AWS account');
     expect(actionLabel('someThing.newHere')).toBe('Some thing new here');
   });
 

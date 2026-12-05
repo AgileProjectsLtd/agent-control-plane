@@ -44,7 +44,7 @@ export async function confirm(io: Io, question: string, yes: boolean): Promise<b
   return a === 'y' || a === 'yes';
 }
 
-/** Requires the operator to type an exact phrase (destructive operations; never bypassed by --yes). */
+/** Requires the person to type an exact phrase (destructive operations; never bypassed by --yes). */
 export async function confirmTyped(io: Io, prompt: string, expected: string): Promise<boolean> {
   return (await io.ask(`${prompt}\nType "${expected}" to continue: `)) === expected;
 }
@@ -60,12 +60,12 @@ export class CliError extends Error {
 }
 
 /**
- * Turns an AWS credential-chain failure into an operator hint. Returns true when `e` was one
+ * Turns an AWS credential-chain failure into a hint about signing in. Returns true when `e` was one
  * (the caller exits 1); false for any other error, which the caller should rethrow.
  */
 export function warnIfCredentialError(io: Io, e: unknown): boolean {
   const name = (e as Error)?.name ?? 'Error';
-  if (!/CredentialsProviderError|ExpiredToken|UnrecognizedClient/i.test(name + String((e as Error)?.message))) return false;
-  io.warn(`AWS credentials unavailable or expired (${name}). Run "aws sso login --profile <profile>" and pass --profile.`);
+  if (!/CredentialsProviderError|ExpiredToken|UnrecognizedClient|InvalidClientTokenId|SignatureDoesNotMatch/i.test(name + String((e as Error)?.message))) return false;
+  io.warn(`Your AWS sign-in is missing, invalid or has expired (${name}). In AWS CloudShell, open a new session. On your own computer, run "aws sso login --profile <profile>" and pass --profile.`);
   return true;
 }

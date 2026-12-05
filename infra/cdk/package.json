@@ -5,7 +5,7 @@
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "synth": "cdk synth --quiet --no-notices",
+    "synth": "cdk synth --quiet --no-notices -c adminEmail=admin@example.org",
     "cdk": "cdk",
     "diff": "cdk diff",
     "synth:demo": "cdk synth --quiet --app \"npx tsx bin/demo.ts\" --output cdk.out/demo"

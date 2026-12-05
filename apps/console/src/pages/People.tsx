@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // People: who belongs to this workspace, what each person's roles allow, and inviting colleagues.
 import { useState, type FormEvent } from 'react';
-import { BUILTIN_ROLES, EMAIL_REGEX, LIMITS, ROLE_DEFINITIONS, type BuiltinRole, type Invitation, type Member } from '@acp/contracts';
+import { BUILTIN_ROLES, EMAIL_REGEX, LIMITS, ROLE_DEFINITIONS, type BuiltinRole, type Invitation, type InvitationCreated, type Member } from '@acp/contracts';
 import { Alert, Badge, Button, Dialog, EmptyState, Field, Spinner, Table, useAsync } from '@acp/ui';
 import { api } from '../api';
-import { getConfig } from '../auth';
 import { withBase } from '../base';
 import { usePeople } from '../components/lookups';
 import { LoadProblem, Problem } from '../errors';
@@ -12,9 +11,17 @@ import { day } from '../format';
 import { useSession } from '../session';
 import { roleLabel, roleList } from '../words';
 
-/** The address a colleague opens to create their account: this console. Nothing is emailed by the register. */
-export function signUpLink(origin: string = window.location.origin): string {
+/** The address a colleague opens to sign in: this console. The person inviting passes it on. */
+export function signInLink(origin: string = window.location.origin): string {
   return `${origin}${withBase('/')}`;
+}
+
+/** What to tell the person who has just invited someone, from what the sign-in service did for the address. */
+export function invitedMessage(email: string, account: InvitationCreated['account']): string {
+  if (account === 'created') return `${email} is invited and has been emailed a temporary password. Send them the address above.`;
+  if (account === 'resent') return `${email} is invited and has been emailed a new temporary password.`;
+  if (account === 'exists') return `${email} is invited. They already have an account, so no email was sent: tell them to sign in.`;
+  return `${email} is invited. Remember to tell them: no email goes out.`;
 }
 
 function RolePicker({ value, onChange, idPrefix }: { value: BuiltinRole[]; onChange: (roles: BuiltinRole[]) => void; idPrefix: string }) {
@@ -52,8 +59,9 @@ export function PeoplePage() {
   const [editing, setEditing] = useState<Member>();
   const [editRoles, setEditRoles] = useState<BuiltinRole[]>([]);
   const [removing, setRemoving] = useState<Member>();
-  const link = signUpLink();
-  const hosted = getConfig()?.mode === 'cognito';
+  const link = signInLink();
+  // An installation emails the invited person; the local test harness emails nobody.
+  const emailed = s.me.service.singleOrganisation;
 
   const reload = () => {
     membersState.reload();
@@ -81,8 +89,8 @@ export function PeoplePage() {
     if (!EMAIL_REGEX.test(address)) return setError(new Error('Type your colleague’s email address'));
     if (roles.length === 0) return setError(new Error('Choose at least one role'));
     void run(async () => {
-      await api.post('/api/v1/invitations', { email: address, roles });
-      setInvited(address);
+      const made = await api.post<InvitationCreated>('/api/v1/invitations', { email: address, roles });
+      setInvited(invitedMessage(address, made.data.account));
       setEmail('');
       s.refresh();
     });
@@ -145,18 +153,27 @@ export function PeoplePage() {
         <>
           <section className="acp-card" aria-labelledby="invite-title">
             <h2 id="invite-title">Invite a colleague</h2>
-            <Alert tone="warn">
-              <p data-testid="no-email-sent">
-                <strong>No email is sent.</strong> Tell your colleague yourself and give them this link. They create an account with the same email address you type here, and the invitation is waiting for them when they sign in.
-              </p>
-              <p>
-                <a href={link} data-testid="sign-up-link">
-                  {link}
-                </a>
-              </p>
-            </Alert>
+            {emailed ? (
+              <Alert tone="info">
+                <p data-testid="email-sent">
+                  <strong>Your colleague is emailed a temporary password</strong> at the address you type, and chooses their own password when they first sign in. Send them this address too, in case the email does not say where to sign in.
+                </p>
+                <p>
+                  <a href={link} data-testid="sign-in-link">
+                    {link}
+                  </a>
+                </p>
+                <p className="acp-small">The temporary password works for {LIMITS.temporaryPasswordDays} days. If it lapses, withdraw the invitation and invite them again.</p>
+              </Alert>
+            ) : (
+              <Alert tone="warn">
+                <p data-testid="no-email-sent">
+                  <strong>No email is sent from this local server.</strong> The invitation is waiting when the person with this address signs in.
+                </p>
+              </Alert>
+            )}
             <form className="acp-stack" onSubmit={invite} data-testid="invite-form">
-              <Field label="Their email address" htmlFor="invite-email" hint={hosted ? 'They have to sign up with exactly this address.' : undefined}>
+              <Field label="Their email address" htmlFor="invite-email" hint={emailed ? 'Their account is made for exactly this address.' : undefined}>
                 <input id="invite-email" type="email" className="acp-input" value={email} maxLength={320} autoComplete="off" onChange={(e) => setEmail(e.target.value)} />
               </Field>
               <RolePicker value={roles} onChange={setRoles} idPrefix="invite-role" />
@@ -166,7 +183,7 @@ export function PeoplePage() {
                 </Button>
                 {invited ? (
                   <span role="status" data-testid="invited">
-                    {invited} is invited. Remember to send them the link: no email goes out.
+                    {invited}
                   </span>
                 ) : null}
               </div>

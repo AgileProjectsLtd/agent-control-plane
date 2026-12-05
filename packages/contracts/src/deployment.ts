@@ -16,16 +16,35 @@ export const physicalTableName = (installationName: string, table: (typeof TABLE
  * least three characters, so the workspace index (`ws`, keys `wspk`/`wssk`) is deployed as `workspace`.
  */
 export const INDEX_NAMES = { gsi1: 'gsi1', ws: 'workspace' } as const;
-/** Ops Lambda (operator-invoked with AWS credentials; never exposed via API Gateway). */
+/** Ops Lambda (invoked with AWS credentials by whoever administers the AWS account; never exposed via API Gateway). */
 export const opsFunctionName = (installationName: string) => `acp-${installationName}-ops`;
 
-/** Operator actions on the hosted service. None of them reads what a workspace holds. */
-export type OpsAction =
-  | { action: 'list-workspaces' }
-  | { action: 'suspend-workspace'; workspaceId: string; reason: string }
-  | { action: 'restore-workspace'; workspaceId: string }
-  | { action: 'delete-workspace'; workspaceId: string; reason: string }
-  | { action: 'purge' };
+/**
+ * The function that holds every permission to look at, and switch, AI agents in the AWS account. It holds no
+ * permission to the installation's own data; the API and the daily job ask it by name. Absent when installed with
+ * `agentControl=off`.
+ */
+export const agentsFunctionName = (installationName: string) => `acp-${installationName}-agents`;
+
+/** The Sid of the one statement ACP adds to an AgentCore runtime's resource-based policy to switch it off. */
+export const AGENT_SWITCH_OFF_SID = 'AgentControlPlaneSwitchedOff';
+
+/** What the API and the daily job may ask of the agents function. Nothing else is accepted. */
+export type AgentsFunctionRequest =
+  | { op: 'list' }
+  | { op: 'usage'; month: string; agents: Array<{ kind: string; region: string; resourceId: string; arn: string }> }
+  | { op: 'state' | 'switch-off'; agent: { kind: string; region: string; resourceId: string; arn: string } }
+  | { op: 'switch-on'; agent: { kind: string; region: string; resourceId: string; arn: string }; restore?: { aliasIds?: string[] } };
+
+/**
+ * What the administrator of the AWS account can ask of an installation. None of these reads the register.
+ * - `status`: whether the organisation has been set up, and what is waiting to be erased.
+ * - `invite-administrator`: makes sure the address has a sign-in account (Cognito emails a temporary password) and,
+ *   once the organisation exists, makes that person one of its administrators. Run by `ac install` for the
+ *   administrator named at install, and by `ac admin` to recover access when no administrator is left.
+ * - `purge`: erases what a deleted organisation left behind now, instead of waiting for the daily run.
+ */
+export type OpsAction = { action: 'status' } | { action: 'invite-administrator'; email: string } | { action: 'purge' };
 
 /** CloudFormation output keys. */
 export const OUTPUTS = {
@@ -39,9 +58,18 @@ export const OUTPUTS = {
   configBucket: 'ConfigBucketName',
   consoleBucket: 'ConsoleBucketName',
   distributionId: 'DistributionId',
+  /** The cloudfront.net name of the console's distribution: what your own domain's DNS record points at. */
+  distributionDomain: 'DistributionDomainName',
   opsFunction: 'OpsFunctionName',
   version: 'AcpVersion',
+  /** The choices made at install (JSON, keyed by INSTALL_OPTION_KEYS), so that an upgrade keeps them. No secrets. */
+  installOptions: 'InstallOptions',
 } as const;
+
+/** The CDK context keys an installer may set. `ac install` passes them; `ac upgrade` reads them back and reuses them. */
+export const INSTALL_OPTION_KEYS = ['adminEmail', 'stageLabel', 'mfa', 'sesFromEmail', 'sesRegion', 'logRetentionDays', 'domainName', 'certificateArn', 'automationClient', 'agentControl', 'agentRegions', 'agentTag'] as const;
+export type InstallOptionKey = (typeof INSTALL_OPTION_KEYS)[number];
+export type InstallOptions = Partial<Record<InstallOptionKey, string>>;
 
 /** Environment variables read by every ACP Lambda. */
 export const LAMBDA_ENV = {
@@ -52,7 +80,17 @@ export const LAMBDA_ENV = {
   userPoolClientId: 'ACP_USER_POOL_CLIENT_ID',
   automationClientId: 'ACP_AUTOMATION_CLIENT_ID',
   issuer: 'ACP_JWT_ISSUER',
+  /** The administrator named at install: the only address that may set the organisation up. */
+  adminEmail: 'ACP_ADMIN_EMAIL',
   version: 'ACP_VERSION',
+  /** `full` or `read-only`; not set when installed with agentControl=off. */
+  agentControl: 'ACP_AGENT_CONTROL',
+  /** Comma-separated AWS regions in which agents are looked for. */
+  agentRegions: 'ACP_AGENT_REGIONS',
+  /** `key=value`: switching is limited to agents carrying this tag. Optional. */
+  agentTag: 'ACP_AGENT_TAG',
+  /** Name of the agents function, for the functions that may ask it. */
+  agentsFunction: 'ACP_AGENTS_FUNCTION',
 } as const;
 
 export const RESOURCE_TAGS = (installationName: string, environment: string) => ({

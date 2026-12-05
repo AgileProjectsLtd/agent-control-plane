@@ -5,7 +5,7 @@ import { LAMBDA_ENV } from '@acp/contracts';
 import type { AppContext } from '@acp/core';
 import { CognitoDirectory, createJobHandler, DynamoDbTableStore } from '../src/index';
 
-const KEYS = [LAMBDA_ENV.installationName, LAMBDA_ENV.tablePrefix, LAMBDA_ENV.configBucket, LAMBDA_ENV.userPoolId];
+const KEYS = [LAMBDA_ENV.installationName, LAMBDA_ENV.tablePrefix, LAMBDA_ENV.configBucket, LAMBDA_ENV.userPoolId, LAMBDA_ENV.adminEmail];
 const saved = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
 afterEach(() => {
   for (const k of KEYS) {
@@ -16,7 +16,7 @@ afterEach(() => {
 
 describe('createJobHandler', () => {
   it('builds a fresh AWS context from process.env for every invocation and passes the event and env', async () => {
-    Object.assign(process.env, { [LAMBDA_ENV.installationName]: 'acp', [LAMBDA_ENV.tablePrefix]: 'acp-acp-', [LAMBDA_ENV.configBucket]: 'cfg', [LAMBDA_ENV.userPoolId]: 'eu-west-1_abc' });
+    Object.assign(process.env, { [LAMBDA_ENV.installationName]: 'acp', [LAMBDA_ENV.tablePrefix]: 'acp-acp-', [LAMBDA_ENV.configBucket]: 'cfg', [LAMBDA_ENV.userPoolId]: 'eu-west-1_abc', [LAMBDA_ENV.adminEmail]: 'admin@example.org' });
     const seen: Array<{ ctx: AppContext; event: unknown; env: unknown }> = [];
     const handler = createJobHandler({ directory: true }, async (ctx, event: { n: number }, env) => {
       seen.push({ ctx, event, env });
@@ -41,7 +41,7 @@ describe('createJobHandler', () => {
   });
 
   it('propagates job failures unchanged', async () => {
-    Object.assign(process.env, { [LAMBDA_ENV.installationName]: 'acp', [LAMBDA_ENV.tablePrefix]: 'acp-acp-', [LAMBDA_ENV.configBucket]: 'cfg' });
+    Object.assign(process.env, { [LAMBDA_ENV.installationName]: 'acp', [LAMBDA_ENV.tablePrefix]: 'acp-acp-', [LAMBDA_ENV.configBucket]: 'cfg', [LAMBDA_ENV.adminEmail]: 'admin@example.org' });
     const boom = new Error('job failed');
     await expect(createJobHandler({}, async () => Promise.reject(boom))(undefined)).rejects.toBe(boom);
   });

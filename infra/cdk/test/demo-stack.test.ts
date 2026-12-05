@@ -173,7 +173,7 @@ describe('customer installation is unchanged by the demo', () => {
       writeFileSync(join(lambdaDir, e.name, 'index.mjs'), 'export const handler = async () => ({});\n');
     }
     const app = new App({ context: { 'aws:cdk:bundling-stacks': [] } });
-    buildStacks(app, { installationName: 'acp', stageLabel: 'prod', logRetentionDays: 30, lambdaDir, consoleAssetDir: join(lambdaDir, 'none'), version: '0.1.0' });
+    buildStacks(app, { installationName: 'acp', adminEmail: 'admin@example.org', stageLabel: 'prod', logRetentionDays: 30, lambdaDir, consoleAssetDir: join(lambdaDir, 'none'), version: '0.1.0' });
     const all = app.synth().stacks.map((s) => JSON.stringify(s.template)).join('\n');
     expect(all).not.toMatch(/demo-api|\/demo\/v1|ACP_DEMO_/);
     expect(LAMBDA_ENTRIES.map((e) => e.name as string)).not.toContain('demo-api');

@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 /* eslint-disable @typescript-eslint/no-explicit-any -- SDK response shapes are read defensively */
-// Cognito user pool as the sign-in service's record of a person. Read-only: people sign themselves up, and
-// which workspaces they belong to is the product's own data, not Cognito groups.
-import { AdminGetUserCommand, CognitoIdentityProviderClient } from '@aws-sdk/client-cognito-identity-provider';
-import type { DirectoryUser, IdentityDirectory } from '@acp/core';
+// Cognito user pool as the sign-in service's record of a person. Nobody can make their own account (self sign-up
+// is off): one is made here when an administrator invites someone, and Cognito emails them a temporary password.
+// Which roles a person holds is the product's own data, not Cognito groups.
+import { AdminCreateUserCommand, AdminGetUserCommand, CognitoIdentityProviderClient } from '@aws-sdk/client-cognito-identity-provider';
+import type { AccountOutcome, DirectoryUser, IdentityDirectory } from '@acp/core';
 
 export interface CognitoClientLike {
   send(command: object): Promise<Record<string, any>>;
 }
 
 const attr = (attrs: Array<{ Name?: string; Value?: string }> | undefined, name: string) => attrs?.find((a) => a.Name === name)?.Value;
+const named = (e: unknown, name: string) => (e as { name?: string }).name === name;
 
 export class CognitoDirectory implements IdentityDirectory {
   readonly simulated = false;
@@ -29,8 +31,43 @@ export class CognitoDirectory implements IdentityDirectory {
         enabled: out.Enabled !== false,
       };
     } catch (e) {
-      if ((e as { name?: string }).name === 'UserNotFoundException') return undefined;
+      if (named(e, 'UserNotFoundException')) return undefined;
       throw e;
     }
+  }
+
+  /**
+   * Makes the account for an invited address. Cognito sends the email, with a temporary password that must be
+   * changed at first sign-in; receiving it is what proves the address, so the address is marked verified.
+   * An account nobody has signed in to yet is sent a fresh temporary password; one in use is left alone.
+   */
+  async ensureAccount(email: string): Promise<AccountOutcome> {
+    const create = (resend: boolean) =>
+      this.client.send(
+        new AdminCreateUserCommand({
+          UserPoolId: this.userPoolId,
+          Username: email,
+          DesiredDeliveryMediums: ['EMAIL'],
+          ...(resend
+            ? { MessageAction: 'RESEND' }
+            : {
+                UserAttributes: [
+                  { Name: 'email', Value: email },
+                  { Name: 'email_verified', Value: 'true' },
+                ],
+              }),
+        }),
+      );
+    try {
+      await create(false);
+      return 'created';
+    } catch (e) {
+      if (!named(e, 'UsernameExistsException')) throw e;
+    }
+    // The pool signs people in by email address, so the address finds the account.
+    const existing = await this.client.send(new AdminGetUserCommand({ UserPoolId: this.userPoolId, Username: email }));
+    if (existing.UserStatus !== 'FORCE_CHANGE_PASSWORD') return 'exists';
+    await create(true);
+    return 'resent';
   }
 }

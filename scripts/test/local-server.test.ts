@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// The local development server (scripts/local): the hosted-style flow with test people who sign in by header,
+// The local development server (scripts/local): several organisations with test people who sign in by header,
 // the ready-made made-up organisation, and the interactive demo behind a path prefix. Everything is in memory.
 import { afterAll, describe, expect, it } from 'vitest';
 import { createServer, type AddressInfo } from 'node:net';
@@ -88,7 +88,7 @@ describe('local harness', () => {
   });
 });
 
-describe('local server: hosted-style flow', async () => {
+describe('local server: several organisations', async () => {
   const port = await freePort();
   const started = await startLocalServer({ port, demo: false, quiet: true });
   closers.push(started.close);

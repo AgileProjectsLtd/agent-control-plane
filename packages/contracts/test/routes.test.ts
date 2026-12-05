@@ -88,10 +88,11 @@ describe('the route table', () => {
   });
 
   it('deleting needs an administrator, and reading needs no more than a read permission (the benefit queue is Finance’s)', () => {
-    for (const r of ROUTES.filter((x) => x.method === 'DELETE')) expect(['members.admin', 'workspace.admin'], routeKey(r)).toContain(r.permission);
+    // Removing the link to an AWS agent deletes nothing: it is for whoever manages those links (administrator and IT lead).
+    for (const r of ROUTES.filter((x) => x.method === 'DELETE')) expect(r.path.endsWith('/aws-agent') ? ['agents.manage'] : ['members.admin', 'workspace.admin'], routeKey(r)).toContain(r.permission);
     const readPermissions = ROUTES.filter((x) => x.method === 'GET' && x.permission).map((r) => `${routeKey(r)}: ${r.permission}`);
     const unusual = readPermissions.filter((line) => !/: (usecases\.read|audit\.read)$/.test(line));
-    expect(unusual.sort()).toEqual(['GET /api/v1/benefits: benefits.validate', 'GET /api/v1/invitations: members.admin', 'GET /api/v1/workspace/export: workspace.admin']);
+    expect(unusual.sort()).toEqual(['GET /api/v1/aws-agents: agents.read', 'GET /api/v1/benefits: benefits.validate', 'GET /api/v1/invitations: members.admin', 'GET /api/v1/workspace/export: workspace.admin']);
   });
 });
 

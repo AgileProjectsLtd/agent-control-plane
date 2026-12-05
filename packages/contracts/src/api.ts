@@ -2,6 +2,10 @@
 // Wire types for the API (/api/v1).
 import type {
   ActivitySource,
+  AgentControlMode,
+  AgentSwitchProblem,
+  AgentSwitchState,
+  AwsAgentKind,
   ApprovalKind,
   ApprovalState,
   BenefitState,
@@ -41,6 +45,12 @@ export interface ServiceInfo {
   sourceCommit?: string;
   /** True only for the synthetic demo. */
   demo: boolean;
+  /**
+   * True for an installation: it holds one organisation, set up by the administrator named at install, and
+   * inviting someone makes them a sign-in account that is emailed a temporary password. False for the demo and
+   * for the local test harness, where nothing is emailed.
+   */
+  singleOrganisation: boolean;
 }
 
 export interface WorkspaceSummary {
@@ -67,6 +77,11 @@ export interface MeResponse {
   workspaces: WorkspaceSummary[];
   /** Invitations waiting for this person's email address. */
   invitations: InvitationView[];
+  /**
+   * True when this person may set an organisation up now. In an installation that is only the administrator
+   * named at install, and only while the installation has no organisation.
+   */
+  canCreateWorkspace: boolean;
   /** Present when the request named a workspace the person belongs to (or they belong to exactly one). */
   workspace?: WorkspaceSummary & { permissions: Permission[]; currency: Currency; setupComplete: boolean };
   service: ServiceInfo;
@@ -101,6 +116,12 @@ export interface Invitation {
   status: 'pending' | 'accepted' | 'declined' | 'revoked';
 }
 
+/** A new invitation, with what the sign-in service did for its address (absent where nothing is emailed). */
+export interface InvitationCreated extends Invitation {
+  /** `created`: a temporary password was emailed. `resent`: emailed again. `exists`: they already sign in; nothing was emailed. */
+  account?: 'created' | 'resent' | 'exists';
+}
+
 // ---------------- use cases ----------------
 
 export interface RuleFlag {
@@ -128,8 +149,13 @@ export interface UseCaseSummary {
   risk: RiskLevel;
   dataCategories: DataCategory[];
   state: UseCaseState;
-  /** How far the control plane reaches into this use case. Always `declared` until a provider connection exists. */
+  /**
+   * How far the control plane reaches into this use case. `declared` unless it is linked to an agent found in the
+   * installation's AWS account: then `connected`, or `enforced` when the installation may also switch that agent.
+   */
   coverage: CoverageLevel;
+  /** Present when the entry is linked to an agent found in the installation's AWS account. */
+  awsAgent?: AwsAgentLink;
   /** Latest approval decision for this use case. */
   approval: ApprovalStatus;
   /** False when the card has changed since it was approved. */
@@ -209,13 +235,100 @@ export interface ActivityRecord {
   /** People who used it that month, when known. */
   activeUsers: number | null;
   costMicros: number;
+  /** Where `uses` came from. Cost is never read from a provider: a person enters it. */
   source: ActivitySource;
+  /**
+   * The number of uses Amazon CloudWatch reported for the linked AWS agent, and when it was read. Kept beside a
+   * figure a person entered, which it never replaces. In the demo the reading is simulated.
+   */
+  awsUses?: number;
+  awsReadAt?: string;
   /** Where the figure came from, in the recorder's words, e.g. "Microsoft invoice 1042". */
   note?: string;
   recordedBy: string;
   recordedAt: string;
   /** Rises each time the month's figure is corrected. */
   version: number;
+}
+
+// ---------------- AWS agents ----------------
+
+/** What ties a register entry to an agent in the installation's own AWS account, and what AWS last said about it. */
+export interface AwsAgentLink {
+  agentKey: string;
+  kind: AwsAgentKind;
+  region: string;
+  resourceId: string;
+  arn: string;
+  name: string;
+  linkedAt: string;
+  linkedBy: string;
+  /** True when the installation holds permission to switch this agent off and on. */
+  canSwitch: boolean;
+  /** What the register's decision asks for: `off` when the entry is paused or retired, `on` otherwise. */
+  wanted: 'on' | 'off';
+  /** Whether the agent takes new requests, as AWS last reported it. */
+  reported: AgentSwitchState;
+  checkedAt?: string;
+  /** Present when the register's decision and what AWS reports differ. Never hidden. */
+  problem?: { code: AgentSwitchProblem; message: string; at: string };
+  /** True only in the demo, where "AWS" is a simulation and nothing is switched anywhere. */
+  simulated: boolean;
+}
+
+/** One agent found in the installation's AWS account. */
+export interface AwsAgentView {
+  agentKey: string;
+  kind: AwsAgentKind;
+  region: string;
+  resourceId: string;
+  arn: string;
+  name: string;
+  /** Its status in AWS's own words, e.g. PREPARED or READY. */
+  status: string;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  /** False when the latest check no longer found it at AWS. */
+  present: boolean;
+  /** True when the installation holds permission to switch this agent off and on. */
+  canSwitch: boolean;
+  /** The register entry it is linked to. Absent: nobody has listed this agent. */
+  useCase?: { useCaseId: string; name: string; state: UseCaseState };
+}
+
+export interface AwsAgentsView {
+  /** `off`: this installation was not given the AWS connection, or runs somewhere without one. */
+  mode: AgentControlMode;
+  /** True only in the demo: the agents are made up and nothing is read from or switched at AWS. */
+  simulated: boolean;
+  regions: string[];
+  /** Set when switching is limited to agents that carry this tag at AWS. */
+  switchTag?: { key: string; value: string };
+  /** The latest look at AWS. `complete` is false when a region or a kind of agent could not be read. */
+  lastCheck?: { at: string; by: string; complete: boolean; errors: Array<{ region: string; kind: AwsAgentKind | 'usage'; message: string }> };
+  agents: AwsAgentView[];
+  counts: { found: number; unregistered: number; problems: number };
+}
+
+/**
+ * What became of a pause, retire or resume at AWS. `not_linked`: the entry is not linked to an AWS agent, so the
+ * decision is recorded and nothing else happens. `read_only`: linked, but this installation may not switch agents.
+ * `applied`: AWS confirmed the new state. `partly_applied` and `not_applied`: it did not, and the entry says so.
+ */
+export type AtAwsOutcome = 'not_linked' | 'read_only' | 'applied' | 'partly_applied' | 'not_applied';
+
+export interface LifecycleResult {
+  useCase: UseCaseSummary;
+  notice: string;
+  atAws: AtAwsOutcome;
+}
+
+/** Something on an executive view that needs a person's attention, with where to deal with it. */
+export interface DashboardNotice {
+  code: 'aws_agents_unregistered' | 'aws_switch_problems' | 'aws_check_incomplete';
+  message: string;
+  /** A console path. */
+  href: string;
 }
 
 export interface ApprovalSignoff {
@@ -365,6 +478,8 @@ export interface DashboardResponse {
   currency: Currency;
   widgets: DashboardWidgetData[];
   completeness: { benefitDataAvailable: boolean; notes: string[] };
+  /** Things that need attention, on the views of the people who can deal with them. */
+  notices?: DashboardNotice[];
   demo: boolean;
 }
 

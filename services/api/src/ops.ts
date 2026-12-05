@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
-// Operator actions on the hosted service, invoked directly with AWS credentials (lambda:InvokeFunction on this
-// function is an operator permission). Never routed through API Gateway. None of them reads what a workspace
-// holds: the operator sees that a workspace exists, never its register.
+// What the administrator of the AWS account can ask of an installation, invoked directly with AWS credentials
+// (lambda:InvokeFunction on this function). Never routed through API Gateway. None of these reads the register.
+// The `ac` CLI is the usual way to call them (`ac install`, `ac admin`, `ac status`).
 import { createJobHandler } from '@acp/aws-adapters';
 import type { OpsAction } from '@acp/contracts';
 import { workspaceService, type AppContext } from '@acp/core';
 
 type WorkspaceRecord = Awaited<ReturnType<typeof workspaceService.listWorkspaces>>[number];
 
-/** What the operator is shown about a workspace: that it exists and its status. Not its people, not its data. */
+/** What is shown about the organisation's workspace: that it exists and its status. Not its people, not its data. */
 export const describeWorkspace = (w: WorkspaceRecord) => ({
   workspaceId: w.workspaceId,
   name: w.name,
@@ -19,24 +19,21 @@ export const describeWorkspace = (w: WorkspaceRecord) => ({
   ...(w.deletedAt ? { deletedAt: w.deletedAt } : {}),
 });
 
-const workspaceId = (v: unknown): string => {
-  if (typeof v !== 'string' || !v) throw new Error('workspaceId is required');
-  return v;
-};
-
 export async function runOps(ctx: AppContext, event: OpsAction): Promise<Record<string, unknown>> {
   switch (event?.action) {
-    case 'list-workspaces': {
-      const workspaces = (await workspaceService.listWorkspaces(ctx)).map(describeWorkspace);
-      return { count: workspaces.length, workspaces };
+    case 'status': {
+      const organisation = await workspaceService.organisationOf(ctx);
+      return {
+        installation: ctx.installation.installationName,
+        version: ctx.installation.version,
+        adminEmail: ctx.installation.singleOrganisation?.adminEmail ?? null,
+        organisation: organisation ? describeWorkspace(organisation) : null,
+        // A deleted organisation is erased by the daily run, or at once by `purge`.
+        awaitingErasure: (await workspaceService.listWorkspaces(ctx, 'deleting')).length,
+      };
     }
-    case 'suspend-workspace':
-      return { workspace: describeWorkspace(await workspaceService.suspendWorkspace(ctx, workspaceId(event.workspaceId), event.reason)) };
-    case 'restore-workspace':
-      return { workspace: describeWorkspace(await workspaceService.restoreWorkspace(ctx, workspaceId(event.workspaceId))) };
-    case 'delete-workspace':
-      // Marks the workspace for deletion and ends access at once; its data is erased by the purge.
-      return { workspace: describeWorkspace(await workspaceService.operatorDelete(ctx, workspaceId(event.workspaceId), event.reason)) };
+    case 'invite-administrator':
+      return { ...(await workspaceService.inviteAdministrator(ctx, event.email)) };
     case 'purge':
       return { ...(await workspaceService.purgeDeleted(ctx)) };
     default:
@@ -44,4 +41,5 @@ export async function runOps(ctx: AppContext, event: OpsAction): Promise<Record<
   }
 }
 
-export const handler = createJobHandler({}, (ctx, event: OpsAction) => runOps(ctx, event));
+// The sign-in directory is needed to give an administrator their account.
+export const handler = createJobHandler({ directory: true }, (ctx, event: OpsAction) => runOps(ctx, event));

@@ -40,6 +40,9 @@ function fakeAws(over: Partial<Record<keyof Omit<AwsClients, 'region'>, Handler>
     sts: client(over.sts ?? (() => ({ Account: '123456789012', Arn: 'arn:aws:sts::123456789012:assumed-role/Installer/me', UserId: 'AROAX:me' }))),
     cfn: client(over.cfn ?? (() => { throw new Error('Stack with id x does not exist'); })),
     lambda: client(over.lambda ?? none),
+    dynamodb: client(over.dynamodb ?? none),
+    s3: client(over.s3 ?? none),
+    cognito: client(over.cognito ?? none),
   };
 }
 const deps = (io: Io, aws: AwsClients): Deps => ({ io, aws: () => aws, now: () => new Date('2026-12-02T00:00:00Z'), repoRoot: REPO, nodeVersion: 'v22.20.0' });
@@ -54,13 +57,13 @@ describe('argument parsing', () => {
   it('defaults to help and rejects bad input', () => {
     expect(parseCommand([]).command).toBe('help');
     expect(() => parseCommand(['nuke'])).toThrow(UsageError);
-    expect(() => parseCommand(['install'])).toThrow(UsageError);
+    expect(parseCommand(['install']).common.name).toBe('acp');
     expect(() => parseCommand(['validate', '--region', 'mars-1'])).toThrow(/region/);
     expect(() => parseCommand(['validate', '--name', 'Bad_Name'])).toThrow(/--name/);
     expect(() => parseCommand(['validate', '--unknown'])).toThrow(UsageError);
   });
   it('no longer has commands or options for uploading configuration', () => {
-    expect(COMMANDS).toEqual(['validate', 'release', 'verify-release', 'version', 'help']);
+    expect(COMMANDS).toEqual(['install', 'upgrade', 'uninstall', 'admin', 'status', 'validate', 'release', 'verify-release', 'version', 'help']);
     for (const gone of ['export', 'import', 'seed', 'activate']) expect(() => parseCommand([gone])).toThrow(/unknown command/);
     expect(() => parseCommand(['validate', '--activate'])).toThrow(UsageError);
     expect(() => parseCommand(['validate', '--out', 'x'])).toThrow(UsageError);
@@ -108,7 +111,7 @@ describe('validate', () => {
     const aws = fakeAws();
     expect(await main(['validate'], deps(io, aws))).toBe(0);
     expect(io.lines.at(-1)).toMatch(/^valid: 3 documents, \d+ use-case cards, \d+ scenario profiles, people and seed plan, 0 warnings \(.*config\/demo\)$/);
-    for (const c of [aws.sts, aws.cfn, aws.lambda]) expect((c as Sendable & { calls: string[] }).calls).toEqual([]);
+    for (const c of [aws.sts, aws.cfn, aws.lambda, aws.dynamodb, aws.s3, aws.cognito]) expect((c as Sendable & { calls: string[] }).calls).toEqual([]);
   });
 
   it('accepts plain content without demo files, and counts it as such', () => {

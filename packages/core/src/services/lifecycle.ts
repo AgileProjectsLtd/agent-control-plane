@@ -1,14 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
-// Lifecycle steps: idea → assessed → approved → live ⇄ paused → retired. These are recorded decisions. Until an
-// entry is connected to its provider, nothing here switches the underlying tool on or off.
+// Lifecycle steps: idea → assessed → approved → live ⇄ paused → retired. These are recorded decisions. For an
+// entry linked to an agent in the installation's AWS account, pausing or retiring also switches that agent off at
+// AWS and resuming switches it back on (./agents). For every other entry nothing here touches the tool.
+// A decision is recorded first and stays recorded even when AWS could not be changed: the reply and the entry
+// then say "not applied at AWS".
+import type { AtAwsOutcome } from '@acp/contracts';
 import type { AppContext } from '../ports';
 import { conflict, invalid, ruleBlocked } from '../errors';
+import { applyDecision } from './agents';
 import { audit, byHuman } from './audit';
 import { loadActiveConfig } from './config';
 import { listUseCaseItems, mutateUseCase, requireUseCase, type UseCaseItem } from './registry';
 import { enabledRules } from './rules';
 
 export const PAUSE_NOTICE = 'Recorded as paused. This register is not connected to the tool, so it has not been switched off: do that with its provider or owner.';
+const BULK_NOTICE = 'Recorded as paused. Entries that are not linked to an AWS agent have not been switched off: do that with their provider or owner.';
 
 const rulesInForce = async (ctx: AppContext) => enabledRules((await loadActiveConfig(ctx)).rules);
 const record = (ctx: AppContext, action: string, useCaseId: string, actor: string, requestId?: string, reason?: string) =>
@@ -37,7 +43,13 @@ export async function goLive(ctx: AppContext, useCaseId: string, actor: string, 
   return useCase;
 }
 
-export async function pauseUseCase(ctx: AppContext, useCaseId: string, reason: unknown, actor: string, requestId?: string): Promise<{ useCase: UseCaseItem; notice: string }> {
+export interface LifecycleOutcome {
+  useCase: UseCaseItem;
+  notice: string;
+  atAws: AtAwsOutcome;
+}
+
+export async function pauseUseCase(ctx: AppContext, useCaseId: string, reason: unknown, actor: string, requestId?: string): Promise<LifecycleOutcome> {
   if (typeof reason !== 'string' || reason.trim().length < 3 || reason.length > 500) throw invalid('give a reason for pausing (3-500 characters)');
   let changed = false;
   const useCase = await mutateUseCase(ctx, useCaseId, (a) => {
@@ -48,27 +60,29 @@ export async function pauseUseCase(ctx: AppContext, useCaseId: string, reason: u
     return { ...a, state: 'paused', pausedReason: reason.trim(), pausedAt: ctx.clock.now().toISOString() };
   });
   // Pausing what is already paused changes nothing, so the trail does not record a second pause.
-  if (changed) await record(ctx, 'useCase.pause', useCaseId, actor, requestId, reason.trim());
-  return { useCase, notice: PAUSE_NOTICE };
+  if (!changed) return { useCase, notice: PAUSE_NOTICE, atAws: 'not_linked' };
+  await record(ctx, 'useCase.pause', useCaseId, actor, requestId, reason.trim());
+  return applyDecision(ctx, useCase, actor, requestId);
 }
 
-export async function resumeUseCase(ctx: AppContext, useCaseId: string, actor: string, requestId?: string): Promise<UseCaseItem> {
+export async function resumeUseCase(ctx: AppContext, useCaseId: string, actor: string, requestId?: string): Promise<LifecycleOutcome> {
   const current = await requireUseCase(ctx, useCaseId);
   if (current.state !== 'paused') throw conflict('this use case is not paused');
   const useCase = await mutateUseCase(ctx, useCaseId, (a) => (a.state === 'paused' ? { ...a, state: 'live', pausedReason: undefined, pausedAt: undefined } : null));
   await record(ctx, 'useCase.resume', useCaseId, actor, requestId);
-  return useCase;
+  return applyDecision(ctx, useCase, actor, requestId);
 }
 
 /** Retires a use case. Its card, figures and history are kept. */
-export async function retireUseCase(ctx: AppContext, useCaseId: string, actor: string, requestId?: string): Promise<UseCaseItem> {
+export async function retireUseCase(ctx: AppContext, useCaseId: string, actor: string, requestId?: string): Promise<LifecycleOutcome> {
   let changed = false;
   const useCase = await mutateUseCase(ctx, useCaseId, (a) => {
     changed = a.state !== 'retired';
     return changed ? { ...a, state: 'retired', pausedReason: undefined, pausedAt: undefined } : null;
   });
-  if (changed) await record(ctx, 'useCase.retire', useCaseId, actor, requestId);
-  return useCase;
+  if (!changed) return { useCase, notice: 'Already retired.', atAws: 'not_linked' };
+  await record(ctx, 'useCase.retire', useCaseId, actor, requestId);
+  return applyDecision(ctx, useCase, actor, requestId);
 }
 
 /** The owner (or the register keeper) confirms the entry is still accurate. */
@@ -89,7 +103,7 @@ export async function bulkPause(
   actor: string,
   canPause: (a: UseCaseItem) => boolean,
   requestId?: string,
-): Promise<{ paused: string[]; skipped: string[]; notice: string }> {
+): Promise<{ paused: string[]; skipped: string[]; notAppliedAtAws: string[]; notice: string }> {
   const { businessUnitId, provider } = selector;
   if ((businessUnitId === undefined) === (provider === undefined)) throw invalid('choose either a business unit or a provider');
   if (typeof (businessUnitId ?? provider) !== 'string') throw invalid('businessUnitId or provider must be text');
@@ -97,14 +111,19 @@ export async function bulkPause(
   const matches = (await listUseCaseItems(ctx)).filter((a) => (businessUnitId !== undefined ? a.businessUnitId === businessUnitId : a.provider.toLowerCase() === (provider as string).toLowerCase()));
   const paused: string[] = [];
   const skipped: string[] = [];
+  const notAppliedAtAws: string[] = [];
+  let switchedOff = 0;
   for (const a of matches) {
     if (a.state !== 'live') continue;
     if (!canPause(a)) {
       skipped.push(a.useCaseId);
       continue;
     }
-    await pauseUseCase(ctx, a.useCaseId, reason, actor, requestId);
+    const r = await pauseUseCase(ctx, a.useCaseId, reason, actor, requestId);
     paused.push(a.useCaseId);
+    if (r.atAws === 'applied') switchedOff++;
+    else if (r.atAws !== 'not_linked') notAppliedAtAws.push(a.useCaseId);
   }
-  return { paused, skipped, notice: PAUSE_NOTICE };
+  const atAws = [switchedOff > 0 ? `${switchedOff} linked AWS agent${switchedOff === 1 ? ' was' : 's were'} switched off at AWS.` : '', notAppliedAtAws.length > 0 ? `${notAppliedAtAws.length} could NOT be switched off at AWS: open ${notAppliedAtAws.length === 1 ? 'it' : 'each'} to see why and try again.` : ''].filter(Boolean).join(' ');
+  return { paused, skipped, notAppliedAtAws, notice: atAws ? `${BULK_NOTICE} ${atAws}` : PAUSE_NOTICE };
 }

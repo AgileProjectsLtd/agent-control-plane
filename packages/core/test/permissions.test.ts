@@ -31,6 +31,8 @@ const HOLDERS: Record<Permission, string[]> = {
   'dashboards.compliance': ['compliance'],
   'members.admin': ['admin'],
   'workspace.admin': ['admin'],
+  'agents.read': ['admin', 'cto'],
+  'agents.manage': ['admin', 'cto'],
 };
 /** Held by an owner only for use cases that name them. */
 const OWNED_ONLY: Permission[] = ['usecases.write', 'usecases.golive', 'usecases.pause', 'activity.write', 'benefits.write'];
@@ -61,6 +63,9 @@ const PROBES: Record<Permission, { method: 'get' | 'post' | 'put'; path: string;
   'dashboards.compliance': { method: 'get', path: '/api/v1/dashboards/compliance' },
   'members.admin': { method: 'get', path: '/api/v1/invitations' },
   'workspace.admin': { method: 'get', path: '/api/v1/workspace/export' },
+  'agents.read': { method: 'get', path: '/api/v1/aws-agents' },
+  // No connection in this organisation: the holder is told there is none (404); everyone else is refused first.
+  'agents.manage': { method: 'post', path: '/api/v1/aws-agents/refresh' },
 };
 
 describe('roles', () => {

@@ -66,13 +66,36 @@ test('two people of the example see different screens and may do different thing
   // The IT lead: the IT view and the audit record, and may pause a use case. Pausing is a record, not a switch.
   await lookAs(page, 'cto', 'Priya Raman');
   await expect(page.getByRole('tabpanel', { name: 'IT' })).toBeVisible();
-  expect(await navLabels(page)).toEqual(['Overview', 'Use cases', 'Approvals', 'Cost and value', 'Rules', 'Audit', 'People']);
+  expect(await navLabels(page)).toEqual(['Overview', 'Use cases', 'Approvals', 'AWS agents', 'Cost and value', 'Rules', 'Audit', 'People']);
   await pause(page, 'Trying the demo');
   await expect(page.getByTestId('pause-notice')).toContainText(PAUSE_NOTICE);
   // The Finance lead sees the IT lead's change: both are looking at the visitor's own copy.
   await lookAs(page, 'cfo', 'Marcus Oyelaran');
   await openUseCase(page, USE_CASE);
   await expect(page.getByTestId('use-case-state')).toHaveText('Paused');
+});
+
+test('the one use case linked to an AWS agent is linked to a simulated one, and every screen that shows it says so', async ({ page }) => {
+  await land(page);
+  await lookAs(page, 'cto', 'Priya Raman');
+  await open(page, 'AWS agents');
+  await expect(page.getByTestId('aws-simulated')).toContainText('Nothing on this page was read from a real AWS account, and nothing is switched at one.');
+  await expect(page.getByTestId('aws-agent-count')).toHaveText('2');
+  await expect(page.getByTestId('aws-unregistered')).toContainText('1 agent');
+  await openUseCase(page, 'Client enquiry assistant');
+  await expect(page.getByTestId('use-case-coverage')).toHaveText('Enforced (simulated)');
+  await expect(page.getByTestId('aws-link-simulated')).toBeVisible();
+  await page.getByTestId('pause-use-case').click();
+  await expect(page.getByTestId('pause-effect')).toContainText('Simulated: no real AWS agent is switched.');
+  await page.getByTestId('pause-reason').fill('Trying the demo');
+  await page.getByTestId('pause-confirm').click();
+  await expect(page.getByTestId('use-case-state')).toHaveText('Paused');
+  await expect(page.getByTestId('pause-notice')).toContainText('Simulated');
+  await expect(page.getByTestId('aws-link')).toHaveAttribute('data-reported', 'off');
+  // Every other entry is still only declared.
+  await openUseCase(page, USE_CASE);
+  await expect(page.getByTestId('use-case-coverage')).toHaveText('Declared');
+  await expect(page.getByTestId('aws-link')).toHaveCount(0);
 });
 
 test('what the demo refuses is not offered: no inviting, no changing people, no deleting, no second organisation', async ({ page }) => {
@@ -140,7 +163,7 @@ test('the tour is optional, uses plain words and changes the person looked as on
   const tour = page.getByTestId('demo-tour');
   await expect(tour).toContainText('One place for every use of AI');
   await expect(tour).toContainText('made up');
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 6; i++) {
     await expect(tour).not.toContainText(/\b(manifest|revision|tenant|config\w*|RBAC)\b/i);
     await page.getByTestId('tour-next').click();
   }
@@ -155,7 +178,7 @@ test('the tour is optional, uses plain words and changes the person looked as on
   // A step's button takes the visitor there, as the person it names.
   await page.getByTestId('tour-open').click();
   // The tour reopens where it was left, on its last step.
-  for (let i = 0; i < 2; i++) await page.getByRole('button', { name: 'Back' }).click();
+  for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'Back' }).click();
   await page.getByRole('button', { name: 'Look as the Finance lead and open Cost and value' }).click();
   await expect(page.getByTestId('current-user')).toContainText('Marcus Oyelaran');
   await expect(page).toHaveURL(/\/cost-and-value$/);

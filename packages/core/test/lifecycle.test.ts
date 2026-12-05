@@ -227,7 +227,7 @@ describe('pausing many at once', () => {
   it('skips what the caller may not pause and says which', async () => {
     const org = await mixed();
     const r = ok(await org.as('owner').post('/api/v1/pauses', { businessUnitId: 'operations', reason: 'Night shift only' }));
-    expect(r).toEqual({ paused: ['visit-notes'], skipped: ['roster-helper'], notice: PAUSE_NOTICE });
+    expect(r).toEqual({ paused: ['visit-notes'], skipped: ['roster-helper'], notAppliedAtAws: [], notice: PAUSE_NOTICE });
     expect(await states(org)).toMatchObject({ 'visit-notes': 'paused', 'roster-helper': 'live' });
     const provider = ok(await org.as('other-owner').post('/api/v1/pauses', { provider: 'microsoft', reason: 'Night shift only' }));
     expect(provider).toMatchObject({ paused: ['finance-copilot'], skipped: [] }); // visit-notes is already paused

@@ -3,11 +3,13 @@
 import {
   ROLE_DEFINITIONS,
   ruleDefinition,
+  type AgentSwitchState,
   type ApprovalState,
   type ApprovalStatus,
   type BenefitState,
   type BenefitType,
   type BuiltinRole,
+  type CoverageLevel,
   type DataCategory,
   type DatePreset,
   type RiskLevel,
@@ -24,7 +26,7 @@ export const STATE_MEANING: Record<UseCaseState, string> = {
   assessed: 'Someone has checked what it is for, what information it handles and how risky it is.',
   approved: 'Signed off. It can be marked live when people start using it.',
   live: 'In use.',
-  paused: 'Recorded as switched off for now.',
+  paused: 'Paused for now.',
   retired: 'No longer used. Its record and history are kept.',
 };
 
@@ -127,8 +129,10 @@ const ACTION_LABEL: Record<string, string> = {
   'workspace.create': 'Workspace set up',
   'workspace.delete': 'Workspace deleted',
   'workspace.export': 'Everything exported',
-  'workspace.suspend': 'Access suspended by the service operator',
-  'workspace.restore': 'Access restored by the service operator',
+  'workspace.suspend': 'Access suspended',
+  'workspace.restore': 'Access restored',
+  'administrator.invite': 'Administrator invited from the AWS account',
+  'administrator.grant': 'Made an administrator from the AWS account',
   'member.add': 'Person joined',
   'member.roles': 'Roles changed',
   'member.remove': 'Person removed',
@@ -136,10 +140,34 @@ const ACTION_LABEL: Record<string, string> = {
   'invitation.accept': 'Invitation accepted',
   'invitation.decline': 'Invitation declined',
   'invitation.revoke': 'Invitation withdrawn',
+  'awsAgents.check': 'AWS account looked at for agents',
+  'awsAgent.link': 'Use case linked to an AWS agent',
+  'awsAgent.unlink': 'Link to an AWS agent removed',
+  'awsAgent.switchOff': 'AWS agent switched off',
+  'awsAgent.switchOn': 'AWS agent switched back on',
+  'awsAgent.drift': 'AWS agent found not to match the register',
 };
 /** What an audit entry records, in plain words. Entries this console does not know are shown readably, never hidden. */
 export const actionLabel = (action: string): string => ACTION_LABEL[action] ?? title(action.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/\./g, ' ').toLowerCase());
 export const KNOWN_ACTIONS: ReadonlyArray<{ value: string; label: string }> = Object.entries(ACTION_LABEL).map(([value, label]) => ({ value, label }));
 
-/** Every figure in the register is as entered by a person. */
-export const DECLARED_HELP = 'Declared: recorded here by its owner. This register is not connected to the tool, so nothing has been checked against it.';
+/** How much of an entry is checked against the tool itself. Only a link to an agent found at AWS raises it. */
+export const COVERAGE_LABEL: Record<CoverageLevel, string> = { declared: 'Declared', connected: 'Connected', enforced: 'Enforced' };
+export const COVERAGE_TONE: Record<CoverageLevel, Tone> = { declared: 'neutral', connected: 'info', enforced: 'ok' };
+export const COVERAGE_HELP: Record<CoverageLevel, string> = {
+  declared: 'Recorded here by its owner. This register is not connected to the tool, so nothing has been checked against it.',
+  connected: 'Linked to an agent found in the AWS account. Whether it takes requests and how often it is used are read from AWS. This register cannot switch it off.',
+  enforced: 'Linked to an agent found in the AWS account. Its usage is read from AWS, and pausing or retiring this entry switches the agent off there.',
+};
+/** A link to the demo's simulated AWS account never reads as a real connection. */
+type Covered = { coverage: CoverageLevel; awsAgent?: { simulated: boolean } };
+export const coverageLabel = (u: Covered): string => `${COVERAGE_LABEL[u.coverage]}${u.awsAgent?.simulated ? ' (simulated)' : ''}`;
+export const coverageHelp = (u: Covered): string => (u.awsAgent?.simulated ? `${COVERAGE_HELP[u.coverage].replace(/the AWS account/, 'a simulated AWS account')} Nothing real is read or switched.` : COVERAGE_HELP[u.coverage]);
+export const DECLARED_HELP = `Declared: ${COVERAGE_HELP.declared.replace(/^R/, 'r')}`;
+
+/** What AWS reported the last time it was asked. */
+export const SWITCH_LABEL: Record<AgentSwitchState, string> = { on: 'Taking requests', off: 'Refusing requests', partly_off: 'Partly switched off', unknown: 'Not known' };
+export const SWITCH_TONE: Record<AgentSwitchState, Tone> = { on: 'ok', off: 'danger', partly_off: 'warn', unknown: 'neutral' };
+
+/** What "switched off" means, said wherever a person is about to rely on it. */
+export const SWITCHED_OFF_MEANS = 'Switched off means AWS refuses new requests to the agent. Work already under way may finish, and code that calls a model directly, without going through the agent, is not stopped.';

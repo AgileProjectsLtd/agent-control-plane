@@ -4,6 +4,9 @@ The demo lets anyone use the **real** console and API as the people of a made-up
 private copy that expires. It is live at [agentcontrolplane.app/demo](https://agentcontrolplane.app/demo/), deployed
 from an attested release candidate. Nothing in the product itself enables it.
 
+The demo is the only thing the maintainers host. To use the register for your own organisation,
+[install it](install.md) in your own AWS account.
+
 The organisation is **Wattlebrook Veterinary Group**, a made-up group of animal hospitals and clinics. Its register
 holds 15 AI use cases at every stage from idea to retired, with approvals signed and waiting, budgets, up to two
 years of monthly figures, and benefits claimed and validated.
@@ -11,6 +14,11 @@ years of monthly figures, and benefits claimed and validated.
 **Everything in it is made up**: the organisation, the people, the figures and the benefits. Nothing describes how a
 real product performs or what it costs. The figures are stored with the source `synthetic-demo`, which the console
 labels. There is no model, no email and no outside call.
+
+One entry, the client enquiry assistant, is linked to an agent in a **simulated AWS account**: two made-up agents
+kept in the visitor's own copy, one of them not in the register. Pausing that entry shows what a real installation
+does with a linked AWS agent. Nothing is read from or switched at AWS, and the "AWS agents" page, the entry and
+every message about it say "simulated". Every other entry is "declared".
 
 A visitor can act as six people (Chief executive, Finance lead, IT lead, Compliance lead, a use-case owner and the
 administrator) and do what each may do: register and assess a use case, import a spreadsheet, ask for and sign an

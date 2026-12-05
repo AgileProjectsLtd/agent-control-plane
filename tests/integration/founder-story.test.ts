@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// One organisation's first weeks, end to end through the HTTP API with the hosted tenancy: a founder signs up,
+// One organisation's first weeks, end to end through the HTTP API on the local harness: a founder signs in,
 // sets the workspace up, invites colleagues, a use case goes from idea to live, figures and a benefit are
 // recorded, the views add up, everything is exported, and the workspace is deleted.
 // In-memory storage and simulated sign-in: this does NOT certify AWS behaviour.

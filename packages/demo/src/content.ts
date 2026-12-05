@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 // The demo's content files (config/demo): a made-up organisation, its people, its use-case cards, the ranges its
 // made-up monthly figures fall in, and what has happened to each use case. Nothing here is read from a real system.
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadConfigDirectory } from '@acp/config';
 import {
+  AWS_AGENT_KEY_REGEX,
+  AWS_AGENT_KINDS,
+  AWS_REGION_REGEX,
   BUILTIN_ROLES,
   DEMO_ROLES,
   EXCEPTION_RULES,
   LIMITS,
+  type AwsAgentKind,
   type BenefitType,
   type BudgetsDocument,
   type BuiltinRole,
@@ -69,6 +73,26 @@ export interface SeedPlan {
   benefits: SeedBenefit[];
 }
 
+/**
+ * A made-up AI agent in the demo's simulated AWS account. One with `useCaseId` is linked to that register entry
+ * by `linkedBy` when the demo is built; one without is found and not in the register.
+ */
+export interface DemoAwsAgent {
+  kind: AwsAgentKind;
+  resourceId: string;
+  name: string;
+  status: string;
+  /** Uses the simulated account reports for any month. */
+  monthlyUses?: number;
+  aliases?: Array<{ id: string; name: string; accepting: boolean }>;
+  useCaseId?: string;
+  linkedBy?: string;
+}
+export interface DemoAwsAgents {
+  region: string;
+  agents: DemoAwsAgent[];
+}
+
 /** Everything the demo is built from. Plain data: the Lambda bundle embeds it as JSON. */
 export interface DemoContent {
   organisation: OrganisationDocument;
@@ -78,6 +102,8 @@ export interface DemoContent {
   profiles: ScenarioProfileDocument[];
   people: Person[];
   seed: SeedPlan;
+  /** The simulated AWS account. Absent: the demo has no connection, and every entry is declared. */
+  awsAgents?: DemoAwsAgents;
 }
 
 export const personaId = (role: string) => `demo-${role}`;
@@ -99,6 +125,7 @@ export function loadDemoContent(dir: string): DemoContent {
     profiles: [...loaded.documents.values()].filter((d) => d.kind === 'ScenarioProfile').map((d) => d.data as unknown as ScenarioProfileDocument),
     people: JSON.parse(readFileSync(join(dir, 'people.json'), 'utf8')) as Person[],
     seed: JSON.parse(readFileSync(join(dir, 'seed.json'), 'utf8')) as SeedPlan,
+    ...(existsSync(join(dir, 'aws-agents.json')) ? { awsAgents: JSON.parse(readFileSync(join(dir, 'aws-agents.json'), 'utf8')) as DemoAwsAgents } : {}),
   };
   const problems = checkDemoContent(content);
   if (problems.length) throw new Error(`invalid demo content: ${problems.join(' | ')}`);
@@ -184,6 +211,26 @@ export function checkDemoContent(c: DemoContent): string[] {
     if (!wholeDays(b.decidedDaysAgo) || b.decidedDaysAgo! > b.createdDaysAgo) bad(`${at}: it must be decided after it is entered`);
     if (b.state === 'realised' && (!wholeDays(b.realisedDaysAgo) || b.realisedDaysAgo! > b.decidedDaysAgo!)) bad(`${at}: it must be confirmed as realised after it is validated`);
     if ((b.state === 'rejected' || b.state === 'correction_requested') && !b.comment) bad(`${at}: say why it was sent back`);
+  }
+  if (c.awsAgents) {
+    const file = 'aws-agents.json';
+    if (!AWS_REGION_REGEX.test(c.awsAgents.region ?? '')) bad(`${file}: region must be an AWS region code`);
+    if (!Array.isArray(c.awsAgents.agents)) bad(`${file}: agents must be a list`);
+    const keys = (c.awsAgents.agents ?? []).map((a) => `${a.kind}:${c.awsAgents!.region}:${a.resourceId}`);
+    for (const d of duplicates(keys)) bad(`${file}: ${d} appears twice`);
+    for (const d of duplicates((c.awsAgents.agents ?? []).flatMap((a) => (a.useCaseId ? [a.useCaseId] : [])))) bad(`${file}: ${d} is linked to two agents`);
+    (c.awsAgents.agents ?? []).forEach((a, i) => {
+      const at = `${file}: agent ${i + 1}`;
+      if (!AWS_AGENT_KINDS.includes(a.kind) || !AWS_AGENT_KEY_REGEX.test(keys[i]!)) bad(`${at} needs a kind and an id AWS could have given it`);
+      if (!a.name?.trim() || !a.status?.trim()) bad(`${at} needs a name and a status`);
+      if (a.monthlyUses !== undefined && (!Number.isInteger(a.monthlyUses) || a.monthlyUses < 0)) bad(`${at}: monthlyUses must be a whole number`);
+      if (a.kind === 'bedrock-agent' && !a.aliases?.length) bad(`${at}: a Bedrock agent needs at least one alias`);
+      if (!a.useCaseId) return;
+      if (!cards.has(a.useCaseId)) bad(`${at}: no use case called ${a.useCaseId}`);
+      if (!people.get(a.linkedBy ?? '')?.roles.some((r) => r === 'cto' || r === 'administrator')) bad(`${at}: it must be linked by the IT lead or an administrator`);
+      const last = c.seed.useCases.find((u) => u.id === a.useCaseId)?.steps.at(-1)?.do;
+      if (last === 'retire') bad(`${at}: ${a.useCaseId} is retired, and a retired use case takes no link`);
+    });
   }
   return problems;
 }

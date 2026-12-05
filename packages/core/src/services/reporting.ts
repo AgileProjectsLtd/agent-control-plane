@@ -7,10 +7,11 @@ import type { AppContext } from '../ports';
 import { invalid, notFound } from '../errors';
 import { utcMonth } from '../ids';
 import { listRange, monthsBefore } from './activity';
+import { notices as agentNotices } from './agents';
 import { listBenefits } from './benefits';
 import { budgetSnapshots } from './budgets';
 import { loadActiveConfig } from './config';
-import { listApprovalRecords, listUseCaseItems, summariseWith } from './registry';
+import { agentsInView, listApprovalRecords, listUseCaseItems, summariseWith } from './registry';
 import { enabledRules, handlesSensitiveData } from './rules';
 
 /** The months a preset covers, inclusive, as of `now`. */
@@ -43,23 +44,27 @@ interface Loaded {
   currency: string;
   /** Display names for series keys. */
   labels: { use_case: Map<string, string>; business_unit: Map<string, string> };
+  /** Use cases linked to an agent in a simulated AWS account (the demo). They are never passed off as connected. */
+  simulatedLinks: number;
 }
 
 async function load(ctx: AppContext, range: { from: string; to: string }): Promise<Loaded> {
   const thisMonth = utcMonth(ctx.clock.now());
-  const [config, items, approvals, recorded, allBenefits] = await Promise.all([
+  const [config, items, approvals, recorded, allBenefits, agents] = await Promise.all([
     loadActiveConfig(ctx),
     listUseCaseItems(ctx),
     listApprovalRecords(ctx),
     // One read covers the period and the current month (budgets always compare with the current month).
     listRange(ctx, range.from < thisMonth ? range.from : thisMonth, range.to > thisMonth ? range.to : thisMonth),
     listBenefits(ctx),
+    agentsInView(ctx),
   ]);
-  const summaries = summariseWith(items, { rules: enabledRules(config.rules), approvals, now: ctx.clock.now() });
+  const summaries = summariseWith(items, { rules: enabledRules(config.rules), approvals, now: ctx.clock.now(), agents });
   const budgets = budgetSnapshots(config.budgets, items, recorded.filter((r) => r.month === thisMonth));
   return {
     currency: config.organisation.currency,
     labels: { use_case: new Map(items.map((u) => [u.useCaseId, u.name])), business_unit: new Map(config.organisation.businessUnits.map((b) => [b.id, b.name])) },
+    simulatedLinks: summaries.filter((u) => u.awsAgent?.simulated).length,
     input: {
       useCases: summaries.map((s) => ({
         useCaseId: s.useCaseId,
@@ -104,7 +109,7 @@ export async function buildDashboard(ctx: AppContext, role: DashboardRole, query
   if (!def) throw notFound('dashboard');
   const preset = presetOf(query.period, def.period);
   const range = presetRange(preset, ctx.clock.now());
-  const { input, currency, labels } = await load(ctx, range);
+  const { input, currency, labels, simulatedLinks } = await load(ctx, range);
   const widgets: DashboardWidgetData[] = def.widgets.map((w) => {
     if (w.type === 'kpi') {
       const v = computeMetric(w.metrics[0]!, input);
@@ -114,7 +119,15 @@ export async function buildDashboard(ctx: AppContext, role: DashboardRole, query
     const alt = series.length === 0 ? `${w.title}: nothing recorded for this period` : `${w.title}: ${series.slice(0, 10).map((s) => `${s.label} — ${s.values.map((v) => describe(v, currency)).join('; ')}`).join(' | ')}`;
     return { type: w.type, title: w.title, metrics: w.metrics, groupBy: w.groupBy, series, alternativeText: alt };
   });
-  const notes: string[] = ['Usage and cost are as recorded by people in this workspace, month by month. Nothing is read from a provider or reconciled to a bill.'];
+  const fromAws = input.activity.filter((r) => r.source === 'aws').length;
+  const simulated = input.activity.some((r) => r.source === 'simulated-aws');
+  const notes: string[] = [
+    fromAws > 0
+      ? `Usage and cost are as recorded month by month. ${fromAws} monthly figure${fromAws === 1 ? '' : 's'} of uses ${fromAws === 1 ? 'was' : 'were'} read from AWS for linked agents; everything else, and all cost, was entered by people. Nothing is reconciled to a bill.`
+      : 'Usage and cost are as recorded by people in this workspace, month by month. Nothing is read from a provider or reconciled to a bill.',
+  ];
+  if (simulated) notes.push('Some figures are simulated AWS readings: nothing was read from AWS.');
+  if (simulatedLinks > 0) notes.push(`Connected coverage counts ${simulatedLinks} use case${simulatedLinks === 1 ? '' : 's'} linked to a simulated AWS agent. Nothing here is connected to a real tool.`);
   const recordedFor = new Set(input.activity.map((r) => r.useCaseId));
   const silent = input.useCases.filter((u) => u.state === 'live' && !recordedFor.has(u.useCaseId)).length;
   if (silent > 0) notes.push(`${silent} live use case${silent === 1 ? ' has' : 's have'} no usage or cost recorded in this period, so totals understate them.`);
@@ -128,6 +141,8 @@ export async function buildDashboard(ctx: AppContext, role: DashboardRole, query
     currency: currency as DashboardResponse['currency'],
     widgets,
     completeness: { benefitDataAvailable: input.benefits.some((b) => b.state === 'validated' || b.state === 'realised'), notes },
+    // The IT lead keeps the register, so their view says what the connection to AWS found that needs a person.
+    ...(role === 'cto' ? { notices: await agentNotices(ctx) } : {}),
     demo: ctx.installation.demo === true,
   };
 }

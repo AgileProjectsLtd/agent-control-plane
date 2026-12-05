@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // LOCAL DEVELOPMENT AND TEST HARNESS ONLY. Runs the real router and handlers in-process on in-memory storage, with
-// the hosted tenancy (many workspaces, membership records decide who sees what). Sign-in is simulated: a request
-// is made "as" one of a few test people. This is not authentication and is never deployed; in AWS identity comes
-// only from the API Gateway authoriser.
+// the same tenancy as an installation (membership records decide who sees what). By default it keeps many test
+// organisations side by side, which an installation never does; `adminEmail` makes it behave as an installation
+// (one organisation, set up by that address, joined by invitation). Sign-in is simulated: a request is made "as"
+// one of a few test people. This is not authentication and is never deployed; in AWS identity comes only from
+// the API Gateway authoriser.
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WORKSPACE_HEADER } from '@acp/contracts';
-import { createLocalContext, createRouter, handlers, hostedTenancy, type Clock, type HttpRequest, type HttpResponse, type LocalContext, type VerifiedClaims } from '@acp/core';
+import { createLocalContext, createRouter, handlers, hostedTenancy, type AgentConnector, type Clock, type HttpRequest, type HttpResponse, type LocalContext, type VerifiedClaims } from '@acp/core';
 
 export const REPO_ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..', '..');
 /** The made-up organisation used by the interactive demo and by `--demo` (see config/demo/README.md). */
@@ -17,7 +19,7 @@ export interface LocalPerson {
   userId: string;
   displayName: string;
   email: string;
-  /** False stands for someone who signed up and has not confirmed their address yet. */
+  /** False stands for an account whose address the sign-in service has not verified. */
   emailVerified: boolean;
   title?: string;
   /** What this person is useful for when trying things out. */
@@ -30,6 +32,15 @@ export const LOCAL_PEOPLE: LocalPerson[] = [
   { userId: 'sam', displayName: 'Sam Rivera', email: 'sam@example.org', emailVerified: true, note: 'No workspace yet: invite sam@example.org, then accept as Sam.' },
   { userId: 'jordan', displayName: 'Jordan Lee', email: 'jordan@example.org', emailVerified: true, note: 'No workspace yet.' },
   { userId: 'casey', displayName: 'Casey Wright', email: 'casey@example.org', emailVerified: false, note: 'Address not confirmed: cannot create a workspace or accept an invitation.' },
+];
+
+/** The same four people when the server behaves as an installation: Alex is the administrator named at install. */
+export const INSTALLED_ADMIN = 'alex@example.org';
+export const INSTALLED_PEOPLE: LocalPerson[] = [
+  { userId: 'alex', displayName: 'Alex Morgan', email: INSTALLED_ADMIN, emailVerified: true, note: 'Named as the first administrator at install: sets the organisation up.' },
+  { userId: 'sam', displayName: 'Sam Rivera', email: 'sam@example.org', emailVerified: true, note: 'Not invited yet: invite sam@example.org as Alex, then accept as Sam.' },
+  { userId: 'jordan', displayName: 'Jordan Lee', email: 'jordan@example.org', emailVerified: true, note: 'Has an account and no invitation: can do nothing.' },
+  { userId: 'casey', displayName: 'Casey Wright', email: 'casey@example.org', emailVerified: false, note: 'Address not verified: cannot accept an invitation.' },
 ];
 
 export interface ApiResult<T = any> {
@@ -59,8 +70,9 @@ export interface Harness {
   as(userId: string, workspaceId?: string): Api;
 }
 
-export function createHarness(opts: { clock?: Clock; people?: LocalPerson[] } = {}): Harness {
-  const root = createLocalContext({ clock: opts.clock });
+export function createHarness(opts: { clock?: Clock; people?: LocalPerson[]; adminEmail?: string; /** A simulated connection to AWS agents. */ agents?: AgentConnector } = {}): Harness {
+  const root = createLocalContext({ clock: opts.clock, installation: opts.adminEmail ? { singleOrganisation: { adminEmail: opts.adminEmail } } : {} });
+  if (opts.agents) root.agents = opts.agents;
   const handle = createRouter(root, { handlers, tenancy: hostedTenancy() });
   const people = new Map<string, LocalPerson>();
   const addPerson = (p: LocalPerson): LocalPerson => {
@@ -70,7 +82,7 @@ export function createHarness(opts: { clock?: Clock; people?: LocalPerson[] } = 
     root.directory.add(person.userId, person.email, person.emailVerified);
     return person;
   };
-  for (const p of opts.people ?? LOCAL_PEOPLE) addPerson(p);
+  for (const p of opts.people ?? (opts.adminEmail ? INSTALLED_PEOPLE : LOCAL_PEOPLE)) addPerson(p);
   const claimsFor = (userId: string): VerifiedClaims | undefined => {
     const p = people.get(userId);
     return p ? { sub: p.userId, username: p.userId, email: p.email, token_use: 'access' } : undefined;

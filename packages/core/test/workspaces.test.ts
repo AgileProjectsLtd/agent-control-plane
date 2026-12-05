@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Creating a workspace, what the signed-in person sees, the setup checklist and the operator's controls.
+// Creating a workspace, what the signed-in person sees, the setup checklist and the controls kept outside the API.
 import { describe, expect, it } from 'vitest';
 import { FOUNDER_ROLES, LIMITS, SETUP_STEPS, WORKSPACE_ID_REGEX } from '@acp/contracts';
 import * as workspaces from '../src/services/workspaces';
@@ -121,7 +121,7 @@ describe('creating a workspace', () => {
       if (ops.some((op) => op.type === 'put' && op.item.sk === 'META' && op.item.pk.startsWith('WORKSPACE#'))) throw new StoreUnavailableError();
       return transact.call(w.root.store, ops);
     };
-    // The hosted API function has no permission to delete from the config, ledger or audit tables.
+    // The API function has no permission to delete from the config, ledger or audit tables.
     w.root.store.delete = async (table, ...rest) => {
       if (table !== 'registry') throw new Error('AccessDenied');
       return del(table, ...rest);

@@ -19,8 +19,9 @@ const TOGGLES = [
 ] as const;
 
 /** What needs someone's attention on a use case, as short labels. */
-export function attention(u: Pick<UseCaseSummary, 'flags' | 'reviewDue' | 'approval' | 'state' | 'approvalCurrent'>): string[] {
+export function attention(u: Pick<UseCaseSummary, 'flags' | 'reviewDue' | 'approval' | 'state' | 'approvalCurrent' | 'awsAgent'>): string[] {
   const out: string[] = [];
+  if (u.awsAgent?.problem) out.push(u.awsAgent.problem.code === 'agent_missing' ? 'Its AWS agent is gone' : 'Does not match AWS');
   const open = u.flags.filter((f) => !f.exception).length;
   if (open) out.push(open === 1 ? 'Flagged by a rule' : `Flagged by ${open} rules`);
   if (u.approval === 'pending') out.push('Awaiting approval');

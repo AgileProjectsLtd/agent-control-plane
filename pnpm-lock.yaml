@@ -97,10 +97,22 @@ importers:
       '@acp/core':
         specifier: workspace:*
         version: link:../core
+      '@aws-sdk/client-bedrock-agent':
+        specifier: 3.1183.0
+        version: 3.1183.0
+      '@aws-sdk/client-bedrock-agentcore-control':
+        specifier: 3.1183.0
+        version: 3.1183.0
+      '@aws-sdk/client-cloudwatch':
+        specifier: 3.1183.0
+        version: 3.1183.0
       '@aws-sdk/client-cognito-identity-provider':
         specifier: 3.1183.0
         version: 3.1183.0
       '@aws-sdk/client-dynamodb':
+        specifier: 3.1183.0
+        version: 3.1183.0
+      '@aws-sdk/client-lambda':
         specifier: 3.1183.0
         version: 3.1183.0
       '@aws-sdk/client-s3':
@@ -194,7 +206,16 @@ importers:
       '@aws-sdk/client-cloudformation':
         specifier: 3.1183.0
         version: 3.1183.0
+      '@aws-sdk/client-cognito-identity-provider':
+        specifier: 3.1183.0
+        version: 3.1183.0
+      '@aws-sdk/client-dynamodb':
+        specifier: 3.1183.0
+        version: 3.1183.0
       '@aws-sdk/client-lambda':
+        specifier: 3.1183.0
+        version: 3.1183.0
+      '@aws-sdk/client-s3':
         specifier: 3.1183.0
         version: 3.1183.0
       '@aws-sdk/client-sts':
@@ -273,8 +294,20 @@ packages:
     resolution: {integrity: sha512-J2L1/AdkQOyAEt440r+U4vdh3UcyDk+ybwGd0hWLTNCbS+t2TykGcp3/tNK2H8zHjIzsrsF2B/5YiGCt5tl5yA==}
     engines: {node: '>=20.0.0'}
 
+  '@aws-sdk/client-bedrock-agent@3.1183.0':
+    resolution: {integrity: sha512-gbQNnhkiMJYE2/Rcy7VWv0kosg4zeNs1sC72xx7HT5NBIjf5d7wURpcesSczRR32wJ8jg4Ypap7IzTnuURs1vA==}
+    engines: {node: '>=20.0.0'}
+
+  '@aws-sdk/client-bedrock-agentcore-control@3.1183.0':
+    resolution: {integrity: sha512-WihJjsfjhYxeXEkAlSYj+MktciHyuNQy0oYB/ajyju++cliYXG7DusqdohYB9ymYYfDWUooRs28qLOsNbBHHGw==}
+    engines: {node: '>=20.0.0'}
+
   '@aws-sdk/client-cloudformation@3.1183.0':
     resolution: {integrity: sha512-TD1JWxc3yAKm0ilA9dySrV02DsSZQmSOW3XPYHSTA/arZr4FQFbewrFoa4efN4I2rG3RZaCjdsqL5qcROQr5Sw==}
+    engines: {node: '>=20.0.0'}
+
+  '@aws-sdk/client-cloudwatch@3.1183.0':
+    resolution: {integrity: sha512-lvpsCMe4YA7V1FEeRlFndM4ZKtuUUGotQ+DGXgHj/bxxYjTq7h/B+M/eOM2f3iImf7pkAhRFJ9qhlqrNn+ilAg==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/client-cognito-identity-provider@3.1183.0':
@@ -778,6 +811,10 @@ packages:
     resolution: {integrity: sha512-h8BdMUrUBhMhMaeK7QqAdINRZezCGuYOCpcOZZ1ewxbHST9rdTd09xwNpvLTYfzDRehxQiReK4SKbdYZxBA+ew==}
     engines: {node: '>=18.0.0'}
 
+  '@smithy/middleware-compression@4.6.2':
+    resolution: {integrity: sha512-Q9d+luiRjyHT6kCL/9NyGpdZJgodh4vtvfHC6H8SqoVKrV2k9RoyI9/IloVfdCYks3/2DIi7BsYYLcda5KZS0A==}
+    engines: {node: '>=18.0.0'}
+
   '@smithy/node-http-handler@4.14.2':
     resolution: {integrity: sha512-i1uORV1v3qBqP43ayRKzIdm1q5x14tf8N4Dd06/QUX1Szm6VxHMrTsu20X5E63UFsaNZCRjI4SXG0jDmqYa+3w==}
     engines: {node: '>=18.0.0'}
@@ -1153,6 +1190,9 @@ packages:
     peerDependenciesMeta:
       picomatch:
         optional: true
+
+  fflate@0.8.3:
+    resolution: {integrity: sha512-tbZNuJrLwGUp3zshBtdy4W+ORxZuIh8a5ilyIEQDC5rY1f3U20JMry0Ll3WBzU58EZKsEuJFXhb5gwv8CsPvgA==}
 
   file-entry-cache@11.1.5:
     resolution: {integrity: sha512-+PFTHITI08JIGhnNpGNI8T8inUpgZfk3GNEqfT9R2zZV2iFXg3CvqzSl/uEhs7TSGujYRELEANyDvS8Fj7+S7Q==}
@@ -1719,6 +1759,28 @@ snapshots:
       '@smithy/types': 4.20.0
       tslib: 2.9.1
 
+  '@aws-sdk/client-bedrock-agent@3.1183.0':
+    dependencies:
+      '@aws-sdk/core': 3.981.2
+      '@aws-sdk/credential-provider-node': 3.972.100
+      '@aws-sdk/types': 3.975.1
+      '@smithy/core': 3.41.1
+      '@smithy/fetch-http-handler': 5.8.1
+      '@smithy/node-http-handler': 4.14.2
+      '@smithy/types': 4.20.0
+      tslib: 2.9.1
+
+  '@aws-sdk/client-bedrock-agentcore-control@3.1183.0':
+    dependencies:
+      '@aws-sdk/core': 3.981.2
+      '@aws-sdk/credential-provider-node': 3.972.100
+      '@aws-sdk/types': 3.975.1
+      '@smithy/core': 3.41.1
+      '@smithy/fetch-http-handler': 5.8.1
+      '@smithy/node-http-handler': 4.14.2
+      '@smithy/types': 4.20.0
+      tslib: 2.9.1
+
   '@aws-sdk/client-cloudformation@3.1183.0':
     dependencies:
       '@aws-sdk/core': 3.981.2
@@ -1726,6 +1788,18 @@ snapshots:
       '@aws-sdk/types': 3.975.1
       '@smithy/core': 3.41.1
       '@smithy/fetch-http-handler': 5.8.1
+      '@smithy/node-http-handler': 4.14.2
+      '@smithy/types': 4.20.0
+      tslib: 2.9.1
+
+  '@aws-sdk/client-cloudwatch@3.1183.0':
+    dependencies:
+      '@aws-sdk/core': 3.981.2
+      '@aws-sdk/credential-provider-node': 3.972.100
+      '@aws-sdk/types': 3.975.1
+      '@smithy/core': 3.41.1
+      '@smithy/fetch-http-handler': 5.8.1
+      '@smithy/middleware-compression': 4.6.2
       '@smithy/node-http-handler': 4.14.2
       '@smithy/types': 4.20.0
       tslib: 2.9.1
@@ -2246,6 +2320,13 @@ snapshots:
       '@smithy/types': 4.20.0
       tslib: 2.9.1
 
+  '@smithy/middleware-compression@4.6.2':
+    dependencies:
+      '@smithy/core': 3.41.1
+      '@smithy/types': 4.20.0
+      fflate: 0.8.3
+      tslib: 2.9.1
+
   '@smithy/node-http-handler@4.14.2':
     dependencies:
       '@smithy/core': 3.41.1
@@ -2662,6 +2743,8 @@ snapshots:
   fdir@6.5.0(picomatch@4.0.7):
     optionalDependencies:
       picomatch: 4.0.7
+
+  fflate@0.8.3: {}
 
   file-entry-cache@11.1.5:
     dependencies:

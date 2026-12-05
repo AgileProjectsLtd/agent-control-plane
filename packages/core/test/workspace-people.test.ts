@@ -160,7 +160,7 @@ describe('invitations', () => {
     w.person('mallory');
     expect((await w.as('mallory').post(path)).status).toBe(404);
     expect((await w.as('mallory').post(`/api/v1/invitations/${inv.invitationId}/decline`)).status).toBe(404);
-    // Someone who typed the invited address at sign-up but has not proved they own it.
+    // Someone whose account has the invited address but who has not proved they own it.
     w.person('squatter', { email: 'cat@example.org', verified: false });
     const squat = await w.as('squatter').post(path);
     expect(squat.status).toBe(403);

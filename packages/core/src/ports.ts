@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Ports to external systems. AWS implementations live in @acp/aws-adapters;
 // in-memory/simulated implementations live in ./adapters and are labelled as such.
+import type { AgentSwitchState, AwsAgentKind } from '@acp/contracts';
 import type { Clock } from './ids';
 import type { TableStore } from './store';
 
@@ -19,10 +20,90 @@ export interface DirectoryUser {
   emailVerified: boolean;
   enabled: boolean;
 }
-/** The sign-in service's record of a person. Read-only: people sign themselves up. */
+/**
+ * What the sign-in service did for an address: `created` an account and emailed a temporary password, `resent`
+ * that email to an account nobody has signed in to yet, or found that one `exists` and is in use (no email).
+ */
+export type AccountOutcome = 'created' | 'resent' | 'exists';
+/** The sign-in service's record of a person. Nobody can make their own account: one is made when they are invited. */
 export interface IdentityDirectory {
   readonly simulated: boolean;
   getUser(userId: string): Promise<DirectoryUser | undefined>;
+  /** Makes sure `email` has an account to sign in with. The sign-in service, not the product, sends the email. */
+  ensureAccount(email: string): Promise<AccountOutcome>;
+}
+
+// ---------------- AI agents at a provider ----------------
+
+/** Names one agent at the provider. */
+export interface AgentRef {
+  kind: AwsAgentKind;
+  region: string;
+  resourceId: string;
+  arn: string;
+}
+export interface FoundAgent extends AgentRef {
+  name: string;
+  /** Its status in the provider's own words. */
+  status: string;
+  /** True when this installation holds permission to switch this agent off and on. */
+  canSwitch: boolean;
+}
+export interface AgentListing {
+  agents: FoundAgent[];
+  /** Regions or kinds that could not be read. A listing with errors is incomplete, and is never treated as "nothing there". */
+  errors: Array<{ region: string; kind: AwsAgentKind; message: string }>;
+}
+/** Whether an agent takes new requests, as the provider reports it now. */
+export interface AgentReading {
+  state: AgentSwitchState;
+  /** One plain sentence saying what was found. */
+  detail: string;
+}
+/** What a switch-off changed, so that switching on puts back only that. */
+export interface AgentRestore {
+  /** Bedrock agent: the aliases that accepted requests before they were switched off. */
+  aliasIds?: string[];
+  /** AgentCore runtime: true when the switch-off added its statement to the runtime's resource-based policy. */
+  statement?: boolean;
+}
+export interface AgentSwitchResult extends AgentReading {
+  /** Switch-off only: what it changed. */
+  restore?: AgentRestore;
+  /** What could not be done, one plain sentence each. Empty when everything asked for was done. */
+  failures: string[];
+}
+
+export type AgentConnectorErrorCode = 'access_denied' | 'not_found' | 'read_only' | 'unavailable' | 'invalid';
+/** A call to the provider that failed as a whole. The message is safe to show and to keep in the audit trail. */
+export class AgentConnectorError extends Error {
+  constructor(readonly code: AgentConnectorErrorCode, message: string) {
+    super(message);
+    this.name = 'AgentConnectorError';
+  }
+}
+
+/**
+ * A connection to the place AI agents run. It finds them, reads how much they were used and switches them off
+ * and on. It never runs, invokes, creates, changes or deletes an agent, and never sees a prompt or an answer.
+ * One provider is implemented (AWS, in @acp/aws-adapters); a simulated one stands in for it in tests and the demo.
+ */
+export interface AgentConnector {
+  /** True for the simulated connector: nothing it reports is evidence from a provider. */
+  readonly simulated: boolean;
+  /** `read-only`: switchOff and switchOn always fail with `read_only`. */
+  readonly mode: 'full' | 'read-only';
+  readonly regions: readonly string[];
+  /** Set when switching is limited to agents carrying this tag. */
+  readonly switchTag?: { key: string; value: string };
+  list(): Promise<AgentListing>;
+  /** Uses in one UTC calendar month (YYYY-MM) for each agent. `null`: the provider has no figure for it. */
+  readUsage(agents: AgentRef[], month: string): Promise<Array<{ arn: string; uses: number | null }>>;
+  readState(agent: AgentRef): Promise<AgentReading>;
+  /** Makes the agent refuse new requests, then reads its state back. Never reports `off` unless the provider did. */
+  switchOff(agent: AgentRef): Promise<AgentSwitchResult>;
+  /** Undoes a switch-off: only what `restore` says was changed. Then reads the state back. */
+  switchOn(agent: AgentRef, restore?: AgentRestore): Promise<AgentSwitchResult>;
 }
 
 export interface Logger {
@@ -40,8 +121,14 @@ export interface InstallationInfo {
   version: string;
   /** True only for the local server; never true in AWS. */
   local: boolean;
-  /** True only for the synthetic demo (never the hosted service). */
+  /** True only for the synthetic demo (never an installation). */
   demo?: boolean;
+  /**
+   * Set by every installation: it holds one organisation, and only this address (named when it was installed)
+   * may set that organisation up. Everyone else joins by invitation. Not set by the demo, the local test
+   * harness or unit tests, which keep many workspaces side by side.
+   */
+  singleOrganisation?: { adminEmail: string };
   /** Exact source commit of this build, when known (ACP_SOURCE_COMMIT). */
   sourceCommit?: string;
 }
@@ -57,6 +144,8 @@ export interface AppContext {
   log: Logger;
   installation: InstallationInfo;
   directory?: IdentityDirectory;
+  /** The connection to AI agents in the installation's own AWS account. Absent when installed without one. */
+  agents?: AgentConnector;
   workspace?: { workspaceId: string; name: string };
 }
 

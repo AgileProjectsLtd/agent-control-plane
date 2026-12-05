@@ -4,16 +4,19 @@
 import { describe, expect, it } from 'vitest';
 import type { ApprovalRecord, BenefitRecord } from '@acp/contracts';
 import { ApiError } from '../src/api';
-import { budgetTone, figuresOf, monthBody } from '../src/components/ActivityPanel';
+import { budgetTone, figuresOf, monthBody, readFromAws, sourceText } from '../src/components/ActivityPanel';
 import { waitingForMe, requestTitle } from '../src/components/ApprovalCard';
 import { benefitBody, benefitFormFrom, benefitWorth, emptyBenefit, newReference } from '../src/components/BenefitPanel';
 import { problemText } from '../src/errors';
 import { groupApprovals } from '../src/pages/Approvals';
+import { connectionSummary, lastCheckSummary } from '../src/pages/AwsAgents';
 import { reasonText } from '../src/pages/Audit';
 import { limitFrom } from '../src/pages/CostValue';
 import { wideWidgets } from '../src/pages/Overview';
 import { organisationBody, unitReference } from '../src/pages/Settings';
-import { nextAction, stepIndex } from '../src/pages/UseCaseDetail';
+import { nextAction, pauseEffect, stepIndex } from '../src/pages/UseCaseDetail';
+import { prefillFromAgent } from '../src/pages/UseCaseForm';
+import { coverageHelp, coverageLabel } from '../src/words';
 import { attention } from '../src/pages/UseCases';
 
 describe('the next sensible step for a use case', () => {
@@ -61,6 +64,73 @@ describe('the next sensible step for a use case', () => {
   });
 });
 
+describe('a use case linked to an agent in the AWS account', () => {
+  const link = (over: object = {}) => ({ agentKey: 'agentcore-runtime:us-east-1:enquiries-Ab12Cd34Ef', kind: 'agentcore-runtime', region: 'us-east-1', resourceId: 'enquiries-Ab12Cd34Ef', arn: 'arn:aws:bedrock-agentcore:us-east-1:111111111111:runtime/enquiries-Ab12Cd34Ef', name: 'enquiries', linkedAt: '', linkedBy: 'cto', canSwitch: true, wanted: 'on', reported: 'on', simulated: false, ...over }) as never;
+
+  it('says before a pause what will be switched off, and what switching off does not stop', () => {
+    const e = pauseEffect({ coverage: 'enforced', awsAgent: link() });
+    expect(e.before).toMatch(/switches the linked AWS agent “enquiries” off/);
+    expect(e.before).toMatch(/AWS refuses new requests/);
+    expect(e.before).toMatch(/Work already under way may finish/);
+    expect(e.before).toMatch(/code that calls a model directly.*is not stopped/);
+    expect(e.before).not.toMatch(/Simulated/);
+  });
+
+  it('says it is switched off only when AWS reported so, and never when AWS does not match', () => {
+    expect(pauseEffect({ coverage: 'enforced', awsAgent: link({ wanted: 'off', reported: 'off' }) }).after).toMatch(/AWS reports it is refusing requests/);
+    for (const reported of ['on', 'partly_off', 'unknown']) expect(pauseEffect({ coverage: 'enforced', awsAgent: link({ wanted: 'off', reported }) }).after).not.toMatch(/is switched off/);
+    const failed = pauseEffect({ coverage: 'enforced', awsAgent: link({ wanted: 'off', reported: 'off', problem: { code: 'not_applied', message: 'x', at: '' } }) }).after;
+    expect(failed).toMatch(/^Paused here, but AWS does not match/);
+  });
+
+  it('says a pause is only a record when this installation may not switch the agent, or there is no link', () => {
+    const readOnly = pauseEffect({ coverage: 'connected', awsAgent: link({ canSwitch: false }) });
+    expect(readOnly.before).toMatch(/may not switch the linked AWS agent “enquiries” off: do that at AWS/);
+    expect(readOnly.after).toMatch(/has to be done at AWS/);
+    const none = pauseEffect({ coverage: 'declared' });
+    expect(none.before).toMatch(/It does not switch the tool off/);
+    expect(none.after).toMatch(/has not been switched off/);
+  });
+
+  it('never words a link to the simulated account as a real connection', () => {
+    const sim = { coverage: 'enforced' as const, awsAgent: link({ simulated: true, wanted: 'off', reported: 'off' }) };
+    expect(coverageLabel(sim)).toBe('Enforced (simulated)');
+    expect(coverageHelp(sim)).toMatch(/a simulated AWS account.*Nothing real is read or switched\.$/);
+    expect(pauseEffect(sim).before).toMatch(/Simulated: no real AWS agent is switched/);
+    expect(pauseEffect(sim).after).toMatch(/Simulated: no real AWS agent is switched/);
+    expect(coverageLabel({ coverage: 'enforced', awsAgent: link() })).toBe('Enforced');
+    expect(coverageLabel({ coverage: 'declared' })).toBe('Declared');
+    expect(coverageHelp({ coverage: 'declared' })).toMatch(/not connected to the tool/);
+  });
+
+  it('puts what does not match AWS first among the things an entry needs', () => {
+    const base = { flags: [], reviewDue: true, approval: 'approved', state: 'paused', approvalCurrent: true };
+    expect(attention({ ...base, awsAgent: link({ problem: { code: 'not_applied', message: 'x', at: '' } }) } as never)).toEqual(['Does not match AWS', 'Due for review']);
+    expect(attention({ ...base, awsAgent: link({ problem: { code: 'agent_missing', message: 'x', at: '' } }) } as never)).toEqual(['Its AWS agent is gone', 'Due for review']);
+    expect(attention({ ...base, awsAgent: link() } as never)).toEqual(['Due for review']);
+  });
+
+  it('fills in what AWS knows about a found agent and leaves the rest to a person', () => {
+    expect(prefillFromAgent({ name: 'after-hours-triage', kind: 'bedrock-agent', region: 'eu-west-2' })).toEqual({ stage: 'in_use', name: 'after-hours-triage', type: 'agent', provider: 'Amazon Web Services', product: 'Amazon Bedrock agent (eu-west-2)' });
+    const filled = prefillFromAgent({ name: 'x', kind: 'agentcore-runtime', region: 'us-east-1' });
+    for (const k of ['ownerName', 'ownerEmail', 'purpose', 'risk', 'businessUnitId', 'dataCategories']) expect(filled).not.toHaveProperty(k);
+  });
+
+  it('describes what the connection may do, in words that match the install option', () => {
+    expect(connectionSummary({ mode: 'off', regions: [] })).toBe('This installation has no connection to AWS agents.');
+    expect(connectionSummary({ mode: 'read-only', regions: ['eu-west-2'] })).toMatch(/^Looks in eu-west-2\..*no permission to switch one off\.$/);
+    expect(connectionSummary({ mode: 'full', regions: ['eu-west-2', 'us-east-1'] })).toMatch(/^Looks in eu-west-2, us-east-1\..*switches them off and on/);
+    expect(connectionSummary({ mode: 'full', regions: ['eu-west-2'], switchTag: { key: 'acp', value: 'managed' } })).toMatch(/switches those tagged acp=managed off and on/);
+  });
+
+  it('says when AWS was last looked at and by whom', () => {
+    const name = (id: string | undefined) => (id === 'cto' ? 'Priya Raman' : 'someone');
+    expect(lastCheckSummary(undefined, name)).toBe('AWS has not been looked at yet.');
+    expect(lastCheckSummary({ at: '2026-12-01T03:00:00.000Z', by: 'aws-connection', complete: true, errors: [] }, name)).toMatch(/^Last looked at .* by the daily check\.$/);
+    expect(lastCheckSummary({ at: '2026-12-01T09:30:00.000Z', by: 'cto', complete: true, errors: [] }, name)).toMatch(/by Priya Raman\.$/);
+  });
+});
+
 describe('whose turn an approval request is', () => {
   const request = (over: Partial<ApprovalRecord>): ApprovalRecord => ({ approvalId: 'apr_1', useCaseId: 'u', useCaseName: 'Triage notes', kind: 'use_case', state: 'pending', requestedBy: 'u-owner', requestedAt: '2026-11-02T10:00:00Z', signoffs: [{ role: 'cto' }, { role: 'compliance' }], cardHash: 'h', ...over });
 
@@ -98,8 +168,31 @@ describe('a month’s usage and cost', () => {
     expect(monthBody({ uses: '1,200', activeUsers: '40', cost: '1050.50', note: ' Microsoft invoice 1042 ' })).toEqual({ body: { uses: 1200, activeUsers: 40, costMicros: 1_050_500_000, note: 'Microsoft invoice 1042', source: 'manual' } });
   });
 
-  it('treats empty boxes as nothing recorded, and people as unknown rather than zero', () => {
-    expect(monthBody({ uses: '', activeUsers: '', cost: '', note: '' })).toEqual({ body: { uses: 0, activeUsers: null, costMicros: 0, source: 'manual' } });
+  it('treats empty boxes as nothing recorded: no cost, people unknown, and times used left to whatever AWS reported', () => {
+    // An empty “Times used” is sent as blank, not zero: for an entry linked to an AWS agent the reading is kept.
+    expect(monthBody({ uses: '', activeUsers: '', cost: '', note: '' })).toEqual({ body: { uses: null, activeUsers: null, costMicros: 0, source: 'manual' } });
+    expect(monthBody({ uses: '0', activeUsers: '', cost: '', note: '' })).toEqual({ body: { uses: 0, activeUsers: null, costMicros: 0, source: 'manual' } });
+  });
+
+  it('leaves the box empty for a figure read from AWS, so saving the cost does not turn the reading into a typed figure', () => {
+    const read = { useCaseId: 'u', month: '2026-11', uses: 480, awsUses: 480, activeUsers: null, costMicros: 0, source: 'aws' as const, note: 'Uses read from Amazon CloudWatch. Cost is not read: enter it.', recordedBy: 'aws-connection', recordedAt: '', version: 1 };
+    expect(readFromAws(read)).toBe(true);
+    expect(figuresOf(read)).toMatchObject({ uses: '', cost: '' });
+    expect(readFromAws({ source: 'manual' })).toBe(false);
+    expect(readFromAws(undefined)).toBe(false);
+  });
+
+  it('says where each month’s figures came from, and shows what AWS reported beside a figure a person typed', () => {
+    const r = (over: object) => ({ source: 'manual' as const, uses: 500, ...over });
+    expect(sourceText(r({ source: 'aws', uses: 480, awsUses: 480, note: 'Uses read from Amazon CloudWatch. Cost is not read: enter it.' }))).toBe('Times used read from AWS');
+    expect(sourceText(r({ source: 'aws', uses: 480, awsUses: 480, note: 'Invoice 1042' }))).toBe('Times used read from AWS; Invoice 1042');
+    expect(sourceText(r({ awsUses: 480, note: 'Counted from the helpdesk log' }))).toBe('Counted from the helpdesk log · AWS reports 480');
+    expect(sourceText(r({ awsUses: 500 }))).toBe('Typed in');
+    expect(sourceText(r({ source: 'import' }))).toBe('Imported');
+    // The demo and the local server: a reading from the simulated account is never worded as one from AWS.
+    expect(sourceText(r({ source: 'simulated-aws', uses: 11240, awsUses: 11240, note: 'Simulated reading: nothing was read from AWS' }))).toBe('Times used from the simulated AWS account (made up)');
+    expect(sourceText(r({ source: 'synthetic-demo', uses: 9000, awsUses: 11240 }), true)).toBe('Made-up example figure · Simulated AWS reports 11,240');
+    expect(sourceText(r({ source: 'synthetic-demo' }))).toBe('Made-up example figure');
   });
 
   it('refuses figures that are not numbers, in plain words', () => {
@@ -202,7 +295,7 @@ describe('what went wrong, in words for the person in front of the screen', () =
     for (const t of texts) expect(t).not.toMatch(/req-|usecases\.|TypeError|forbidden|internal_error|Failed to fetch/);
     expect(texts[0]).toMatch(/Your role does not allow this/);
     expect(texts[3]).toBe('Use case not found. It may have been removed.');
-    expect(texts[4]).toMatch(/Could not reach the service/);
+    expect(texts[4]).toMatch(/Could not reach the register/);
   });
 
   it('lists each thing to put right when the server found several', () => {

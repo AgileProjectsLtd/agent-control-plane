@@ -10,6 +10,6 @@ labels: bug
 
 **What you expected**
 
-**Steps to reproduce** (use synthetic data; never paste credentials, account IDs, prompts or customer data)
+**Steps to reproduce** (use synthetic data; never paste credentials, account IDs, prompts or your organisation's records)
 
-**Environment** (local demo or AWS; region; Node version)
+**Environment** (the public demo, the local server, or your own installation; region; Node version; where you ran the installer)

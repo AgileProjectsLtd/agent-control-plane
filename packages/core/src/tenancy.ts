@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// Tenancy for the hosted service: many workspaces in shared storage, each person a member of some of them.
+// Tenancy by membership record: a person reaches a workspace only as a member of it. An installation in an
+// organisation's AWS account holds one workspace; the demo and the local server hold several, kept apart.
 import { WORKSPACE_ID_REGEX } from '@acp/contracts';
 import type { Tenancy } from './http';
 import { userIdOf } from './rbac';

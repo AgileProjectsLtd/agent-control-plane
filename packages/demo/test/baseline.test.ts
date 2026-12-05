@@ -7,6 +7,7 @@ import {
   InMemoryBlobStore,
   InMemoryTableStore,
   activityService,
+  agentService,
   approvalService,
   benefitService,
   budgetService,
@@ -18,12 +19,12 @@ import {
   workspaceService,
   type AppContext,
 } from '@acp/core';
-import { DemoDirectory, SYNTHETIC_ACTOR, buildBaseline, cloneBaseline, demoInstallation, profileMonths, syntheticMonth, type Baseline } from '../src/index';
+import { DemoDirectory, SYNTHETIC_ACTOR, buildBaseline, cloneBaseline, demoInstallation, profileMonths, simulatedConnection, syntheticMonth, type Baseline } from '../src/index';
 import { RELEASE, START, content } from './helpers';
 
 async function world(asOf = START) {
   const baseline = await buildBaseline(content(), RELEASE, new Date(asOf));
-  const root: AppContext = { store: new InMemoryTableStore(), blobs: new InMemoryBlobStore(), clock: { now: () => new Date(asOf) }, log: silentLogger, installation: demoInstallation(RELEASE), directory: new DemoDirectory(content().people) };
+  const root: AppContext = { store: new InMemoryTableStore(), blobs: new InMemoryBlobStore(), clock: { now: () => new Date(asOf) }, log: silentLogger, installation: demoInstallation(RELEASE), directory: new DemoDirectory(content().people), agents: simulatedConnection(new InMemoryTableStore(), content().awsAgents) };
   await cloneBaseline(baseline, root);
   const record = (await workspaceService.getWorkspace(root, baseline.workspaceId))!;
   return { baseline, root, record, ctx: workspaceService.workspaceContext(root, record) };
@@ -63,7 +64,10 @@ describe('the built demo workspace', () => {
       const stored = await registryService.loadCard(w.ctx, card.id, item.cardRevision, item.cardHash);
       expect(stored.card, card.id).toMatchObject({ name: card.name, type: card.type, provider: card.provider, risk: card.risk, purpose: card.purpose, dataCategories: card.dataCategories });
       expect(stored.notes).toBe(notes);
-      expect(uc(card.id).coverage).toBe('declared');
+      // Nothing in the demo is connected to a real tool. One entry is linked to an agent in a simulated AWS account.
+      const simulated = content().awsAgents?.agents.some((x) => x.useCaseId === card.id) ?? false;
+      expect(uc(card.id).coverage, card.id).toBe(simulated ? 'enforced' : 'declared');
+      expect(uc(card.id).awsAgent?.simulated, card.id).toBe(simulated ? true : undefined);
     }
   });
 
@@ -228,6 +232,26 @@ describe('the built demo workspace', () => {
       expect(kpi('flagged_use_cases')).toBe(3);
       expect(kpi('use_cases_missing_owner')).toBe(1);
     }
+  });
+
+  it('links one entry to an agent in a simulated AWS account, labelled simulated, and finds one nobody listed', async () => {
+    const view = await agentService.agentsView(w.ctx);
+    expect(view).toMatchObject({ mode: 'full', simulated: true, regions: ['us-east-1'], counts: { found: 2, unregistered: 1, problems: 0 } });
+    expect(view.lastCheck).toMatchObject({ by: 'aws-connection', complete: true, errors: [] });
+    expect(view.agents.map((a) => [a.name, a.kind, a.useCase?.useCaseId])).toEqual(expect.arrayContaining([
+      ['client_enquiries', 'agentcore-runtime', 'client-enquiry-assistant'],
+      ['after-hours-triage-trial', 'bedrock-agent', undefined],
+    ]));
+    // Only the linked entry is more than declared, and its link says it is a simulation.
+    const linked = uc('client-enquiry-assistant');
+    expect(linked).toMatchObject({ coverage: 'enforced', awsAgent: { simulated: true, wanted: 'on', reported: 'on', canSwitch: true, linkedBy: 'demo-cto' } });
+    expect(linked.awsAgent!.problem).toBeUndefined();
+    for (const u of useCases.values()) if (u.useCaseId !== linked.useCaseId) expect([u.coverage, u.awsAgent], u.useCaseId).toEqual(['declared', undefined]);
+    // What the simulated account reports sits beside the made-up figures; it replaces none of them.
+    const months = (await activityService.listForUseCase(w.ctx, linked.useCaseId)).filter((r) => r.awsUses !== undefined);
+    expect(months.map((r) => r.month)).toEqual(['2026-12', '2026-11']);
+    for (const r of months) expect(r).toMatchObject({ source: 'synthetic-demo', awsUses: 11240, version: 1 });
+    expect((await agentService.notices(w.ctx)).map((n) => n.code)).toEqual(['aws_agents_unregistered']);
   });
 
   it('leaves an audit trail of who did what, with the made-up figures attributed to the demo and not to a person', async () => {

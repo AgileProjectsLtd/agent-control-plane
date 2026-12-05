@@ -14,4 +14,8 @@ export interface Deps {
   now: () => Date;
   repoRoot: string;
   nodeVersion: string;
+  /** Environment variables (the region AWS CloudShell is in comes from here). Defaults to the process's own. */
+  env?: Record<string, string | undefined>;
+  /** Waits between checks of a stack being deleted. Tests replace it. */
+  sleep?: (ms: number) => Promise<void>;
 }

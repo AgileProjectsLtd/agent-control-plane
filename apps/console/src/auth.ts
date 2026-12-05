@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Sign-in. Hosted service: the sign-in pages of Amazon Cognito (OAuth 2.0 authorization code + PKCE, no client
-// secret, access token kept in memory only); people create their own account there with an email address and a
-// password. Local server: a labelled identity switcher that sends `x-acp-dev-user` (not authentication).
+// Sign-in. An installation: the sign-in pages of Amazon Cognito (OAuth 2.0 authorization code + PKCE, no client
+// secret, access token kept in memory only). Nobody can make their own account there: one is made when an
+// administrator invites them. Local server: a labelled identity switcher that sends `x-acp-dev-user` (not authentication).
 import { withBase } from './base';
 
 export interface RuntimeConfig {
@@ -117,8 +117,8 @@ export async function loadRuntimeConfig(): Promise<RuntimeConfig> {
   return config;
 }
 
-/** Sends the browser to the sign-in page, or with `createAccount` to the page where a new account is made. */
-export async function signIn(opts: { createAccount?: boolean } = {}): Promise<void> {
+/** Sends the browser to the sign-in page. There is no page for making an account: people are invited. */
+export async function signIn(): Promise<void> {
   if (!config || config.mode !== 'cognito') return;
   const verifier = randomString(64);
   const state = randomString(24);
@@ -133,7 +133,7 @@ export async function signIn(opts: { createAccount?: boolean } = {}): Promise<vo
     code_challenge: await challenge(verifier),
     code_challenge_method: 'S256',
   });
-  window.location.assign(`https://${config.cognitoDomain}/${opts.createAccount ? 'signup' : 'oauth2/authorize'}?${params.toString()}`);
+  window.location.assign(`https://${config.cognitoDomain}/oauth2/authorize?${params.toString()}`);
 }
 
 /** Completes the redirect leg when ?code= is present. Returns true if signed in. */

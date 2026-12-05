@@ -20,6 +20,7 @@ import { UseCaseDetailPage } from './pages/UseCaseDetail';
 import { UseCaseFormPage } from './pages/UseCaseForm';
 import { UseCaseImportPage } from './pages/UseCaseImport';
 import { ApprovalsPage } from './pages/Approvals';
+import { AwsAgentsPage } from './pages/AwsAgents';
 import { CostValuePage } from './pages/CostValue';
 import { RulesPage } from './pages/Rules';
 import { AuditPage } from './pages/Audit';
@@ -240,11 +241,10 @@ export function App() {
           <Button variant="primary" onClick={() => void signIn()} data-testid="sign-in-button">
             Sign in
           </Button>
-          <Button onClick={() => void signIn({ createAccount: true })} data-testid="create-account">
-            Create an account
-          </Button>
         </div>
-        <p className="acp-muted acp-small">An account is free and needs only your email address and a password. You can then set up your organisation, or accept an invitation from a colleague.</p>
+        <p className="acp-muted acp-small" data-testid="invitation-only">
+          You need an invitation. Ask an administrator of your organisation’s register to invite your email address; you will be emailed a temporary password.
+        </p>
       </main>
     );
 
@@ -256,7 +256,7 @@ export function App() {
             <IdentitySwitcher />
           </div>
         ) : null}
-        <WelcomePage me={me} onEnter={(id) => void enter(id)} onChanged={() => void loadMe()} canSetUp={!me.service.demo} notice={notice} />
+        <WelcomePage me={me} onEnter={(id) => void enter(id)} onChanged={() => void loadMe()} notice={notice} />
       </>
     );
 
@@ -390,6 +390,7 @@ function Shell({ me, reload, onChoose, onSwitch }: { me: MeResponse; reload: () 
               <Route path="/use-cases/:id" element={<UseCaseDetailPage />} />
               <Route path="/use-cases/:id/edit" element={<UseCaseFormPage />} />
               <Route path="/approvals" element={<ApprovalsPage />} />
+              <Route path="/aws-agents" element={<AwsAgentsPage />} />
               <Route path="/cost-and-value" element={<CostValuePage />} />
               <Route path="/rules" element={<RulesPage />} />
               <Route path="/audit" element={<AuditPage />} />

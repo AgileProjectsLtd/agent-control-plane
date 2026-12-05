@@ -35,7 +35,8 @@ export const accountHandlers: Record<string, RouteHandler> = {
       email,
       workspaces: mine,
       invitations: email ? await workspaces.invitationsFor(rc.root, email) : [],
-      service: { name: rc.root.installation.installationName, version: rc.root.installation.version, sourceCommit: rc.root.installation.sourceCommit, demo: Boolean(rc.root.installation.demo) },
+      canCreateWorkspace: await workspaces.canCreateWorkspace(rc.root, email),
+      service: { name: rc.root.installation.installationName, version: rc.root.installation.version, sourceCommit: rc.root.installation.sourceCommit, demo: Boolean(rc.root.installation.demo), singleOrganisation: Boolean(rc.root.installation.singleOrganisation) },
     };
     const binding = await selected(rc);
     if (binding) {

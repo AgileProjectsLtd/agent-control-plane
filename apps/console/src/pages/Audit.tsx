@@ -148,7 +148,7 @@ export function AuditPage() {
         empty={loading ? <Spinner /> : <EmptyState title="Nothing was recorded in this period">Try a longer period or fewer filters.</EmptyState>}
         columns={[
           { key: 'at', header: 'When', render: (e) => <span className="nowrap">{dateTime(e.at)}</span> },
-          { key: 'actor', header: 'Who', render: (e) => (e.actor.type === 'system' ? 'The register' : personName(e.actor.id)) },
+          { key: 'actor', header: 'Who', render: (e) => (e.actor.type !== 'system' ? personName(e.actor.id) : e.actor.id === 'aws-administrator' ? 'Your AWS administrator' : 'The register') },
           { key: 'action', header: 'What happened', render: (e) => actionLabel(e.action) },
           { key: 'about', header: 'About', render: about },
           { key: 'outcome', header: 'Outcome', render: (e) => <Badge tone={OUTCOME[e.outcome].tone}>{OUTCOME[e.outcome].label}</Badge> },

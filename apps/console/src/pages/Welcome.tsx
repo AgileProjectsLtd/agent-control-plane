@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // Where a signed-in person lands when they are not yet working in an organisation's workspace: their
-// invitations, the workspaces they already belong to, and a short form to set up a new one.
+// invitations, the workspaces they already belong to and, for whoever may set the organisation up, a short form.
+// In an installation that is only the administrator named at install, and only until the organisation exists.
 import { useState, type FormEvent } from 'react';
-import { CURRENCIES, LIMITS, type Currency, type MeResponse, type WorkspaceSummary } from '@acp/contracts';
+import { CURRENCIES, type Currency, type MeResponse, type WorkspaceSummary } from '@acp/contracts';
 import { Alert, Button, Field } from '@acp/ui';
 import { api } from '../api';
 import { signOut } from '../auth';
@@ -19,13 +20,13 @@ export const CURRENCY_LABEL: Record<Currency, string> = {
   CAD: 'Canadian dollars (CAD)',
 };
 
-export function WelcomePage({ me, onEnter, onChanged, canSetUp, notice }: { me: MeResponse; onEnter: (workspaceId: string) => void; onChanged: () => void; canSetUp: boolean; notice?: string }) {
+export function WelcomePage({ me, onEnter, onChanged, notice }: { me: MeResponse; onEnter: (workspaceId: string) => void; onChanged: () => void; notice?: string }) {
+  const canSetUp = me.canCreateWorkspace;
   const [name, setName] = useState('');
   const [currency, setCurrency] = useState<Currency>('USD');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const first = me.workspaces.length === 0;
-  const atLimit = me.workspaces.length >= LIMITS.workspacesPerUser;
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
@@ -128,20 +129,21 @@ export function WelcomePage({ me, onEnter, onChanged, canSetUp, notice }: { me: 
             ))}
           </ul>
         </section>
-      ) : first ? (
+      ) : first && !canSetUp ? (
         <p className="acp-muted" data-testid="no-invitations">
-          Nobody has invited you yet. If a colleague has already set up your organisation, ask them to invite <strong>{me.email ?? 'your email address'}</strong>; the invitation will appear here.
+          You have not been invited yet. Ask an administrator of your organisation’s register to invite <strong>{me.email ?? 'your email address'}</strong>; the invitation will appear here.
         </p>
       ) : null}
 
       {canSetUp ? (
         <section className="acp-card" aria-labelledby="welcome-setup">
           <h2 id="welcome-setup">{first ? 'Set up your organisation' : 'Set up another organisation'}</h2>
-          {atLimit ? (
-            <p className="acp-muted">You belong to {LIMITS.workspacesPerUser} organisations, which is the most one account can have.</p>
-          ) : (
-            <form className="acp-stack" onSubmit={create}>
-              <p className="acp-muted">It takes a minute and it is free. You start as the administrator and can invite your colleagues afterwards.</p>
+          <form className="acp-stack" onSubmit={create}>
+              <p className="acp-muted" data-testid="setup-intro">
+                {me.service.singleOrganisation
+                  ? 'You were named as the first administrator when this was installed. Name your organisation to start; you can invite your colleagues afterwards.'
+                  : 'It takes a minute. You start as the administrator and can invite your colleagues afterwards.'}
+              </p>
               <Field label="Name of your organisation" htmlFor="ws-name" hint="For example: Northside Trading Company">
                 <input id="ws-name" className="acp-input" value={name} maxLength={100} autoComplete="organization" onChange={(e) => setName(e.target.value)} />
               </Field>
@@ -159,8 +161,7 @@ export function WelcomePage({ me, onEnter, onChanged, canSetUp, notice }: { me: 
                   Set up
                 </Button>
               </div>
-            </form>
-          )}
+          </form>
         </section>
       ) : null}
     </main>

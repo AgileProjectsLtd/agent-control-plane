@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // In-memory adapters for tests and the explicitly labelled local demo.
-import type { BlobStore, DirectoryUser, IdentityDirectory } from '../ports';
+import type { AccountOutcome, BlobStore, DirectoryUser, IdentityDirectory } from '../ports';
 
 export class InMemoryBlobStore implements BlobStore {
   readonly objects = new Map<string, string>();
@@ -32,5 +32,19 @@ export class InMemoryDirectory implements IdentityDirectory {
   async getUser(userId: string) {
     const u = this.users.get(userId);
     return u ? { ...u } : undefined;
+  }
+  /** Addresses an account was asked for, in order. Nothing is emailed: this only records what a real service would do. */
+  readonly accountRequests: Array<{ email: string; outcome: AccountOutcome }> = [];
+  /** Set to make the next request fail, as a sign-in service that cannot be reached would. */
+  failNextAccount = false;
+  async ensureAccount(email: string): Promise<AccountOutcome> {
+    if (this.failNextAccount) {
+      this.failNextAccount = false;
+      throw new Error('sign-in service unavailable');
+    }
+    const known = [...this.users.values()].some((u) => u.email === email);
+    const outcome: AccountOutcome = known ? 'exists' : this.accountRequests.some((r) => r.email === email) ? 'resent' : 'created';
+    this.accountRequests.push({ email, outcome });
+    return outcome;
   }
 }
