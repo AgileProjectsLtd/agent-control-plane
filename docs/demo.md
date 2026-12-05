@@ -21,8 +21,8 @@ register and assess a use case, import a list from a spreadsheet (as the IT lead
 pause one, switch a rule, change a budget, record a month's figures, validate a benefit. The register, flags, views and audit trail respond. Creating or deleting
 workspaces, invitations and changing members are switched off in the demo.
 
-The hosted demo at agentcontrolplane.app/demo still runs the earlier design of the project, not this code. This
-version of the demo has been run locally only and **has not been deployed or load-tested on AWS**.
+The hosted demo at [agentcontrolplane.app/demo](https://agentcontrolplane.app/demo/) runs this code, deployed from an
+attested release candidate. It **has not been load-tested on AWS**, and the cost figures below were counted locally.
 
 The console header shows a persistent "Demo" marker (the full notice is its tooltip and accessible text), who the
 visitor is acting as, the date the figures are as of, and "Start fresh", which gives the visitor a new copy.

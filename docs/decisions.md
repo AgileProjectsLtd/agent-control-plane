@@ -1,6 +1,6 @@
 # Design decisions
 
-The decisions that shape ACP, with the reasoning a contributor needs. Add a section here when you make a decision that
+The decisions that shape ACP, with the reasoning a maintainer needs. Add a section here when you make a decision that
 future changes must respect.
 
 ## Register first: nothing in the path of an AI tool
@@ -215,6 +215,19 @@ The visitor picks a persona and uses the unchanged product API. See [demo](demo.
 `pnpm ac release` builds a candidate (bundles, templates, SBOM, a manifest of hashes) from a clean tree and
 `verify-release` checks one against its manifest. Public CI builds candidates and never holds cloud credentials. This
 stayed through the strip because the hosted demo is deployed from a verified candidate, not from a branch.
+
+Every merge to `main` builds one, numbered `<package version>-rc.<run number>`, and attests which commit and workflow
+produced it. A deployment can then take "the candidate built from this commit" without anyone copying a version, a
+commit and a digest between two repositories: the attestation carries what those hand-copied values used to assert.
+A candidate can still be built by hand with a chosen version.
+
+## Code comes from the maintainers only, and there is no sign-off
+The code is public under Apache-2.0 so that the organisations it is for, and anyone advising them, can read what it
+does. It is a free tool run by one company, not a community project: pull requests are limited to collaborators,
+problems and ideas come in as issues, and vulnerabilities through private reporting. The Developer Certificate of
+Origin sign-off was dropped with that: it exists to record that an outside contributor may submit their change, and
+there are no outside contributors. If outside contributions are ever accepted, bring a sign-off or a contributor
+agreement back first.
 
 ## Dashboard charts are drawn at their measured size
 Charts are drawn in the pixel size of their container rather than scaled from a fixed drawing, so chart text is one

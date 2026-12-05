@@ -119,10 +119,11 @@ approvals, rules, cost and value, the four views and audit, for many organisatio
 |---|---|
 | Unit, integration, security and browser tests | Run in CI on every change |
 | Local server (sign-up flow and demo) | Works, in memory |
-| CDK stacks | Synthesise; **not deployed or verified on AWS in this version** |
+| Product CDK stacks (foundation, application, console) | Synthesise; **not deployed or verified on AWS in this version** |
 | Cognito sign-up and sign-in, DynamoDB and S3 adapters against real AWS | Not verified in this version |
 | Hosted service | Not live: there is nothing to sign up to yet |
-| Hosted demo | Still runs the first design, not this code |
+| Hosted demo | Runs this code at agentcontrolplane.app/demo, from an attested candidate; not load-tested |
+| Price | Free: there is no paid plan |
 
 ## Compatibility
 

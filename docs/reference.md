@@ -179,7 +179,7 @@ where that makes sense, and `GET /metrics-export?dashboard=` returns a view as C
 
 | Metric | Definition |
 |---|---|
-| Use cases, Live, In the pipeline, Paused | Counts of entries that are not retired, by state |
+| Use cases, Live, In the pipeline, Paused | Counts of entries that are not retired, by state. When some are retired, the Use cases figure says how many and how many the register holds in all |
 | Without a named owner | Entries with no owner email address |
 | Live without approval | In use, with no approval recorded here or with one that has lapsed |
 | Awaiting approval | With an open approval request |

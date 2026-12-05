@@ -40,11 +40,12 @@ tool already holds something, link to it.
 ## Repository boundary
 - This repository is the complete, self-sufficient product. Never add dependencies on private code, private registries
   or project-operated services. Public CI never gets cloud credentials or publishes anything.
-- Contributions require DCO sign-off by a human contributor; agents must not add `Signed-off-by` on anyone's behalf.
+- Only the maintainers commit here: outside pull requests are not accepted and there is no sign-off (DCO)
+  requirement. Do not add `Signed-off-by` lines.
 - `scripts/local` — local harness/demo server (simulated identities; never deployed).
 
 ## Workflow
 `pnpm lint && pnpm typecheck && pnpm test` before committing. Record decisions in `docs/decisions.md`. Keep the status
 statements in `README.md` and `docs/overview.md` honest: say plainly what is not built and what has not been verified
 on AWS.
-Contributor rules, including DCO, are in `.github/CONTRIBUTING.md`.
+Maintainer rules are in `.github/CONTRIBUTING.md`. Every merge to `main` builds an attested release candidate.

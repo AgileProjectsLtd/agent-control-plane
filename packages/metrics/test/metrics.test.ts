@@ -90,6 +90,8 @@ describe('register counts', () => {
   const input = inputs({ useCases });
   it('counts entries by state and leaves retired ones out of everything', () => {
     expect(value('registered_use_cases', input)).toBe(7);
+    expect(computeMetric('registered_use_cases', input).note).toBe('plus 1 retired; 8 in the register');
+    expect(computeMetric('registered_use_cases', inputs({ useCases: useCases.filter((u) => u.state !== 'retired') })).note).toBeUndefined();
     expect(value('live_use_cases', input)).toBe(3);
     expect(value('pipeline_use_cases', input)).toBe(3);
     expect(value('paused_use_cases', input)).toBe(1);
