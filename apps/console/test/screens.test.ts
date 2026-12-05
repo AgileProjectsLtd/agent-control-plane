@@ -17,7 +17,14 @@ import { organisationBody, unitReference } from '../src/pages/Settings';
 import { nextAction, pauseEffect, stepIndex } from '../src/pages/UseCaseDetail';
 import { prefillFromAgent } from '../src/pages/UseCaseForm';
 import { coverageHelp, coverageLabel } from '../src/words';
-import { attention } from '../src/pages/UseCases';
+import { attention, sortForCards } from '../src/pages/UseCases';
+import { figuresFor, previousMonth } from '../src/components/cardFigures';
+import { UseCaseCard, approvalLine, cardMoney, costLine, overBudget } from '../src/components/UseCaseCard';
+import { REGISTER_VIEW_KEY, readRegisterView, writeRegisterView } from '../src/registerView';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router-dom';
+import type { UseCaseSummary } from '@acp/contracts';
 
 describe('the next sensible step for a use case', () => {
   const at = (state: string, approval = 'none', extra: object = {}) => nextAction({ state, approval, reviewDue: false, ...extra } as never);
@@ -338,5 +345,149 @@ describe('overview layout', () => {
     expect([...wideWidgets([w('bar', 'A', 1), w('line', 'Trend', 1, 12), w('table', 'Big', 4)])]).toEqual(['Big']);
     expect([...wideWidgets([w('bar', 'A', 1), w('line', 'Trend', 1, 12), w('bar', 'B', 1)])]).toEqual(['Trend']);
     expect([...wideWidgets([w('bar', 'A', 1), w('bar', 'B', 1), w('bar', 'C', 1)])]).toEqual(['C']);
+  });
+});
+
+describe('the use-case card', () => {
+  const base: UseCaseSummary = {
+    useCaseId: 'consult-notes-scribe',
+    name: 'Consult notes scribe',
+    type: 'embedded_feature',
+    provider: 'Quillvet Systems',
+    product: 'Quillvet practice record',
+    businessUnitId: 'animal-hospitals',
+    ownerName: 'Sarah Lindqvist',
+    ownerEmail: 'sarah.lindqvist@wattlebrook.example',
+    purpose: 'Draft a consult note for the vet to check, correct and sign.',
+    risk: 'high',
+    dataCategories: ['personal', 'confidential'],
+    state: 'live',
+    coverage: 'declared',
+    approval: 'approved',
+    approvalCurrent: true,
+    signoffs: [
+      { role: 'cto', decision: 'approve' },
+      { role: 'compliance', decision: 'approve' },
+    ],
+    flags: [],
+    reviewDue: false,
+    lastReviewedAt: '2026-11-05T00:00:00.000Z',
+    revision: 3,
+    cardRevision: 2,
+    cardHash: 'x',
+    createdAt: '2026-06-01T00:00:00.000Z',
+    updatedAt: '2026-11-05T00:00:00.000Z',
+  };
+  const record = { uses: 5870, activeUsers: 66, costMicros: 19_400_000_000, source: 'manual' as const };
+  const draw = (useCase: UseCaseSummary, props: object = {}) =>
+    renderToStaticMarkup(createElement(MemoryRouter, null, createElement(UseCaseCard, { useCase, unit: 'Animal hospitals', currency: 'AUD', ...props })));
+  const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
+
+  it('shows who answers for it, what it is for, what it touches, who approved it and last month’s figures', () => {
+    const html = draw(base, { figures: { month: '2026-11', record, limitMicros: 22_000_000_000 } });
+    const t = text(html);
+    for (const part of ['Use-case card', 'Consult notes scribe', 'Animal hospitals · AI feature inside an application', 'Sarah Lindqvist', 'Owner', 'Quillvet Systems', 'Supplier · Quillvet practice record', 'Draft a consult note', 'High', 'IT lead, Compliance lead', 'Declared', 'November 2026, as recorded', '5,870', '66', 'A$19,400 of A$22,000 monthly limit']) expect(t, part).toContain(part);
+    // The small card opens the use case; nothing on it claims a connection that is not there.
+    expect(html).toContain('href="/use-cases/consult-notes-scribe"');
+    expect(html).toContain('data-testid="use-case-consult-notes-scribe"');
+    expect(t).not.toMatch(/Connected|Enforced/);
+  });
+
+  it('shows a gap as a gap, never as nothing', () => {
+    const bare: UseCaseSummary = { ...base, ownerName: undefined, ownerEmail: undefined, purpose: undefined, dataCategories: [], approval: 'none', approvalCurrent: undefined, signoffs: undefined };
+    const t = text(draw(bare, { figures: { month: '2026-11', limitMicros: 0 } }));
+    for (const part of ['No owner yet', 'Not written down yet.', 'None recorded', 'Not yet approved', 'No figures recorded.']) expect(t, part).toContain(part);
+    // While the figures are loading, or cannot be read, the section is left out rather than shown empty.
+    expect(text(draw(bare))).not.toContain('as recorded');
+  });
+
+  it('says where approval stands in a few words', () => {
+    expect(approvalLine(base)).toEqual({ text: 'IT lead, Compliance lead', tone: 'ok' });
+    expect(approvalLine({ ...base, approvalCurrent: false }).text).toBe('IT lead, Compliance lead · details changed since');
+    expect(approvalLine({ ...base, approval: 'pending', signoffs: [{ role: 'cto', decision: 'approve' }, { role: 'compliance' }] })).toEqual({ text: 'Waiting for Compliance lead', tone: 'warn' });
+    expect(approvalLine({ ...base, approval: 'rejected' }).tone).toBe('danger');
+    expect(approvalLine({ ...base, approval: 'lapsed' })).toEqual({ text: 'Needs approving again', tone: 'warn' });
+    // In use with no approval is worth a second look; an idea is simply not there yet.
+    expect(approvalLine({ ...base, approval: 'none', signoffs: undefined }).tone).toBe('warn');
+    expect(approvalLine({ ...base, state: 'idea', approval: 'none', signoffs: undefined })).toEqual({ text: 'Not yet approved', tone: 'neutral' });
+  });
+
+  it('carries every flag the list shows, and says when a month’s cost is over its limit', () => {
+    const over = { month: '2026-11', record: { ...record, costMicros: 9_306_710_000 }, limitMicros: 9_000_000_000 };
+    expect(overBudget(over)).toBe(true);
+    expect(overBudget({ ...over, limitMicros: 0 })).toBe(false);
+    expect(overBudget({ month: '2026-11', limitMicros: 9_000_000_000 })).toBe(false);
+    expect(costLine(over, 'AUD')).toEqual({ text: 'A$9,307 of A$9,000 monthly limit · over the limit', percent: 103 });
+    expect(costLine({ ...over, limitMicros: 0 }, 'AUD')).toEqual({ text: 'A$9,307 · no limit set', percent: null });
+    expect(cardMoney(569_830_000, 'AUD')).toBe('A$569.83');
+    const flagged: UseCaseSummary = { ...base, reviewDue: true, flags: [{ ruleId: 'owner_required', message: 'x', exception: false }] };
+    const t = text(draw(flagged, { figures: over, attention: attention(flagged) }));
+    for (const part of ['Flagged by a rule', 'Due for review', 'Over the monthly limit']) expect(t, part).toContain(part);
+  });
+
+  it('never words the demo’s simulated AWS link as a real connection, and says where a simulated reading came from', () => {
+    const linked: UseCaseSummary = { ...base, coverage: 'enforced', awsAgent: { simulated: true } as never };
+    const t = text(draw(linked, { figures: { month: '2026-11', record: { ...record, source: 'simulated-aws' }, limitMicros: 0 } }));
+    expect(t).toContain('Enforced (simulated)');
+    expect(t).toContain('Times used (simulated AWS)');
+  });
+
+  it('heads the use case’s own page as the full card, with the whole purpose and no link to itself', () => {
+    const html = draw(base, { variant: 'full' });
+    expect(html).toContain('data-testid="use-case-card-full"');
+    expect(html).toContain('<h1 class="uc-card__name" data-testid="use-case-name">Consult notes scribe</h1>');
+    expect(html).toContain('data-testid="use-case-state"');
+    expect(html).toContain('data-testid="use-case-coverage"');
+    expect(html).not.toContain('href="/use-cases/consult-notes-scribe"');
+  });
+
+  it('takes last month’s figures and the limit that applies, falling back to the default limit', () => {
+    expect(previousMonth('2026-12')).toBe('2026-11');
+    expect(previousMonth('2027-01')).toBe('2026-12');
+    const budgets = { useCases: [{ useCaseId: 'a', name: 'A', limitMicros: 5, spentMicros: 0, explicit: true }], defaultUseCaseMonthlyLimitMicros: 9 };
+    const records = [{ useCaseId: 'a', month: '2026-11', uses: 1 }, { useCaseId: 'a', month: '2026-10', uses: 2 }] as never[];
+    expect(figuresFor('a', '2026-11', records, budgets)).toMatchObject({ month: '2026-11', record: { uses: 1 }, limitMicros: 5 });
+    expect(figuresFor('b', '2026-11', records, budgets)).toEqual({ month: '2026-11', record: undefined, limitMicros: 9 });
+    expect(figuresFor('b', '2026-11', records, undefined).limitMicros).toBe(0);
+  });
+});
+
+describe('cards or list', () => {
+  const store = (initial: Record<string, string> = {}) => {
+    const kept = new Map(Object.entries(initial));
+    return { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), kept };
+  };
+
+  it('starts with cards, and with cards again when what was remembered makes no sense', () => {
+    expect(readRegisterView(store())).toBe('cards');
+    expect(readRegisterView(store({ [REGISTER_VIEW_KEY]: 'table' }))).toBe('cards');
+    expect(readRegisterView(undefined)).toBe('cards');
+  });
+
+  it('remembers the list once someone chooses it, and cards if they change back', () => {
+    const s = store();
+    writeRegisterView('list', s);
+    expect(s.kept.get(REGISTER_VIEW_KEY)).toBe('list');
+    expect(readRegisterView(s)).toBe('list');
+    writeRegisterView('cards', s);
+    expect(readRegisterView(s)).toBe('cards');
+  });
+
+  it('still works where the browser refuses storage: the choice lasts for the page only', () => {
+    const refusing = { getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('denied'); } };
+    expect(readRegisterView(refusing)).toBe('cards');
+    expect(() => writeRegisterView('list', refusing)).not.toThrow();
+  });
+
+  it('orders the cards by the chosen field, then by name', () => {
+    const row = (name: string, risk: string, state: string, unit: string) => ({ name, risk, state, businessUnitId: unit, useCaseId: name }) as never as UseCaseSummary;
+    const rows = [row('Beta', 'low', 'live', 'u2'), row('Alpha', 'critical', 'idea', 'u1'), row('Gamma', 'low', 'paused', 'u1')];
+    const unit = (id: string | undefined) => (id === 'u1' ? 'Clinics' : 'Animal hospitals');
+    const names = (sort: Parameters<typeof sortForCards>[1]) => sortForCards(rows, sort, unit).map((u) => u.name);
+    expect(names('name')).toEqual(['Alpha', 'Beta', 'Gamma']);
+    expect(names('risk')).toEqual(['Beta', 'Gamma', 'Alpha']);
+    expect(names('risk-desc')).toEqual(['Alpha', 'Beta', 'Gamma']);
+    expect(names('state')).toEqual(['Alpha', 'Beta', 'Gamma']);
+    expect(names('unit')).toEqual(['Beta', 'Alpha', 'Gamma']);
   });
 });

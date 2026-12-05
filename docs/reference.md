@@ -25,6 +25,13 @@ it handles (which may be none).
 
 A card also has free-text notes, and can be exported as a file.
 
+**On screen.** The Use cases page shows the register as a grid of cards: owner and supplier, what it is for, risk,
+kinds of information, who approved it, its coverage label, anything that needs attention, and last month's recorded
+usage and cost against the monthly limit. A gap is shown as a gap ("No owner yet", "Not yet approved", "No figures
+recorded"). A switch changes the page to a list with sortable columns; the choice is remembered in that browser.
+A use case's own page opens with its card, beside where it stands: its stage, the next step and, for a linked
+entry, what AWS reports.
+
 ### Choosing the risk level
 
 The form asks five yes-or-no questions and suggests a level. The person still chooses. Only the level is kept, not

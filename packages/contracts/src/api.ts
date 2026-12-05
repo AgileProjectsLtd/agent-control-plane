@@ -146,6 +146,8 @@ export interface UseCaseSummary {
   businessUnitId: string;
   ownerName?: string;
   ownerEmail?: string;
+  /** What it is for, in its owner's words. Absent on an entry last saved before lists carried it. */
+  purpose?: string;
   risk: RiskLevel;
   dataCategories: DataCategory[];
   state: UseCaseState;
@@ -160,6 +162,8 @@ export interface UseCaseSummary {
   approval: ApprovalStatus;
   /** False when the card has changed since it was approved. */
   approvalCurrent?: boolean;
+  /** Who has to sign the latest approval request, and what each has decided so far. Absent when none was made. */
+  signoffs?: Array<Pick<ApprovalSignoff, 'role' | 'decision'>>;
   flags: RuleFlag[];
   reviewDue: boolean;
   lastReviewedAt: string;

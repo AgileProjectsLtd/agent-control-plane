@@ -1,17 +1,39 @@
 // SPDX-License-Identifier: Apache-2.0
-// The register: every AI use case the organisation has recorded, with search and filters.
+// The register: every AI use case the organisation has recorded, with search and filters. Shown as a grid of
+// use-case cards, or as a list: the choice is remembered in this browser.
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { RISK_LEVELS, USE_CASE_STATES, USE_CASE_TYPES, USE_CASE_TYPE_LABELS, type UseCaseSummary } from '@acp/contracts';
-import { Alert, Badge, Button, Dialog, EmptyState, Field, Icon, Spinner, Table, useAsync } from '@acp/ui';
+import { Alert, Badge, Button, Dialog, EmptyState, Field, Icon, Segmented, Spinner, Table, compareSortValues, useAsync, type SortValue } from '@acp/ui';
 import { api, qs } from '../api';
+import { useRegisterFigures } from '../components/cardFigures';
 import { useAllUseCases, useBusinessUnits } from '../components/lookups';
+import { UseCaseCard } from '../components/UseCaseCard';
 import { LoadProblem, Problem } from '../errors';
+import { readRegisterView, writeRegisterView, type RegisterView } from '../registerView';
 import { useSession } from '../session';
 import { APPROVAL_LABEL, APPROVAL_TONE, RISK_LABEL, RISK_TONE, STATE_LABEL, STATE_TONE } from '../words';
 
 const RISK_RANK: Record<string, number> = Object.fromEntries(RISK_LEVELS.map((r, i) => [r, i]));
 const STATE_RANK: Record<string, number> = Object.fromEntries(USE_CASE_STATES.map((r, i) => [r, i]));
+/** How the cards can be ordered. The list is ordered from its column headings. */
+export const CARD_SORTS = [
+  { id: 'name', label: 'Name' },
+  { id: 'risk', label: 'Risk, lowest first' },
+  { id: 'risk-desc', label: 'Risk, highest first' },
+  { id: 'state', label: 'Stage' },
+  { id: 'unit', label: 'Business unit' },
+  { id: 'owner', label: 'Owner' },
+] as const;
+export type CardSort = (typeof CARD_SORTS)[number]['id'];
+
+/** Use cases in the order the cards are shown: by the chosen field, then by name. */
+export function sortForCards(rows: UseCaseSummary[], sort: CardSort, unitName: (id: string | undefined) => string): UseCaseSummary[] {
+  const value = (u: UseCaseSummary): SortValue => (sort === 'risk' || sort === 'risk-desc' ? RISK_RANK[u.risk] : sort === 'state' ? STATE_RANK[u.state] : sort === 'unit' ? unitName(u.businessUnitId) : sort === 'owner' ? (u.ownerName ?? u.ownerEmail) : u.name);
+  const dir = sort === 'risk-desc' ? 'desc' : 'asc';
+  return [...rows].sort((a, b) => compareSortValues(value(a), value(b), dir) || a.name.localeCompare(b.name));
+}
+
 const TOGGLES = [
   { key: 'flagged', label: 'Flagged by a rule' },
   { key: 'reviewDue', label: 'Due for review' },
@@ -123,6 +145,13 @@ export function UseCasesPage() {
   const s = useSession();
   const [params, setParams] = useSearchParams();
   const [pauseOpen, setPauseOpen] = useState(false);
+  const [view, setView] = useState<RegisterView>(readRegisterView);
+  const [sort, setSort] = useState<CardSort>('name');
+  const chooseView = (next: RegisterView) => {
+    setView(next);
+    writeRegisterView(next);
+  };
+  const cardFigures = useRegisterFigures();
   const { units, unitName } = useBusinessUnits();
   const everything = useAllUseCases();
   const providers = useMemo(() => [...new Set(everything.useCases.map((u) => u.provider))].sort((a, b) => a.localeCompare(b)), [everything.useCases]);
@@ -277,6 +306,38 @@ export function UseCasesPage() {
         )
       ) : null}
       {rows.length ? (
+        <div className="view-bar">
+          <Segmented<RegisterView>
+            label="Show use cases as"
+            value={view}
+            onChange={chooseView}
+            options={[
+              { id: 'cards', label: 'Cards', icon: 'grid' },
+              { id: 'list', label: 'List', icon: 'list' },
+            ]}
+          />
+          {view === 'cards' ? (
+            <label className="view-bar__sort">
+              Sort by
+              <select className="acp-select" value={sort} onChange={(e) => setSort(e.target.value as CardSort)} data-testid="card-sort">
+                {CARD_SORTS.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+        </div>
+      ) : null}
+      {rows.length && view === 'cards' ? (
+        <div className="uc-grid" data-testid="use-case-cards">
+          {sortForCards(rows, sort, unitName).map((u) => (
+            <UseCaseCard key={u.useCaseId} useCase={u} unit={unitName(u.businessUnitId)} figures={cardFigures.figures?.(u.useCaseId)} currency={s.currency} attention={attention(u)} />
+          ))}
+        </div>
+      ) : null}
+      {rows.length && view === 'list' ? (
         <Table
           caption="Use cases"
           defaultSort={{ key: 'name', dir: 'asc' }}
@@ -326,6 +387,7 @@ export function UseCasesPage() {
         onDone={() => {
           reload();
           everything.reload();
+          cardFigures.reload();
         }}
       />
     </div>

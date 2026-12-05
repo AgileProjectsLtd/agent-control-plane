@@ -35,7 +35,7 @@ pnpm --filter @acp/console build
 pnpm dev -- --interactive-demo
 ```
 
-It listens on `http://127.0.0.1:8787/`. More in [`scripts/local/README.md`](../scripts/local/README.md).
+It listens on `http://127.0.0.1:8787/`. More in the [guide to running it locally](../scripts/local/README.md).
 
 ## How it works
 

@@ -45,6 +45,8 @@ export interface UseCaseItem extends Item {
   businessUnitId: string;
   ownerName?: string;
   ownerEmail?: string;
+  /** Kept beside the card so that a list can show it without opening every card. */
+  purpose?: string;
   risk: UseCaseSummary['risk'];
   dataCategories: UseCaseSummary['dataCategories'];
   state: UseCaseState;
@@ -148,6 +150,7 @@ const cardFields = (card: UseCaseCardDocument) => ({
   businessUnitId: card.businessUnitId,
   ownerName: card.ownerName,
   ownerEmail: card.ownerEmail,
+  purpose: card.purpose,
   risk: card.risk,
   dataCategories: card.dataCategories,
 });
@@ -461,19 +464,23 @@ export async function registerView(ctx: AppContext): Promise<RegisterView> {
  * when the card has changed since it was approved; if it changed to something riskier than was approved, the
  * approval has lapsed. `exceptions` are the rules it has an approved exception to.
  */
-export function approvalOf(useCase: Pick<UseCaseItem, 'useCaseId' | 'cardHash' | 'risk' | 'dataCategories'>, approvals: ApprovalRecord[]): { approval: ApprovalStatus; approvalCurrent?: boolean; exceptions: Set<RuleId> } {
+export function approvalOf(
+  useCase: Pick<UseCaseItem, 'useCaseId' | 'cardHash' | 'risk' | 'dataCategories'>,
+  approvals: ApprovalRecord[],
+): { approval: ApprovalStatus; approvalCurrent?: boolean; exceptions: Set<RuleId>; signoffs?: UseCaseSummary['signoffs'] } {
   const mine = approvals.filter((a) => a.useCaseId === useCase.useCaseId && a.state !== 'withdrawn');
   const latest = mine.filter((a) => a.kind === 'use_case').sort((a, b) => b.requestedAt.localeCompare(a.requestedAt))[0];
   const exceptions = new Set(mine.filter((a) => a.kind === 'exception' && a.state === 'approved' && a.ruleId).map((a) => a.ruleId!));
   if (!latest) return { approval: 'none', exceptions };
-  if (latest.state === 'approved' && latest.scope && outgrows(useCase, latest.scope)) return { approval: 'lapsed', approvalCurrent: false, exceptions };
+  const signoffs = latest.signoffs.map((x) => ({ role: x.role, ...(x.decision ? { decision: x.decision } : {}) }));
+  if (latest.state === 'approved' && latest.scope && outgrows(useCase, latest.scope)) return { approval: 'lapsed', approvalCurrent: false, exceptions, signoffs };
   const approval = latest.state as ApprovalStatus;
-  return { approval, approvalCurrent: approval === 'approved' ? latest.cardHash === useCase.cardHash : undefined, exceptions };
+  return { approval, approvalCurrent: approval === 'approved' ? latest.cardHash === useCase.cardHash : undefined, exceptions, signoffs };
 }
 
 export function summariseWith(items: UseCaseItem[], view: RegisterView): UseCaseSummary[] {
   return items.map((a) => {
-    const { approval, approvalCurrent, exceptions } = approvalOf(a, view.approvals);
+    const { approval, approvalCurrent, exceptions, signoffs } = approvalOf(a, view.approvals);
     const s: UseCaseSummary = {
       useCaseId: a.useCaseId,
       name: a.name,
@@ -483,6 +490,7 @@ export function summariseWith(items: UseCaseItem[], view: RegisterView): UseCase
       businessUnitId: a.businessUnitId,
       ownerName: a.ownerName,
       ownerEmail: a.ownerEmail,
+      purpose: a.purpose,
       risk: a.risk,
       dataCategories: a.dataCategories,
       state: a.state,
@@ -490,6 +498,7 @@ export function summariseWith(items: UseCaseItem[], view: RegisterView): UseCase
       awsAgent: awsLinkOf(a, view.agents),
       approval,
       approvalCurrent,
+      signoffs,
       flags: flagsFor(a, approval, view.rules, exceptions),
       reviewDue: reviewDue(a, view.rules, view.now),
       lastReviewedAt: a.lastReviewedAt,

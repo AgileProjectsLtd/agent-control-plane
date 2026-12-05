@@ -157,6 +157,57 @@ test('start fresh, after confirmation, puts the original example back and keeps 
   await pause(page, 'After starting fresh');
 });
 
+test('the register opens as use-case cards; choosing the list is remembered; a use case’s page opens with its card', async ({ page }) => {
+  await land(page);
+  await lookAs(page, 'cto', 'Priya Raman');
+  await open(page, 'Use cases');
+  // Cards first: one for every use case, each saying who owns it, where approval stands and last month's figures.
+  const cards = page.getByTestId('use-case-cards');
+  await expect(cards.getByTestId('use-case-card')).toHaveCount(15);
+  await expect(page.getByRole('table', { name: 'Use cases' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Cards' })).toHaveAttribute('aria-pressed', 'true');
+  const card = cards.locator(`[data-use-case="${USE_CASE_ID}"]`);
+  for (const part of ['Use-case card', USE_CASE, 'Sarah Lindqvist', 'Owner', 'Quillvet Systems', 'High', 'IT lead, Compliance lead', 'Declared', 'as recorded', 'monthly limit']) await expect(card).toContainText(part);
+  // A gap is shown as a gap.
+  const unowned = cards.locator('[data-use-case="online-translation"]');
+  for (const part of ['No owner yet', 'Not yet approved', 'Flagged by 2 rules']) await expect(unowned).toContainText(part);
+  // The one linked entry says its link is simulated, and that its cost went over the limit.
+  const linked = cards.locator('[data-use-case="client-enquiry-assistant"]');
+  await expect(linked).toContainText(/Enforced \(simulated\)/i);
+  await expect(linked).toContainText('Over the monthly limit');
+  // Filters apply to the cards as they do to the list.
+  await page.locator('#uc-risk').selectOption('critical');
+  await expect(cards.getByTestId('use-case-card')).toHaveCount(1);
+  await page.locator('#uc-risk').selectOption('');
+  await expect(cards.getByTestId('use-case-card')).toHaveCount(15);
+  // No sideways scrolling.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+
+  // The list is one click away, and the choice outlasts a reload.
+  await page.getByRole('button', { name: 'List' }).click();
+  await expect(page.getByRole('table', { name: 'Use cases' })).toBeVisible();
+  await expect(page.getByTestId('use-case-cards')).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('table', { name: 'Use cases' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'List' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Cards' }).click();
+  await page.reload();
+  await expect(page.getByTestId('use-case-cards').getByTestId('use-case-card')).toHaveCount(15);
+
+  // A card opens the use case, whose page opens with the same card beside where it stands.
+  await page.getByTestId('use-case-cards').getByRole('link', { name: USE_CASE, exact: true }).click();
+  const full = page.getByTestId('use-case-card-full');
+  await expect(full.getByTestId('use-case-name')).toHaveText(USE_CASE);
+  for (const part of ['Sarah Lindqvist', 'Quillvet Systems', 'IT lead, Compliance lead', 'as recorded']) await expect(full).toContainText(part);
+  const stands = page.getByTestId('where-it-stands');
+  await expect(stands.getByTestId('lifecycle')).toHaveAttribute('data-state', 'live');
+  await expect(stands.getByTestId('use-case-approval')).toHaveText('Approved');
+  await expect(stands.getByTestId('pause-use-case')).toBeVisible();
+  // What the card shows is not repeated below it; the rest of the entry still is there.
+  await expect(page.getByTestId('more-details')).toContainText('Not to be used for');
+  await expect(page.getByTestId('more-details')).not.toContainText('What it is for');
+});
+
 test('the tour is optional, uses plain words and changes the person looked as only when asked', async ({ page }) => {
   await land(page);
   await page.getByTestId('tour-open').click();

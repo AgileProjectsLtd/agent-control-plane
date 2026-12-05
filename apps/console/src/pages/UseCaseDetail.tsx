@@ -1,19 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
-// One use case: where it is in its life, what needs doing next, and everything recorded about it.
+// One use case. The page opens with its card on the left and where it stands on the right: its stage, what needs
+// doing next and, for an entry linked to an AWS agent, what AWS reports. Below that is everything the card cannot
+// hold: the rules it breaks, approval, the rest of its details, cost and usage, benefits and history.
 import { useState, type ReactNode } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
-import { AWS_AGENT_KIND_LABELS, EXCEPTION_RULES, USE_CASE_TYPE_LABELS, type ApprovalRecord, type AuditEvent, type BenefitRecord, type RuleFlag, type UseCaseDetail, type UseCaseState } from '@acp/contracts';
+import { AWS_AGENT_KIND_LABELS, EXCEPTION_RULES, type ActivityRecord, type ApprovalRecord, type AuditEvent, type BenefitRecord, type RuleFlag, type UseCaseDetail, type UseCaseState } from '@acp/contracts';
 import { Alert, Badge, Button, Dialog, EmptyState, Field, Icon, Spinner, Table, Tabs, useAsync } from '@acp/ui';
 import { api, download, qs } from '../api';
 import { ActivityPanel } from '../components/ActivityPanel';
 import { ApprovalCard } from '../components/ApprovalCard';
 import { BenefitEntryForm, BenefitRow } from '../components/BenefitPanel';
+import { previousMonth } from '../components/cardFigures';
 import { useBusinessUnits, usePeople } from '../components/lookups';
+import { UseCaseCard, type CardFigures } from '../components/UseCaseCard';
 import { LoadProblem, Problem } from '../errors';
 import { dateTime, day, sentence } from '../format';
 import { Markdown } from '../markdown';
 import { useSession, type Session } from '../session';
-import { APPROVAL_LABEL, APPROVAL_TONE, BENEFIT_LABEL, COVERAGE_TONE, DATA_LABEL, RISK_LABEL, RISK_TONE, STATE_LABEL, STATE_MEANING, STATE_TONE, SWITCHED_OFF_MEANS, SWITCH_LABEL, SWITCH_TONE, actionLabel, coverageHelp, coverageLabel, ruleLabel } from '../words';
+import { APPROVAL_LABEL, APPROVAL_TONE, BENEFIT_LABEL, COVERAGE_TONE, STATE_LABEL, STATE_MEANING, SWITCHED_OFF_MEANS, SWITCH_LABEL, SWITCH_TONE, actionLabel, coverageHelp, coverageLabel, ruleLabel } from '../words';
+import { attention } from './UseCases';
 
 const STEPS: UseCaseState[] = ['idea', 'assessed', 'approved', 'live'];
 
@@ -110,25 +115,22 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function Details({ u, unitName }: { u: UseCaseDetail; unitName: (id: string | undefined) => string }) {
+/**
+ * The rest of what is recorded: the fields the card at the top of the page does not show. What it is for, its
+ * kind, provider, business unit, risk and the information it handles are on the card and are not repeated here.
+ */
+function Details({ u }: { u: UseCaseDetail }) {
   const c = u.card;
   return (
-    <section className="acp-card" aria-label="Details">
+    <section className="acp-card" aria-label="More details" data-testid="more-details">
       <dl className="facts">
-        <Fact label="What it is for">{c.purpose || '—'}</Fact>
-        <Fact label="Kind">{USE_CASE_TYPE_LABELS[c.type]}</Fact>
+        <Fact label="Owner">{c.ownerName || c.ownerEmail ? [c.ownerName, c.ownerEmail].filter(Boolean).join(' · ') : <Badge tone="warn">No owner named</Badge>}</Fact>
         <Fact label="Provided by">
           {c.provider}
           {c.product ? ` · ${c.product}` : ''}
         </Fact>
-        <Fact label="Business unit">{unitName(c.businessUnitId)}</Fact>
-        <Fact label="Owner">{c.ownerName || c.ownerEmail ? [c.ownerName, c.ownerEmail].filter(Boolean).join(' · ') : <Badge tone="warn">No owner named</Badge>}</Fact>
         {c.technicalContact ? <Fact label="Looked after by">{c.technicalContact}</Fact> : null}
         {c.usedBy ? <Fact label="Used by">{c.usedBy}</Fact> : null}
-        <Fact label="Information it handles">{c.dataCategories.length ? c.dataCategories.map((d) => DATA_LABEL[d]).join(', ') : 'None recorded'}</Fact>
-        <Fact label="Risk">
-          <Badge tone={RISK_TONE[c.risk]}>{RISK_LABEL[c.risk]}</Badge>
-        </Fact>
         {c.limitations ? <Fact label="Not to be used for">{c.limitations}</Fact> : null}
         {c.benefitMethod ? <Fact label="Benefit measured as">{BENEFIT_LABEL[c.benefitMethod]}</Fact> : null}
         {c.recordUrl ? (
@@ -139,10 +141,7 @@ function Details({ u, unitName }: { u: UseCaseDetail; unitName: (id: string | un
           </Fact>
         ) : null}
         <Fact label="How much is checked">
-          <Badge tone={u.awsAgent?.simulated ? 'neutral' : COVERAGE_TONE[u.coverage]} title={coverageHelp(u)}>
-            <span data-testid="use-case-coverage">{coverageLabel(u)}</span>
-          </Badge>{' '}
-          <span className="acp-muted acp-small">{coverageHelp(u)}</span>
+          <Badge tone={u.awsAgent?.simulated ? 'neutral' : COVERAGE_TONE[u.coverage]}>{coverageLabel(u)}</Badge> <span className="acp-muted acp-small">{coverageHelp(u)}</span>
         </Fact>
       </dl>
       {u.notes.trim() ? (
@@ -194,6 +193,7 @@ export function UseCaseDetailPage() {
   const detail = useAsync(() => api.data<UseCaseDetail>(`/api/v1/use-cases/${key}`), [key]);
   const approvals = useAsync(() => api.data<ApprovalRecord[]>(`/api/v1/use-cases/${key}/approvals`), [key]);
   const benefits = useAsync(() => api.data<BenefitRecord[]>(`/api/v1/use-cases/${key}/benefits`), [key]);
+  const activity = useAsync(() => api.data<ActivityRecord[]>(`/api/v1/use-cases/${key}/activity`), [key]);
   const { unitName } = useBusinessUnits();
   const { personName } = usePeople();
   const [params, setParams] = useSearchParams();
@@ -215,6 +215,7 @@ export function UseCaseDetailPage() {
     detail.reload();
     approvals.reload();
     benefits.reload();
+    activity.reload();
   };
   const closeDialog = () => {
     setDialog(null);
@@ -267,6 +268,9 @@ export function UseCaseDetailPage() {
     { id: 'history', label: 'History' },
   ];
   const exceptionFlag = dialog && typeof dialog === 'object' ? dialog.exception : undefined;
+  // The card shows the last whole month, like the cards in the register. Left out until the figures have loaded.
+  const lastMonth = previousMonth(u.budget.month);
+  const figures: CardFigures | undefined = activity.data ? { month: lastMonth, record: activity.data.find((r) => r.month === lastMonth), limitMicros: u.budget.limitMicros } : undefined;
 
   return (
     <div className="use-case-page" data-testid="use-case-page">
@@ -275,174 +279,172 @@ export function UseCaseDetailPage() {
           <Icon name="arrow" size={14} /> Use cases
         </Link>
       </p>
-      <div className="page-head">
-        <div>
-          <h1 data-testid="use-case-name">{u.name}</h1>
-          <p className="acp-muted">
-            {USE_CASE_TYPE_LABELS[u.type]} · {u.provider}
-            {u.product ? ` · ${u.product}` : ''} · {unitName(u.businessUnitId)}
-          </p>
-        </div>
-        <div className="acp-row">
-          <Badge tone={STATE_TONE[u.state]}>
-            <span data-testid="use-case-state">{STATE_LABEL[u.state]}</span>
-          </Badge>
-          <Badge tone={APPROVAL_TONE[u.approval]}>
-            <span data-testid="use-case-approval">{u.approval === 'approved' && u.approvalCurrent === false ? 'Approved; details changed since' : APPROVAL_LABEL[u.approval]}</span>
-          </Badge>
+      <div className="uc-layout">
+        <UseCaseCard variant="full" useCase={u} unit={unitName(u.businessUnitId)} purpose={u.purpose} figures={figures} currency={s.currency} attention={attention(u).filter((x) => x !== 'Awaiting approval')} />
+        <div className="uc-side">
+          <section className="acp-card" aria-labelledby="stands-title" data-testid="where-it-stands">
+            <div className="uc-side__head">
+              <h2 id="stands-title">Where it stands</h2>
+              <span className="uc-side__approval">
+                <span className="acp-muted acp-small">Approval</span>
+                <Badge tone={APPROVAL_TONE[u.approval]}>
+                  <span data-testid="use-case-approval">{u.approval === 'approved' && u.approvalCurrent === false ? 'Approved; details changed since' : APPROVAL_LABEL[u.approval]}</span>
+                </Badge>
+              </span>
+            </div>
+            <Lifecycle state={u.state} />
+            <p className="acp-muted" data-testid="state-meaning">
+              {STATE_MEANING[u.state]}
+              {u.state === 'paused' && u.pausedReason ? ` Reason given: ${u.pausedReason}` : ''}
+            </p>
+            {u.state === 'paused' ? (
+              <Alert tone={aws && u.coverage === 'enforced' && !aws.problem && aws.reported === 'off' ? 'info' : 'warn'} role="status">
+                <p data-testid="pause-notice">{effect.after}</p>
+              </Alert>
+            ) : null}
+            <Problem error={error} />
+            {notice ? (
+              <Alert tone="info" role="status">
+                <p data-testid="action-notice">{notice}</p>
+              </Alert>
+            ) : null}
+            <div className="next-step" data-testid="next-step">
+              {words ? (
+                <>
+                  <div>
+                    <h2>Next step</h2>
+                    <p>{next === 'resume' && aws && u.coverage === 'enforced' ? 'Record that it is back in use. If this register switched its AWS agent off, it is switched back on.' : words.why}</p>
+                    {!mayNext ? <p className="acp-muted">This is for {words.who} to do.</p> : null}
+                  </div>
+                  {mayNext ? (
+                    <Button variant="primary" disabled={busy} onClick={doNext} data-testid="primary-action" data-action={next ?? undefined}>
+                      {words.button}
+                    </Button>
+                  ) : null}
+                </>
+              ) : (
+                <div>
+                  <h2>Next step</h2>
+                  <p data-testid="nothing-to-do">{u.state === 'retired' ? 'This use case is retired. Nothing more needs doing.' : pendingUse ? 'Waiting for the sign-offs below.' : 'Nothing needs doing. Keep its usage and cost up to date under “Cost and usage”.'}</p>
+                </div>
+              )}
+            </div>
+            <div className="acp-row other-actions">
+              {canEdit ? (
+                pendingUse ? (
+                  <span className="acp-muted acp-small">The details cannot be changed while approval is being decided. Withdraw the request to change them.</span>
+                ) : (
+                  <Link className="acp-btn" to={`/use-cases/${key}/edit`} data-testid="edit-use-case">
+                    <Icon name="edit" size={16} />
+                    Change the details
+                  </Link>
+                )
+              ) : null}
+              {canPause ? (
+                <Button disabled={busy} onClick={() => setDialog('pause')} data-testid="pause-use-case">
+                  <Icon name="pause" size={16} />
+                  Pause
+                </Button>
+              ) : null}
+              {next === 'review' && u.state !== 'idea' && canAskApproval && nextAction({ ...u, reviewDue: false }) === 'ask-approval' ? (
+                <Button disabled={busy} onClick={() => setDialog('ask-approval')}>
+                  Ask for approval
+                </Button>
+              ) : null}
+              {canRetire ? (
+                <Button variant="ghost" disabled={busy} onClick={() => setDialog('retire')} data-testid="retire-use-case">
+                  Retire
+                </Button>
+              ) : null}
+              <Button variant="ghost" onClick={() => download(`/api/v1/use-cases/${key}/card`, `${u.useCaseId}.md`).catch(setError)}>
+                <Icon name="download" size={16} />
+                Download this entry
+              </Button>
+            </div>
+            <p className="meta-line" data-testid="review-line">
+              <span>Last confirmed as accurate {day(u.lastReviewedAt)}</span>
+              {u.reviewDue ? <span>Due for review</span> : null}
+            </p>
+          </section>
+          {aws ? (
+            <section className="acp-card" aria-labelledby="aws-title" data-testid="aws-link" data-coverage={u.coverage} data-reported={aws.reported} data-problem={aws.problem?.code}>
+              <h2 id="aws-title">At AWS</h2>
+              {aws.simulated ? (
+                <p className="acp-small" data-testid="aws-link-simulated">
+                  <Badge tone="warn">Simulated</Badge> This agent is made up. Nothing here is read from, or switched at, a real AWS account.
+                </p>
+              ) : null}
+              <dl className="facts">
+                <Fact label="Linked agent">
+                  {aws.name} · {AWS_AGENT_KIND_LABELS[aws.kind]} · {aws.region}
+                  <span className="acp-muted acp-small cell-sub">{aws.resourceId}</span>
+                </Fact>
+                <Fact label="What AWS reports">
+                  <Badge tone={SWITCH_TONE[aws.reported]}>
+                    <span data-testid="aws-reported">{SWITCH_LABEL[aws.reported]}</span>
+                  </Badge>{' '}
+                  <span className="acp-muted acp-small">{aws.checkedAt ? `as of ${dateTime(aws.checkedAt)}` : 'not asked yet'}</span>
+                </Fact>
+                <Fact label="What this register can do">{aws.canSwitch ? `Read its usage, and switch it off when this use case is paused or retired. ${SWITCHED_OFF_MEANS}` : 'Read its state and usage. It may not switch this agent: that is done at AWS.'}</Fact>
+              </dl>
+              {aws.problem ? (
+                <Alert tone="danger" role="alert">
+                  <p data-testid="aws-problem">
+                    <strong>{aws.problem.code === 'agent_missing' ? 'AWS no longer lists this agent.' : 'AWS does not match this entry.'}</strong> {aws.problem.message} <span className="acp-muted">({dateTime(aws.problem.at)})</span>
+                  </p>
+                  {aws.problem.code !== 'agent_missing' && aws.canSwitch && s.canFor('usecases.pause', u) ? (
+                    <Button size="small" disabled={busy} data-testid="aws-try-again" onClick={() => void act(async () => saidBy(await post('aws-agent/apply')))}>
+                      Try again
+                    </Button>
+                  ) : null}
+                </Alert>
+              ) : null}
+              {s.can('agents.manage') ? (
+                <div className="acp-row">
+                  <Button variant="ghost" size="small" disabled={busy} onClick={() => setDialog('unlink')} data-testid="aws-unlink">
+                    Remove the link
+                  </Button>
+                </div>
+              ) : null}
+            </section>
+          ) : null}
+          {u.flags.length ? (
+            <section className="acp-card" aria-labelledby="flags-title" data-testid="rule-flags">
+              <h2 id="flags-title">{openFlags.length ? 'Rules this entry breaks' : 'Rules with an approved exception'}</h2>
+              <ul className="flag-list">
+                {u.flags.map((f) => {
+                  const askedFor = pending.some((a) => a.kind === 'exception' && a.ruleId === f.ruleId);
+                  return (
+                    <li key={f.ruleId} data-testid={`flag-${f.ruleId}`} data-exception={f.exception}>
+                      <Icon name={f.exception ? 'check' : 'alert'} size={18} />
+                      <div>
+                        <p>
+                          <strong>{f.message}</strong>
+                        </p>
+                        <p className="acp-muted">
+                          Rule: <Link to={`/rules#rule-${f.ruleId}`}>{ruleLabel(f.ruleId)}</Link>
+                        </p>
+                        <p>{f.exception ? 'An approved exception covers this, so it is not counted as a breach.' : (FLAG_ADVICE[f.ruleId] ?? 'Change the entry, or talk to the Compliance lead.')}</p>
+                        {!f.exception && EXCEPTION_RULES.includes(f.ruleId) && canAskApproval ? (
+                          askedFor ? (
+                            <p className="acp-muted">An exception has been asked for and is waiting for the Compliance lead.</p>
+                          ) : (
+                            <Button size="small" disabled={busy} onClick={() => setDialog({ exception: f })} data-testid={`ask-exception-${f.ruleId}`}>
+                              Ask for an exception
+                            </Button>
+                          )
+                        ) : null}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ) : null}
         </div>
       </div>
 
       <div className="acp-stack">
-        <section className="acp-card" aria-label="Progress and next step">
-          <Lifecycle state={u.state} />
-          <p className="acp-muted" data-testid="state-meaning">
-            {STATE_MEANING[u.state]}
-            {u.state === 'paused' && u.pausedReason ? ` Reason given: ${u.pausedReason}` : ''}
-          </p>
-          {u.state === 'paused' ? (
-            <Alert tone={aws && u.coverage === 'enforced' && !aws.problem && aws.reported === 'off' ? 'info' : 'warn'} role="status">
-              <p data-testid="pause-notice">{effect.after}</p>
-            </Alert>
-          ) : null}
-          <Problem error={error} />
-          {notice ? (
-            <Alert tone="info" role="status">
-              <p data-testid="action-notice">{notice}</p>
-            </Alert>
-          ) : null}
-          <div className="next-step" data-testid="next-step">
-            {words ? (
-              <>
-                <div>
-                  <h2>Next step</h2>
-                  <p>{next === 'resume' && aws && u.coverage === 'enforced' ? 'Record that it is back in use. If this register switched its AWS agent off, it is switched back on.' : words.why}</p>
-                  {!mayNext ? <p className="acp-muted">This is for {words.who} to do.</p> : null}
-                </div>
-                {mayNext ? (
-                  <Button variant="primary" disabled={busy} onClick={doNext} data-testid="primary-action" data-action={next ?? undefined}>
-                    {words.button}
-                  </Button>
-                ) : null}
-              </>
-            ) : (
-              <div>
-                <h2>Next step</h2>
-                <p data-testid="nothing-to-do">{u.state === 'retired' ? 'This use case is retired. Nothing more needs doing.' : pendingUse ? 'Waiting for the sign-offs below.' : 'Nothing needs doing. Keep its usage and cost up to date under “Cost and usage”.'}</p>
-              </div>
-            )}
-          </div>
-          <div className="acp-row other-actions">
-            {canEdit ? (
-              pendingUse ? (
-                <span className="acp-muted acp-small">The details cannot be changed while approval is being decided. Withdraw the request to change them.</span>
-              ) : (
-                <Link className="acp-btn" to={`/use-cases/${key}/edit`} data-testid="edit-use-case">
-                  <Icon name="edit" size={16} />
-                  Change the details
-                </Link>
-              )
-            ) : null}
-            {canPause ? (
-              <Button disabled={busy} onClick={() => setDialog('pause')} data-testid="pause-use-case">
-                <Icon name="pause" size={16} />
-                Pause
-              </Button>
-            ) : null}
-            {next === 'review' && u.state !== 'idea' && canAskApproval && nextAction({ ...u, reviewDue: false }) === 'ask-approval' ? (
-              <Button disabled={busy} onClick={() => setDialog('ask-approval')}>
-                Ask for approval
-              </Button>
-            ) : null}
-            {canRetire ? (
-              <Button variant="ghost" disabled={busy} onClick={() => setDialog('retire')} data-testid="retire-use-case">
-                Retire
-              </Button>
-            ) : null}
-            <Button variant="ghost" onClick={() => download(`/api/v1/use-cases/${key}/card`, `${u.useCaseId}.md`).catch(setError)}>
-              <Icon name="download" size={16} />
-              Download this entry
-            </Button>
-          </div>
-        </section>
-
-        {aws ? (
-          <section className="acp-card" aria-labelledby="aws-title" data-testid="aws-link" data-coverage={u.coverage} data-reported={aws.reported} data-problem={aws.problem?.code}>
-            <h2 id="aws-title">At AWS</h2>
-            {aws.simulated ? (
-              <p className="acp-small" data-testid="aws-link-simulated">
-                <Badge tone="warn">Simulated</Badge> This agent is made up. Nothing here is read from, or switched at, a real AWS account.
-              </p>
-            ) : null}
-            <dl className="facts">
-              <Fact label="Linked agent">
-                {aws.name} · {AWS_AGENT_KIND_LABELS[aws.kind]} · {aws.region}
-                <span className="acp-muted acp-small cell-sub">{aws.resourceId}</span>
-              </Fact>
-              <Fact label="What AWS reports">
-                <Badge tone={SWITCH_TONE[aws.reported]}>
-                  <span data-testid="aws-reported">{SWITCH_LABEL[aws.reported]}</span>
-                </Badge>{' '}
-                <span className="acp-muted acp-small">{aws.checkedAt ? `as of ${dateTime(aws.checkedAt)}` : 'not asked yet'}</span>
-              </Fact>
-              <Fact label="What this register can do">{aws.canSwitch ? `Read its usage, and switch it off when this use case is paused or retired. ${SWITCHED_OFF_MEANS}` : 'Read its state and usage. It may not switch this agent: that is done at AWS.'}</Fact>
-            </dl>
-            {aws.problem ? (
-              <Alert tone="danger" role="alert">
-                <p data-testid="aws-problem">
-                  <strong>{aws.problem.code === 'agent_missing' ? 'AWS no longer lists this agent.' : 'AWS does not match this entry.'}</strong> {aws.problem.message} <span className="acp-muted">({dateTime(aws.problem.at)})</span>
-                </p>
-                {aws.problem.code !== 'agent_missing' && aws.canSwitch && s.canFor('usecases.pause', u) ? (
-                  <Button size="small" disabled={busy} data-testid="aws-try-again" onClick={() => void act(async () => saidBy(await post('aws-agent/apply')))}>
-                    Try again
-                  </Button>
-                ) : null}
-              </Alert>
-            ) : null}
-            {s.can('agents.manage') ? (
-              <div className="acp-row">
-                <Button variant="ghost" size="small" disabled={busy} onClick={() => setDialog('unlink')} data-testid="aws-unlink">
-                  Remove the link
-                </Button>
-              </div>
-            ) : null}
-          </section>
-        ) : null}
-
-        {u.flags.length ? (
-          <section className="acp-card" aria-labelledby="flags-title" data-testid="rule-flags">
-            <h2 id="flags-title">{openFlags.length ? 'Rules this entry breaks' : 'Rules with an approved exception'}</h2>
-            <ul className="flag-list">
-              {u.flags.map((f) => {
-                const askedFor = pending.some((a) => a.kind === 'exception' && a.ruleId === f.ruleId);
-                return (
-                  <li key={f.ruleId} data-testid={`flag-${f.ruleId}`} data-exception={f.exception}>
-                    <Icon name={f.exception ? 'check' : 'alert'} size={18} />
-                    <div>
-                      <p>
-                        <strong>{f.message}</strong>
-                      </p>
-                      <p className="acp-muted">
-                        Rule: <Link to={`/rules#rule-${f.ruleId}`}>{ruleLabel(f.ruleId)}</Link>
-                      </p>
-                      <p>{f.exception ? 'An approved exception covers this, so it is not counted as a breach.' : (FLAG_ADVICE[f.ruleId] ?? 'Change the entry, or talk to the Compliance lead.')}</p>
-                      {!f.exception && EXCEPTION_RULES.includes(f.ruleId) && canAskApproval ? (
-                        askedFor ? (
-                          <p className="acp-muted">An exception has been asked for and is waiting for the Compliance lead.</p>
-                        ) : (
-                          <Button size="small" disabled={busy} onClick={() => setDialog({ exception: f })} data-testid={`ask-exception-${f.ruleId}`}>
-                            Ask for an exception
-                          </Button>
-                        )
-                      ) : null}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        ) : null}
-
         {pending.length || earlier.length ? (
           <section aria-labelledby="approval-title" data-testid="approval-section">
             <h2 id="approval-title">Approval</h2>
@@ -479,7 +481,14 @@ export function UseCaseDetailPage() {
         />
         <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} tabIndex={0}>
           {tab === 'cost' ? (
-            <ActivityPanel useCase={u} personName={personName} onChanged={detail.reload} />
+            <ActivityPanel
+              useCase={u}
+              personName={personName}
+              onChanged={() => {
+                detail.reload();
+                activity.reload();
+              }}
+            />
           ) : tab === 'benefits' ? (
             <div className="acp-stack">
               {correcting ? (
@@ -507,7 +516,7 @@ export function UseCaseDetailPage() {
           ) : tab === 'history' ? (
             <History u={u} personName={personName} s={s} />
           ) : (
-            <Details u={u} unitName={unitName} />
+            <Details u={u} />
           )}
         </div>
       </div>
