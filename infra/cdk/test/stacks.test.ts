@@ -303,6 +303,16 @@ describe('application stack: API', () => {
     expect([...new Set(permissions)].sort()).toEqual(['apigateway.amazonaws.com → Fnapi', 'events.amazonaws.com → Fnagentsync', 'events.amazonaws.com → Fnhousekeeping']);
     application.resourceCountIs('AWS::Lambda::Url', 0);
   });
+  it('lets the API call its function with one permission, however many routes there are', () => {
+    // AWS keeps a function's permissions in one policy of at most 20,480 bytes. One statement per route went
+    // past that, and the install would have failed at this function.
+    const forApi = Object.values(application.findResources('AWS::Lambda::Permission')).filter((p) => p.Properties.Principal === 'apigateway.amazonaws.com');
+    expect(forApi).toHaveLength(1);
+    const source = JSON.stringify(forApi[0]!.Properties.SourceArn);
+    expect(source).toContain(':execute-api:');
+    expect(source).toContain('/*/*/api/*');
+    expect(JSON.stringify(forApi[0]!.Properties.FunctionName)).toContain('Fnapi');
+  });
 });
 
 describe('application stack: functions', () => {

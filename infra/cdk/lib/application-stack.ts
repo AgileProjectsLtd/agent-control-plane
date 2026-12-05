@@ -9,7 +9,6 @@ import { join } from 'node:path';
 import { Aws, CfnOutput, Duration, RemovalPolicy, Stack, Tags, type StackProps } from 'aws-cdk-lib';
 import * as apigw from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpJwtAuthorizer } from 'aws-cdk-lib/aws-apigatewayv2-authorizers';
-import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
 import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
 import type * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
 import type * as cognito from 'aws-cdk-lib/aws-cognito';
@@ -25,6 +24,21 @@ import type { Construct } from 'constructs';
 import { LAMBDA_ENV, OUTPUTS, ROUTES, WORKSPACE_HEADER, agentsFunctionName, opsFunctionName, tablePrefix, type AgentControlMode, type InstallOptions } from '@acp/contracts';
 import { AGENT_FUNCTIONS, LAMBDA_ENTRIES, type FunctionKey } from './lambda-entries';
 import type { LogicalTable } from './foundation-stack';
+
+/** Sends a route to a function without adding a permission for it: the stack grants one for the whole API. */
+class SharedFunctionIntegration extends apigw.HttpRouteIntegration {
+  constructor(id: string, private readonly handler: lambda.IFunction) {
+    super(id);
+  }
+
+  bind(): apigw.HttpRouteIntegrationConfig {
+    return {
+      type: apigw.HttpIntegrationType.AWS_PROXY,
+      uri: this.handler.functionArn,
+      payloadFormatVersion: apigw.PayloadFormatVersion.VERSION_2_0,
+    };
+  }
+}
 
 export interface ApplicationStackProps extends StackProps {
   installationName: string;
@@ -305,8 +319,14 @@ export class ApplicationStack extends Stack {
       jwtAudience: [props.userPoolClient.userPoolClientId, ...(props.automationClient ? [props.automationClient.userPoolClientId] : [])],
       identitySource: ['$request.header.Authorization'],
     });
-    const integration = new HttpLambdaIntegration('Integration-api', f.api, { payloadFormatVersion: apigw.PayloadFormatVersion.VERSION_2_0 });
+    // One permission for the whole API, not one per route: AWS keeps a function's permissions in a single
+    // policy of at most 20,480 bytes, and one statement per route would not fit.
+    const integration = new SharedFunctionIntegration('Integration-api', f.api);
     for (const r of ROUTES) this.api.addRoutes({ path: r.path, methods: [r.method as apigw.HttpMethod], integration, authorizer: jwt });
+    f.api.addPermission('ApiInvoke', {
+      principal: new iam.ServicePrincipal('apigateway.amazonaws.com'),
+      sourceArn: Stack.of(this).formatArn({ service: 'execute-api', resource: this.api.apiId, resourceName: '*/*/api/*' }),
+    });
 
     // ---------------- console runtime config ----------------
     new s3deploy.BucketDeployment(this, 'ConsoleRuntimeConfig', {

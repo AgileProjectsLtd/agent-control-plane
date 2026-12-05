@@ -184,3 +184,8 @@ on request (the choice is kept in the browser, not on the server). A use case's 
 and the fields the card shows are not repeated below it. The card shows the last whole month's figures, because
 people record a month once it is over. So that a card needs no extra request per use case, the list carries what
 each use case is for and which roles have signed its latest approval request (roles and decisions only).
+
+## The API calls its function under one permission
+AWS keeps the permissions of a function in one policy of at most 20,480 bytes. A permission per route did not fit
+once there were more than about fifty routes, so the stack grants one, for any route under `/api/` of this API
+and no other. Every route still has the sign-in check; the permission only says that this API may call this function.
