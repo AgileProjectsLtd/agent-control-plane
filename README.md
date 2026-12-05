@@ -18,8 +18,9 @@ each.
 It is free, and you run it in **your own AWS account**: one installation for your organisation, with your data in
 your account and nowhere else. Nobody hosts it for you.
 
-Agent Control Plane (ACP) **records and reports. It never runs an AI tool**, and it is not connected to any provider:
-everything in it is entered by the people who own each use case.
+Agent Control Plane (ACP) **records and reports. It never runs an AI tool.** Almost everything in it is entered by
+the people who own each use case. One thing is connected: it finds the AI agents in its own AWS account, reads how
+often they are used, and switches one off when you pause it.
 
 **[Try the demo](https://agentcontrolplane.app/demo/)** · [Install it](docs/install.md) · [Documentation](docs/overview.md)
 
@@ -34,22 +35,31 @@ everything in it is entered by the people who own each use case.
   Finance validates them.
 - **Four views.** Chief executive, Finance, IT and Compliance, built from the same records.
 - **People.** Invite colleagues by email address, give them roles, export everything, delete everything.
+- **AWS agents.** Finds the Amazon Bedrock agents and AgentCore runtimes in your AWS account, flags any nobody has
+  listed, reads how often each is used, and switches one off when its use case is paused.
 - **Audit.** Every change, with who made it and when.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/whats-inside-dark.svg">
-  <img alt="Inside Agent Control Plane: a console and an API in front of the register, approvals, rules, cost and usage, benefits, reporting and audit, for one organisation, stored in DynamoDB and S3 in its own AWS account. Nothing in it calls, hosts or switches off an AI tool." src="docs/images/whats-inside.svg" width="100%">
+  <img alt="Inside Agent Control Plane: a console and an API in front of the register, approvals, rules, cost and usage, benefits, reporting and audit, for one organisation, stored in DynamoDB and S3 in its own AWS account. Nothing in it calls or hosts an AI tool." src="docs/images/whats-inside.svg" width="100%">
 </picture>
 
 ## What it does not do
 
-Every entry is **declared**: recorded by its owner and checked against nothing. So:
+Apart from agents in your own AWS account, every entry is **declared**: recorded by its owner and checked against
+nothing. So, for everything else:
 
 - Pausing a use case records the decision. It does not switch the tool off.
-- A rule applies inside the register. It cannot stop someone using a tool.
-- A budget is a line on a report, not a spending cap.
 - Cost and usage are what people typed in or imported, not read from a provider.
 - It does not find AI that nobody has listed.
+
+And for every entry, AWS agents included:
+
+- A rule applies inside the register. It cannot stop someone using a tool.
+- A budget is a line on a report, not a spending cap. Cost is never read from AWS.
+- Switching an AWS agent off makes AWS refuse new requests to it. It does not stop code that calls a model
+  directly, or anything outside that AWS account.
+- Nothing connects to Microsoft 365, Azure or any other provider.
 - The only email is the one that gives an invited colleague a temporary password. Nothing notifies an approver.
 - There is no Microsoft sign-in yet.
 
@@ -82,10 +92,11 @@ pnpm dev -- --demo        # http://127.0.0.1:8787/ with a made-up organisation; 
 
 Pre-release (0.1.0). The [demo](https://agentcontrolplane.app/demo/) runs this code on AWS. **The install path has
 not yet been run in a real AWS account**: installing, signing in and inviting by email are covered by tests that do
-not touch AWS. Try it with made-up entries before you hold real records in it. Details are in
-[status](docs/overview.md#status).
+not touch AWS. **The connection to AWS agents has not been run against a real AWS account either**: it is tested
+against a simulated account and stand-ins for the AWS clients. Try it with made-up entries, and an agent you can
+afford to switch off, before you rely on it. Details are in [status](docs/overview.md#status).
 
-Next, and not yet built: connections to providers, one at a time, starting with AWS; Microsoft sign-in as an option.
+Next, and not yet built: connections to other providers, one at a time; Microsoft sign-in as an option.
 
 ## Documentation
 

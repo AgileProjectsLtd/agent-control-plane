@@ -3,8 +3,9 @@
 Who you are trusting, what ACP protects against, how the register is protected, what data it holds, and how to
 report a vulnerability. This is not a certification, and there has been no independent security review.
 
-ACP is a register. It holds what people enter about their AI tools and is **not connected to those tools**: it does
-not prevent, detect or stop anything an AI tool does (see
+ACP is a register. It holds what people enter about their AI tools and, with one exception, is **not connected to
+those tools**: it does not prevent, detect or stop what an AI tool does. The exception is
+[AI agents in its own AWS account](#the-connection-to-aws-agents), which it can find and switch off (see
 [coverage](overview.md#coverage-declared-connected-enforced)).
 
 ## Who you are trusting
@@ -35,14 +36,57 @@ access to your installation, receive nothing from it and cannot reach it.
 | Hostile content in a card | Every field is checked against a schema. Notes are shown as plain text. Nothing in a card is run or given to a model |
 | Web injection | Escaped output, requests accepted from one exact origin, and spreadsheet formulas neutralised in CSV exports |
 | Abuse of the sign-in page | There is no way to register. Only an administrator can cause an email, and only to an address they invite. Size limits and API throttling apply; there is no web application firewall in front |
+| Someone switching an AWS agent off or on who should not | Only a person who may pause that use case can cause it, and only for an agent the IT lead or administrator linked to it. Each switch, and what AWS then reported, is audited |
+| An agent switched back on behind the register's back | The daily check compares every linked entry with AWS and flags any that differ |
+| The connection being used to do something else at AWS | The function that holds the permissions accepts five fixed requests and nothing else, and holds no permission to run an agent, call a model, change IAM, or create or delete anything. See [below](#the-connection-to-aws-agents) |
 | Leaked secrets | No credentials are stored; request bodies are not logged; no function can read secrets or call a model |
 | A compromised dependency | Exact pinned versions, licence and secret scans in CI, and a list of components (SBOM) in each release candidate |
 
 Sign-in, membership checks, role checks and audit are fixed in code and cannot be switched off from the console.
 
 **Out of scope.** Anyone with administrative access to your AWS account can read, change or delete the register's
-data, including its audit trail. ACP does not find AI nobody has listed, does not check that what an owner enters is
-true, and cannot stop a tool whose use case is paused.
+data, including its audit trail, and can switch any agent on again at AWS. ACP does not find AI nobody has listed
+(apart from agents in its own AWS account), does not check that what an owner enters is true, and cannot stop a tool
+whose use case is paused unless that tool is a linked AWS agent.
+
+## The connection to AWS agents
+
+Installed with `--agent-control full` (the default) or `read-only`, ACP may look at the AI agents in the AWS account
+it runs in. One function, `acp-<name>-agents`, holds these permissions and no others. It has no access to the
+register's tables or bucket. The API and the daily check may only invoke it.
+
+| It may | AWS actions | On |
+|---|---|---|
+| List agents | `bedrock:ListAgents`, `bedrock-agentcore:ListAgentRuntimes` | The account |
+| Read a Bedrock agent's aliases | `bedrock:ListAgentAliases` | Agents in this account |
+| Read a runtime and its access policy | `bedrock-agentcore:GetAgentRuntime`, `bedrock-agentcore:GetResourcePolicy` | Runtimes in this account |
+| Read request counts | `cloudwatch:ListMetrics`, `cloudwatch:GetMetricData` | The account (CloudWatch cannot be narrowed further) |
+| **`full` only:** read and set whether an alias accepts requests | `bedrock:GetAgentAlias`, `bedrock:UpdateAgentAlias` | Agent aliases in this account |
+| **`full` only:** add and remove the switch-off statement | `bedrock-agentcore:PutResourcePolicy`, `bedrock-agentcore:DeleteResourcePolicy` | Runtimes in this account |
+| **With `--agent-tag`:** read tags | `bedrock:ListTagsForResource`, `bedrock-agentcore:ListTagsForResource` | Aliases and runtimes |
+
+It holds **no** permission to invoke an agent, a runtime or a model, **no** IAM permission of any kind, and none to
+create, delete or change the code or instructions of an agent. It is explicitly denied the access policies of
+runtime endpoints, which it never needs. With `--agent-tag key=value`, the two switching permissions apply only to
+aliases and runtimes that carry that tag. Tests on the generated templates check all of this.
+
+**What switching off does.** AWS refuses new requests to the agent: a Bedrock agent's aliases are set to refuse
+them, and an AgentCore runtime gets one statement in its access policy that denies every request. Work already under
+way may finish. It does **not** stop code that calls a model directly without going through the agent, AI in another
+AWS account, or anything outside AWS, and anyone with enough access to the AWS account can switch the agent on
+again. The daily check reports that.
+
+**If the function were misused**, by a fault in ACP or by someone who could invoke it, the most it could do is: list
+the account's agents and read request counts and other CloudWatch metrics; refuse requests to agents (an outage of
+those agents until someone switches them on again); and take back a switch-off ACP made. Two things are wider than
+ACP uses them. `bedrock:UpdateAgentAlias` could also point an alias at another version of the same agent, and the
+two policy permissions could replace or delete a runtime's access policy, which could remove a restriction someone
+else put there. The function's code does neither: it accepts only "list", "usage", "state", "switch off" and
+"switch on" for an agent in this account, keeps an alias's routing as it found it, and keeps every statement in a
+policy but its own. Choose `read-only` or `--agent-tag` if that is more than you want it to hold.
+
+**Not yet run against AWS.** This connection has been tested against a simulated AWS account and stand-ins for the
+AWS clients only, never a real account.
 
 ## Tenant isolation
 
@@ -76,7 +120,7 @@ your own.
 - **What it holds.** The register (names, providers, owners' names and email addresses, purposes, risk
   levels, labels for kinds of information), approvals and their comments, rule settings, budgets, monthly usage and
   cost figures, benefit claims and their evidence, members and invitations (email addresses and roles), and the audit
-  trail. Sign-in accounts (email address and password verifier) are in Amazon Cognito.
+  trail. For AWS agents: each agent's name, identifier, region and state, and monthly request counts. Sign-in accounts (email address and password verifier) are in Amazon Cognito.
 - **What it never holds.** Prompts, model output, documents an AI tool has processed, the information a use case
   handles (only a label such as "health"), or credentials for any provider.
 - **Yours to take and to remove.** An administrator can export everything the register holds, and delete the
@@ -92,8 +136,8 @@ your own.
 
 **What has been checked on AWS.** The [demo](demo.md) runs the services and the storage code on AWS. Installing,
 sign-in, accounts made by invitation and their email, membership checks with real accounts, the AWS administrator's
-actions and the daily clean-up have not been run there: they are covered by unit, integration and security tests and
-by tests on the generated templates.
+actions, the daily clean-up and the connection to AWS agents have not been run there: they are covered by unit,
+integration and security tests and by tests on the generated templates.
 
 ## Reporting a vulnerability
 

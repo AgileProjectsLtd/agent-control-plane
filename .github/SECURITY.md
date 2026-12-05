@@ -14,8 +14,9 @@ until a fix is available. There is no bug bounty.
 Agent Control Plane is a register of the AI an organisation uses, installed in the organisation's own AWS account.
 The maintainers host only the public demo, which holds made-up data. Its limits are in
 [docs/security.md](../docs/security.md) and [docs/overview.md](../docs/overview.md#coverage-declared-connected-enforced):
-- It is not connected to any AI tool or provider: it does not prevent, detect or stop anything a tool does.
-- Pausing or retiring an entry records a decision; it does not switch the tool off.
+- It is connected to one thing: AI agents (Amazon Bedrock agents and AgentCore runtimes) in the AWS account it is
+  installed in, which it can find and make refuse new requests. It does not prevent, detect or stop anything else.
+- Pausing or retiring any other entry records a decision; it does not switch the tool off.
 - A budget is a line on a report, not a spending cap.
 - It cannot constrain administrators of the AWS account it runs in, who can read and change everything in it, and it
   does not find tools nobody has listed.

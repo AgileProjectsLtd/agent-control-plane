@@ -9,8 +9,9 @@ Control at a provider returns only through connections, one at a time, when an o
 
 ## ACP records and reports; it never runs an AI tool
 No agent runner or hosting, no job queue or workflow engine, no arbitrary code execution, and no function with
-permission to call a model. The only schedule is the daily clean-up of deleted workspaces. Tests on the stacks check
-this.
+permission to call a model. The only schedules are the daily clean-up of deleted workspaces and the daily look at
+AWS agents. Tests on the stacks check this. Switching an agent off is not running it: the function that does it
+cannot invoke one.
 
 ## The unit is a use case, not an agent
 Most of an organisation's AI is a licence, a feature inside an application or a public tool. The register holds one
@@ -24,13 +25,34 @@ everyone has been invited.
 `idea → assessed → approved → live ⇄ paused → retired`. Organisations arrive with AI already in use, so a use case can
 be registered as live with no approval. The register shows that plainly ("live without approval").
 
-Every step records what a named person decided. Pausing returns a notice that the tool has not been switched off;
-the console must show it, not a bare success.
+Every step records what a named person decided. Pausing returns a notice that says what happened to the tool: not
+switched off (no connection), switched off at AWS (confirmed), or not applied. The console must show it, not a bare
+success.
 
 ## Coverage is declared, connected or enforced, and never overstated
-Every entry carries one label. `coverageOf()` returns `declared` for all of them, because no connection exists; the
-other two labels exist so the console already says what is missing. A label may rise only on evidence from a real
-connection: demo data and anything a person types never count.
+Every entry carries one label. It is `declared` unless a person has linked the entry to an agent the connection
+itself found; then it is `enforced` if this installation may switch that agent, and `connected` if not. Nothing a
+person types raises it. The demo's link is to a simulated account and is labelled "simulated" wherever it shows.
+
+## The first connection: AI agents in the installation's own AWS account
+People asked for control that works out of the box. The one place that is possible without storing a credential is
+the account ACP already runs in, so the first connection covers Amazon Bedrock agents and AgentCore runtimes there.
+
+- **People decide; ACP applies.** A switch happens only when a person pauses, resumes or retires a linked entry.
+  No rule, budget or schedule switches anything.
+- **Never say off unless AWS said so.** After each change the state is read back. A failure or a partial result is
+  recorded, shown on the entry with a retry, and the decision stays recorded. The daily check reports drift.
+- **Switching uses the agent's own controls, not IAM.** A Bedrock alias is set to refuse requests; an AgentCore
+  runtime gets one fixed-id deny statement in its resource policy, merged with whatever is there and removed alone.
+  ACP writes no IAM policy, so it cannot lock anyone out of anything else.
+- **One function holds the permissions.** It has no data access and takes five fixed requests. The API and the daily
+  check can only invoke it. A flaw in the API therefore cannot reach AWS agents except through those five requests.
+- **A person's figure wins.** A reading of usage sits beside a typed figure and replaces it only where nobody typed
+  one. Cost is never read or estimated: CloudWatch has no cost, and Cost Explorer charges per request.
+- **Turned down at install.** `--agent-control read-only` or `off`, and `--agent-tag` to limit switching.
+- **Later.** AWS Agent Registry could become another source of agents; the connection does not depend on it. A
+  second AWS account needs a role to assume. Azure needs a credential for the customer's tenant stored in the
+  installation, which nothing here does yet.
 
 ## Rules are switches, not a language
 A workspace switches a fixed list of rules on or off (`RULE_DEFINITIONS`). There is no expression language and no

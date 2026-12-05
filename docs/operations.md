@@ -36,9 +36,12 @@ without contacting AWS, and tests check the result.
 | `api` | Any `/api/v1` request | The product API |
 | `ops` | Invoked directly with AWS credentials; it has no web address | The commands below |
 | `housekeeping` | Once a day | Erases the data of a deleted organisation |
+| `agents` | Invoked by `api` and `agent-sync` only | The connection to AWS agents: list, read usage, read state, switch off, switch on. The only function with permission over agents |
+| `agent-sync` | Once a day | Looks at AWS agents again, reads usage for linked entries and flags any that no longer match |
 
-Each has a log group in CloudWatch (`/aws/lambda/acp-<name>-api` and so on) and an alarm on errors. The alarms notify
-nobody until you subscribe someone to them.
+The last two are not created with `--agent-control off`. Each function has a log group in CloudWatch
+(`/aws/lambda/acp-<name>-api` and so on). There are alarms on errors from `api`, `housekeeping` and `agent-sync`.
+The alarms notify nobody until you subscribe someone to them.
 
 Know before relying on it:
 

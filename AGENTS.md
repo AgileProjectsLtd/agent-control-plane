@@ -6,9 +6,15 @@
   holds one organisation. The demo is the only thing the maintainers host.
 - **ACP records and reports; it never runs an AI tool.** Never add an agent runner, agent job queue, workflow
   interpreter, arbitrary code execution, agent hosting or a function that can invoke a model.
-- **Never overstate coverage.** Every entry is `declared` until a real connection to its provider exists. Do not word
-  a recorded decision (pausing, a rule, a budget) as if it were applied to the tool, and never raise a coverage label on
-  fixtures, demo data or anything a person typed.
+- **Never overstate coverage.** Every entry is `declared` until a person links it to an agent that the connection to
+  AWS itself found; nothing a person types raises the label. Do not word a recorded decision (pausing, a rule, a
+  budget) as if it were applied to the tool. Say an AWS agent is switched off only when AWS reported it after the
+  change, and show a failed or partial switch plainly. A link to the simulated connector (demo, local server, tests)
+  must be labelled "simulated" wherever it shows.
+- **The connection to AWS agents switches; it never runs.** Its permissions live in one function (`agents`) that has
+  no data access and takes a closed set of requests. Never give any function permission to invoke an agent, a runtime
+  or a model, any `iam:*` action, or to create or delete agents. Nothing switches an agent but a person's pause,
+  resume or retire. The stack tests assert the exact action list: change both together, with `docs/security.md`.
 - Never present fixtures or fictional demo data as an organisation's own data or as evidence from AWS.
 - Do not create paid AWS resources, publish packages, push to GitHub or change DNS without the maintainer's explicit approval.
 - Never persist or log prompts, model output, credentials or secrets.

@@ -15,6 +15,11 @@ years of monthly figures, and benefits claimed and validated.
 real product performs or what it costs. The figures are stored with the source `synthetic-demo`, which the console
 labels. There is no model, no email and no outside call.
 
+One entry, the client enquiry assistant, is linked to an agent in a **simulated AWS account**: two made-up agents
+kept in the visitor's own copy, one of them not in the register. Pausing that entry shows what a real installation
+does with a linked AWS agent. Nothing is read from or switched at AWS, and the "AWS agents" page, the entry and
+every message about it say "simulated". Every other entry is "declared".
+
 A visitor can act as six people (Chief executive, Finance lead, IT lead, Compliance lead, a use-case owner and the
 administrator) and do what each may do: register and assess a use case, import a spreadsheet, ask for and sign an
 approval, pause, switch a rule, change a budget, record a month's figures, validate a benefit. Creating or deleting

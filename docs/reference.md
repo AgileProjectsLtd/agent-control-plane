@@ -67,8 +67,8 @@ same file twice adds nothing.
 | `retired` | No longer used; history kept | `retire` |
 
 Every live use case of one business unit or one provider can be paused in one step. `review` records that an entry
-is still accurate. None of these steps acts on the tool itself (see
-[coverage](overview.md#coverage-declared-connected-enforced)).
+is still accurate. None of these steps acts on the tool itself, with one exception: pausing, resuming or retiring an
+entry linked to an [AWS agent](#aws-agents) switches that agent off or on.
 
 Each entry also shows its approval status (`none`, `pending`, `approved`, `rejected` or `lapsed`), the rules it
 breaks, and whether it is due for review. An approval lapses when the card is later changed to a higher risk, or to
@@ -109,10 +109,10 @@ becomes approved. The card cannot be changed while a request is open; the person
 |---|---|
 | Chief executive (`ceo`) | See the Chief executive's view; sign approvals |
 | Finance lead (`cfo`) | Set budgets; record cost and usage; validate benefits; see the Finance view; sign approvals |
-| IT lead (`cto`) | Register, change, assess, mark live, pause, retire; record cost and usage; see the IT view; read the audit trail; sign approvals |
+| IT lead (`cto`) | Register, change, assess, mark live, pause, retire; record cost and usage; see and refresh the AWS agents page, link and unlink agents; see the IT view; read the audit trail; sign approvals |
 | Compliance lead (`compliance`) | Switch rules; assess; pause; see the Compliance view; read the audit trail; sign approvals |
 | Use-case owner (`owner`) | Propose a use case that names them as owner. For use cases that name their email address: change the card, mark live, pause, record cost and usage, enter benefits, ask for approval |
-| Administrator (`administrator`) | Manage people, roles and invitations; change organisation details; export or delete the workspace; read the audit trail |
+| Administrator (`administrator`) | Manage people, roles and invitations; change organisation details; see and refresh the AWS agents page, link and unlink agents; export or delete the workspace; read the audit trail |
 
 Everyone in a workspace can read the register, approvals, rules, budgets and figures. Roles are fixed; a workspace
 assigns them. The last administrator cannot be removed.
@@ -124,6 +124,73 @@ and a note saying where the figure came from. A month cannot be in the future or
 month again corrects it; the audit trail keeps the earlier figures.
 
 In the API, money is a whole number of millionths of the workspace's currency: `1250000000` is 1,250.00.
+
+For an entry linked to an [AWS agent](#aws-agents), the number of times it was used is read from AWS once a day, for
+this month and last month. Which figure counts:
+
+- **Nobody has typed a figure for the month.** The reading is the figure, shown as "read from AWS".
+- **A person typed a figure.** Theirs is kept. The reading is shown beside it and never replaces it.
+- **A person leaves "Times used" empty when saving cost.** The reading is used.
+
+Cost and the number of people are never read. A reading does not count as a correction of the month.
+
+## AWS agents
+
+The "AWS agents" page lists the Amazon Bedrock agents and Amazon Bedrock AgentCore runtimes found in the AWS account
+this installation runs in. The IT lead and the administrator see it. It is refreshed once a day and by "Refresh
+now". If part of the account could not be read, the page says which part, and that agents may be missing.
+
+| On the page | Meaning |
+|---|---|
+| In the register | Linked to a use case. The link is what makes the entry `connected` or `enforced` |
+| Not in the register | Running in the account, and nobody has listed it. Also flagged on the IT view |
+| Add to the register | Opens a new entry with the name, kind and region filled in. Owner, purpose and risk are still asked for |
+| Link to an entry | Ties the agent to a use case that already exists. One agent, one entry |
+| No longer listed by AWS | It was found before and is gone now. A linked entry says so |
+
+A linked entry has an "At AWS" section with what AWS last reported:
+
+| What AWS reports | Meaning |
+|---|---|
+| Taking requests | The agent answers |
+| Refusing requests | The agent is switched off |
+| Partly switched off | Some of a Bedrock agent's aliases refuse requests and some do not |
+| Not known | AWS could not be asked, or did not answer |
+
+**Pausing or retiring** a linked entry switches its agent off; **resuming** switches it back on. How:
+
+- **A Bedrock agent**: each alias is set to refuse requests. Resuming restores only the aliases that were accepting
+  before, so an alias someone had already closed stays closed.
+- **An AgentCore runtime**: one statement that denies every request is added to the runtime's access policy. Whatever
+  else is in that policy is kept. Resuming removes that statement and nothing else.
+
+After each change ACP asks AWS for the state and reports what AWS says. The outcome is one of:
+
+| Outcome | What you see |
+|---|---|
+| Applied | "Switched off at AWS" (or back on). AWS confirmed it |
+| Partly applied | The entry is paused; some of it did not change at AWS. Shown on the entry, with "Try again" |
+| Not applied | The entry is paused; AWS refused or could not be reached. Shown on the entry, with "Try again" |
+| Read only | This installation may read but not switch. The entry is paused; switch the agent off at AWS |
+
+The decision is recorded whatever happens at AWS, and so is the outcome. The daily check also compares every linked
+entry with AWS and flags any that differ: a paused entry whose agent is taking requests again, for example.
+
+**What switching off does and does not do.** AWS refuses new requests to the agent. Work already under way may
+finish. It does not stop code that calls a model directly without going through the agent, anything in another AWS
+account, or anything outside AWS. It deletes nothing, and it changes no permissions of your people or systems.
+
+Limits worth knowing:
+
+- A Bedrock agent with no alias has nothing to switch, so its entry is `connected`, not `enforced`.
+- An alias made after the switch-off takes requests. The daily check then reports the agent as partly switched off.
+- Whether AWS lets the built-in test alias of a Bedrock agent be closed has not been tried. If it does not, the
+  entry says "partly applied".
+- A runtime's endpoints need no change of their own: the statement on the runtime covers them.
+- With `--agent-tag`, only agents carrying that tag at AWS can be switched. The others are `connected`.
+
+A link cannot be removed while ACP is holding its agent off: resume the entry first. Nothing is switched by a rule,
+a budget or a schedule. Only a person pausing, resuming or retiring an entry does it.
 
 ## Budgets
 

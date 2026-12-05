@@ -63,7 +63,7 @@ export const whatsInside: Diagram = {
   desc:
     'One installation in your own AWS account, for one organisation. Two entry points: the console (CloudFront and S3, sign-in with Amazon Cognito, by invitation) and the API (/api/v1, JWT). ' +
     'Twelve services: workspace, people, register, lifecycle, rules, approvals, usage and cost, budgets, benefits, reporting, settings and audit. ' +
-    'Storage in four DynamoDB tables and an S3 bucket of use-case cards and settings. Nothing here connects to, calls or runs an AI tool: every entry is declared by its owner.',
+    'Storage in four DynamoDB tables and an S3 bucket of use-case cards and settings. Nothing here calls or runs an AI tool. One connection, in a function of its own, finds the AI agents in the same AWS account and switches a linked one off; every other entry is declared by its owner.',
   width: 960,
   height: 804,
   body: (t) => {
@@ -82,7 +82,7 @@ export const whatsInside: Diagram = {
     // Services.
     out.push(tintPanel(t, 48, 232, 864, 392));
     out.push(kicker(t, 68, 262, 'Services'));
-    out.push(text(160, 262, 'a record of what is declared: nothing here calls, hosts or switches off an AI tool', { size: 13, fill: t.muted }));
+    out.push(text(160, 262, 'a record of what is declared: nothing here calls or hosts an AI tool', { size: 13, fill: t.muted }));
     const sw = (840 - 36) / 4;
     SERVICES.forEach((s, i) => {
       const x = 60 + (i % 4) * (sw + 12);
