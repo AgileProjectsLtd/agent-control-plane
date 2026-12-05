@@ -75,6 +75,38 @@ from the console. The first administrator can then set a new organisation up.
 
 To remove the installation itself, see [uninstalling](install.md#uninstalling).
 
+## Trying it out on AWS
+
+`scripts/trial/aws-trial.sh` tries the whole thing in a real AWS account and writes down what happened: it installs
+under a name of its own (`acptrial`), checks what was created, asks you to check what only a person can (the emails,
+signing in, inviting someone), tries the connection to AWS agents, upgrades, uninstalls, installs again, then erases
+everything and looks for anything left behind.
+
+```bash
+git clone https://github.com/AgileProjectsLtd/agent-control-plane.git
+cd agent-control-plane
+scripts/trial/aws-trial.sh all --admin-email you@your-organisation.example --second-email you+colleague@your-organisation.example --region us-east-1
+```
+
+- **Where.** A spare AWS account is best, because that is what a new organisation has: nothing prepared, nothing
+  else in it. An account you already use works too; the trial only touches what carries its own name. Add
+  `--profile <name>` to use a named sign-in.
+- **How long, and what it costs.** Allow an hour and a half, most of it waiting for AWS. AWS bills the account a
+  few cents. Everything is removed at the end except the `CDKToolkit` stack.
+- **Email.** Use addresses whose mail you can read: the temporary passwords arrive there.
+- **Test agents.** It makes two throw-away agents and removes them again: an AgentCore runtime that answers "pong"
+  and calls no model, and a Bedrock agent on Amazon Nova Micro. AWS only lets accounts that already used Bedrock
+  Agents create one; elsewhere that half is recorded as blocked. The product never calls an agent. The trial script
+  does, a few times, to see that a request is refused while the agent is switched off.
+- **Steps.** `all` runs them in order. Each can be run alone, and run again: `preflight`, `plan`, `install`,
+  `checks`, `people`, `agents`, `usage`, `upgrade`, `uninstall`, `reinstall`, `erase`, `leftovers`, `report`. If
+  something fails part-way, `scripts/trial/aws-trial.sh erase` clears up.
+- **The result.** `.acp/trial/report.md`: one line for each check, as PASS, FAIL, SKIP or BLOCKED, with the account
+  number and email addresses left out. The logs of each command are beside it.
+
+It does not try: restoring tables to a point in time, your own domain, sending through Amazon SES, requiring an
+authenticator app, or moving data between two different versions.
+
 ## For maintainers: release candidates
 
 Every merge to `main` builds a release candidate (the Lambda bundles, the templates, a list of components and a
