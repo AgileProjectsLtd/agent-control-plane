@@ -26,13 +26,18 @@ fi
 
 # The project uses the pnpm package manager, at the version package.json pins. If it is not installed, use the
 # copy that comes with Node.js (corepack) or fetch it with npx, through a small wrapper in .acp/bin (not committed).
+# corepack is tried before it is trusted: newer versions of Node.js no longer include it, and an upgrade can
+# leave a "corepack" command behind that no longer runs.
 if ! have pnpm; then
+  version="$(node -p 'require("./package.json").packageManager.split("@")[1]')"
   mkdir -p .acp/bin
-  if have corepack; then
+  if have corepack && COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack pnpm --version >/dev/null 2>&1; then
     printf '#!/bin/sh\nCOREPACK_ENABLE_DOWNLOAD_PROMPT=0 exec corepack pnpm "$@"\n' > .acp/bin/pnpm
-  else
-    version="$(node -p 'require("./package.json").packageManager.split("@")[1]')"
+  elif have npx; then
     printf '#!/bin/sh\nexec npx --yes pnpm@%s "$@"\n' "$version" > .acp/bin/pnpm
+  else
+    echo "The pnpm package manager is needed and could not be found or fetched. Install it with: npm install -g pnpm@$version" >&2
+    exit 1
   fi
   chmod +x .acp/bin/pnpm
   PATH="$PWD/.acp/bin:$PATH"

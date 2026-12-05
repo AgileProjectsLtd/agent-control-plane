@@ -128,9 +128,15 @@ step_plan() {
   head1 "The plan, changing nothing (--dry-run)"
   say "  The first run fetches the project's dependencies, which takes a few minutes and prints nothing here."
   acp install --admin-email "$ADMIN" --dry-run > "$STATE/plan.log" 2>&1
-  expect plan.exit "install --dry-run finishes without an error" "0" "$?"
+  local code=$?
+  expect plan.exit "install --dry-run finishes without an error" "0" "$code"
   grep -q "nothing was changed" "$STATE/plan.log" && record plan.says PASS "It says nothing was changed" || record plan.says FAIL "It says nothing was changed" "see $STATE/plan.log"
   expect plan.nothing "It created nothing" "ABSENT" "$(stack_status "$NAME-foundation")"
+  if [ "$code" != "0" ]; then
+    say "  The last lines of $STATE/plan.log:"
+    tail -n 12 "$STATE/plan.log" | sed 's/^/    /'
+    return 1
+  fi
 }
 
 step_install() {
@@ -395,7 +401,9 @@ step_report() {
 
 case "$STEP" in
   all)
-    step_preflight && step_plan && step_install
+    step_preflight
+    step_plan || { step_report; die "the installer could not even show its plan, so nothing was installed. Fix what it reported above and run \"$0 all\" again."; }
+    step_install
     grep -q '^install.run	PASS' "$RESULTS" || { step_report; die "the install did not finish; nothing further was tried. Fix what it reported, then run \"$0 install\" and the later steps one at a time, or \"$0 erase\" to clear up."; }
     step_checks; step_people; step_agents; step_upgrade; step_uninstall; step_reinstall
     pause "Everything is about to be ERASED from the account: the trial's tables, documents and sign-in accounts."
