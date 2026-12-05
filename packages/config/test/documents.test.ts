@@ -14,7 +14,7 @@ const refused = (fm: Fm, path: string) => {
   expect(found.every((e) => e.startsWith(`${path} `)), `${found.join('; ')} (expected at ${path})`).toBe(true);
 };
 
-const organisation = (extra: Fm = {}): Fm => ({ kind: 'Organisation', schemaVersion: 1, name: 'Riverbend Health', currency: 'AUD', businessUnits: [{ id: 'whole-organisation', name: 'Whole organisation' }], ...extra });
+const organisation = (extra: Fm = {}): Fm => ({ kind: 'Organisation', schemaVersion: 1, name: 'Wattlebrook Veterinary Group', currency: 'AUD', businessUnits: [{ id: 'whole-organisation', name: 'Whole organisation' }], ...extra });
 const budgets = (extra: Fm = {}): Fm => ({ kind: 'Budgets', schemaVersion: 1, organisationMonthlyLimitMicros: 0, defaultUseCaseMonthlyLimitMicros: 0, ...extra });
 const rules = (extra: Fm = {}): Fm => ({ kind: 'Rules', schemaVersion: 1, rules: [], ...extra });
 const card = (extra: Fm = {}): Fm => ({ kind: 'UseCaseCard', schemaVersion: 1, id: 'rostering-assistant', name: 'Rostering assistant', type: 'assistant', provider: 'Example Provider', businessUnitId: 'whole-organisation', risk: 'low', purpose: 'Drafts the weekly roster.', dataCategories: ['internal'], ...extra });
@@ -55,15 +55,15 @@ describe('the five kinds of document', () => {
 
 describe('Organisation', () => {
   it('needs a name, one of the supported currencies and at least one business unit', () => {
-    valid(organisation({ currency: 'NZD', businessUnits: [{ id: 'nursing', name: 'Nursing' }, { id: 'finance', name: 'Finance' }] }));
+    valid(organisation({ currency: 'NZD', businessUnits: [{ id: 'operations', name: 'Operations' }, { id: 'finance', name: 'Finance' }] }));
     refused(organisation({ name: '' }), '/name');
     refused(organisation({ name: 'x'.repeat(201) }), '/name');
     refused(organisation({ currency: 'JPY' }), '/currency');
     refused(organisation({ currency: 'aud' }), '/currency');
     refused(organisation({ businessUnits: [] }), '/businessUnits');
-    refused(organisation({ businessUnits: [{ id: 'Nursing', name: 'Nursing' }] }), '/businessUnits/0/id');
-    refused(organisation({ businessUnits: [{ id: 'nursing' }] }), '/businessUnits/0');
-    refused(organisation({ businessUnits: [{ id: 'nursing', name: 'Nursing', costCentre: '4410' }] }), '/businessUnits/0');
+    refused(organisation({ businessUnits: [{ id: 'Operations', name: 'Operations' }] }), '/businessUnits/0/id');
+    refused(organisation({ businessUnits: [{ id: 'operations' }] }), '/businessUnits/0');
+    refused(organisation({ businessUnits: [{ id: 'operations', name: 'Operations', costCentre: '4410' }] }), '/businessUnits/0');
     refused(organisation({ businessUnits: Array.from({ length: 101 }, (_, i) => ({ id: `unit-${i}`, name: `Unit ${i}` })) }), '/businessUnits');
   });
 });
@@ -102,7 +102,7 @@ describe('UseCaseCard', () => {
         ownerName: 'Olive Owner',
         ownerEmail: 'olive.owner@example.org',
         technicalContact: 'IT service desk',
-        usedBy: 'Ward managers',
+        usedBy: 'Site managers',
         limitations: 'Does not know about leave booked after Thursday.',
         benefitMethod: 'capacity_released',
         recordUrl: 'https://admin.example.org/assistants/rostering',
@@ -152,7 +152,7 @@ describe('UseCaseCard', () => {
 
 describe('ScenarioProfile', () => {
   it('describes fictional history within bounds', () => {
-    valid(scenario({ description: 'Steady use by ward managers.', growthPercent: -10 }));
+    valid(scenario({ description: 'Steady use by site managers.', growthPercent: -10 }));
     refused(scenario({ seed: 0 }), '/seed');
     refused(scenario({ months: 0 }), '/months');
     refused(scenario({ months: 25 }), '/months');
@@ -169,10 +169,10 @@ describe('a workspace’s documents together', () => {
   const snapshot = (...fms: Fm[]) => new Map(fms.map((fm) => [doc(fm).docId, doc(fm)]));
 
   it('are complete with the three settings documents, and consistent when every card names a business unit that exists', () => {
-    const docs = snapshot(organisation({ businessUnits: [{ id: 'whole-organisation', name: 'Whole organisation' }, { id: 'nursing', name: 'Nursing' }] }), budgets(), rules());
+    const docs = snapshot(organisation({ businessUnits: [{ id: 'whole-organisation', name: 'Whole organisation' }, { id: 'operations', name: 'Operations' }] }), budgets(), rules());
     expect(validateSnapshot(docs)).toEqual([]);
-    expect(validateSnapshot(docs, [card(), card({ id: 'ward-notes', businessUnitId: 'nursing' })] as never)).toEqual([]);
-    expect(validateSnapshot(docs, [card({ id: 'ward-notes', businessUnitId: 'radiology' })] as never)).toEqual([{ path: 'use-case-card.ward-notes/businessUnitId', message: 'unknown business unit "radiology"', severity: 'error' }]);
+    expect(validateSnapshot(docs, [card(), card({ id: 'visit-notes', businessUnitId: 'operations' })] as never)).toEqual([]);
+    expect(validateSnapshot(docs, [card({ id: 'visit-notes', businessUnitId: 'warehouse' })] as never)).toEqual([{ path: 'use-case-card.visit-notes/businessUnitId', message: 'unknown business unit "warehouse"', severity: 'error' }]);
   });
 
   it('are refused when a settings document is missing or a scenario profile has been put among them', () => {

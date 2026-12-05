@@ -11,7 +11,7 @@ describe('asking for approval', () => {
     const org = await organisation();
     const u = await assessed(org, { risk: 'high', dataCategories: ['health'] });
     tick(org);
-    const request = await requestApproval(org, u.useCaseId, { comment: '  Ready for the ward pilot  ' });
+    const request = await requestApproval(org, u.useCaseId, { comment: '  Ready for the site pilot  ' });
     expect(request).toEqual({
       approvalId: request.approvalId,
       useCaseId: 'rostering-assistant',
@@ -20,7 +20,7 @@ describe('asking for approval', () => {
       state: 'pending',
       requestedBy: 'owner',
       requestedAt: '2026-12-02T10:00:01.000Z',
-      comment: 'Ready for the ward pilot',
+      comment: 'Ready for the site pilot',
       signoffs: [{ role: 'cto' }, { role: 'compliance' }],
       cardHash: u.cardHash,
       scope: { risk: 'high', sensitiveData: true },

@@ -4,8 +4,8 @@ Everything in this directory is made up for the interactive demo and for local d
 people, the use cases, the figures and the benefits. None of it describes a real organisation or a real system, and
 every figure built from it is stored with the source `synthetic-demo`.
 
-The demo organisation is **Riverbend Health**, a regional hospital and aged-care provider with about 2,000 staff that
-keeps its accounts in Australian dollars.
+The demo organisation is **Wattlebrook Veterinary Group**, a made-up group of animal hospitals and clinics that keeps
+its accounts in Australian dollars.
 
 | Path | What it holds |
 |---|---|

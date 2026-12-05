@@ -15,8 +15,7 @@
 it, record what it costs and what it delivers, and give the Chief executive, Finance, IT and Compliance leads a view
 each.
 
-It is for organisations of one to three thousand people with no AI team: hospitals, schools, aged care, growers. It is
-free.
+It is free.
 
 Agent Control Plane (ACP) **records and reports. It never runs an AI tool**, and it is not connected to any provider:
 everything in it is entered by the people who own each use case.

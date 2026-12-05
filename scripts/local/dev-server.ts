@@ -13,10 +13,10 @@ import { DEMO_CSRF_HEADER, EMAIL_REGEX, WORKSPACE_HEADER } from '@acp/contracts'
 import { InMemoryBlobStore, InMemoryTableStore, consoleLogger, type HttpRequest } from '@acp/core';
 import { createDemoApp, type DemoApp } from '@acp/demo';
 import { createHarness, REPO_ROOT, type Harness, type LocalPerson } from './harness';
-import { releaseInfo, riverbendContent, seedRiverbend } from './scenario';
+import { releaseInfo, wattlebrookContent, seedWattlebrook } from './scenario';
 
 export const LOCAL_LABEL = 'LOCAL SERVER — in-memory storage, sign-in by header (not authentication). Never use in production.';
-export const LOCAL_DEMO_LABEL = `${LOCAL_LABEL} Includes Riverbend Health, a made-up organisation with synthetic figures.`;
+export const LOCAL_DEMO_LABEL = `${LOCAL_LABEL} Includes Wattlebrook Veterinary Group, a made-up organisation with synthetic figures.`;
 
 const STATIC_ROOT = join(REPO_ROOT, 'apps', 'console', 'dist');
 const MIME: Record<string, string> = {
@@ -126,7 +126,7 @@ export async function startInteractiveDemo(opts: DevServerOptions) {
     store: new InMemoryTableStore(),
     blobs: new InMemoryBlobStore(),
     log: opts.quiet ? { info: () => undefined, warn: () => undefined, error: () => undefined } : consoleLogger,
-    content: riverbendContent(),
+    content: wattlebrookContent(),
     release: releaseInfo(),
     allowedOrigins: [`http://127.0.0.1:${opts.port}`, `http://localhost:${opts.port}`],
     secureCookies: false,
@@ -218,7 +218,7 @@ export async function startDevServer(opts: DevServerOptions) {
 /** The hosted-style service on in-memory storage, with sign-in by the `x-acp-dev-user` header. */
 export async function startLocalServer(opts: DevServerOptions) {
   const h = createHarness();
-  const seeded = opts.demo ? await seedRiverbend(h) : undefined;
+  const seeded = opts.demo ? await seedWattlebrook(h) : undefined;
   const label = opts.demo ? LOCAL_DEMO_LABEL : LOCAL_LABEL;
   const log = (msg: string) => {
     if (!opts.quiet) console.log(`[acp-local] ${msg}`);
@@ -283,7 +283,7 @@ export async function startLocalServer(opts: DevServerOptions) {
 
   await new Promise<void>((r) => server.listen(opts.port, opts.host ?? '127.0.0.1', r));
   log(label);
-  log(`listening on http://${opts.host ?? '127.0.0.1'}:${opts.port}${opts.demo ? ' (with the Riverbend Health workspace)' : ' (no workspaces yet)'}`);
+  log(`listening on http://${opts.host ?? '127.0.0.1'}:${opts.port}${opts.demo ? ' (with the Wattlebrook Veterinary Group workspace)' : ' (no workspaces yet)'}`);
   log(`sign in as: ${h.people.map((p) => p.userId).join(', ')}`);
   return { server, harness: h, seeded, close: () => new Promise<void>((r) => server.close(() => r())) };
 }

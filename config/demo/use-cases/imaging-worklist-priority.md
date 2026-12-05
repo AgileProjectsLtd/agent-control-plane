@@ -6,14 +6,14 @@ name: "Imaging worklist priority"
 type: embedded_feature
 provider: "Vantage Imaging"
 product: "Vantage reporting workstation"
-businessUnitId: hospital-services
+businessUnitId: animal-hospitals
 ownerName: "Amir Soltani"
-ownerEmail: amir.soltani@riverbend.example
+ownerEmail: amir.soltani@wattlebrook.example
 risk: high
-purpose: "Move scans that are likely to show an urgent finding to the top of the radiologists’ reporting list."
-usedBy: "Radiologists"
-dataCategories: [health]
-limitations: "Changes the order of reporting only. Every scan is reported by a radiologist."
+purpose: "Move scans that are likely to show an urgent finding to the top of the imaging vets’ reporting list."
+usedBy: "Imaging vets"
+dataCategories: [confidential]
+limitations: "Changes the order of reporting only. Every scan is reported by a vet."
 benefitMethod: quality
 tags: [demo, fictional]
 ---

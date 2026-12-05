@@ -193,7 +193,7 @@ describe('what an owner may do', () => {
 
   it('proposes a use case only when it names them as the owner', async () => {
     const org = await organisation();
-    const mine = ok(await org.as('owner').post('/api/v1/use-cases', { card: card({ name: 'Ward notes helper' }) }), 201);
+    const mine = ok(await org.as('owner').post('/api/v1/use-cases', { card: card({ name: 'Visit notes helper' }) }), 201);
     expect(mine).toMatchObject({ state: 'idea', ownerEmail: 'owner@example.org' });
     expect((await org.audit({ useCaseId: mine.useCaseId }))[0]).toMatchObject({ action: 'useCase.register', actor: { id: 'owner' } });
     // Their address in another case is still their address.
@@ -205,7 +205,7 @@ describe('what an owner may do', () => {
     refused(await org.as('owner').post('/api/v1/use-cases', { card: 'owner@example.org' }), 403, 'forbidden');
     // Nor as already in use on someone else's behalf.
     refused(await org.as('owner').post('/api/v1/use-cases', { card: card({ ownerEmail: 'cto@example.org' }), alreadyInUse: true }), 403, 'forbidden');
-    expect(ok(await org.as('cto').get('/api/v1/use-cases')).map((u: { useCaseId: string }) => u.useCaseId)).toEqual(['second-helper', 'ward-notes-helper']);
+    expect(ok(await org.as('cto').get('/api/v1/use-cases')).map((u: { useCaseId: string }) => u.useCaseId)).toEqual(['second-helper', 'visit-notes-helper']);
   });
 
   it('cannot hand their own use case to someone else and keep editing it', async () => {

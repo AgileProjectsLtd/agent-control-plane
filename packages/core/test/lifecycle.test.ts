@@ -188,15 +188,15 @@ describe('pausing', () => {
 describe('pausing many at once', () => {
   async function mixed(): Promise<Org> {
     const org = await organisation();
-    ok(await org.as('admin').put('/api/v1/organisation', { businessUnits: [{ id: 'whole-organisation', name: 'Whole organisation' }, { id: 'nursing', name: 'Nursing' }] }));
+    ok(await org.as('admin').put('/api/v1/organisation', { businessUnits: [{ id: 'whole-organisation', name: 'Whole organisation' }, { id: 'operations', name: 'Operations' }] }));
     const inUse = { alreadyInUse: true };
-    await register(org, { name: 'Ward notes', businessUnitId: 'nursing', provider: 'Microsoft' }, inUse);
-    await register(org, { name: 'Roster helper', businessUnitId: 'nursing', provider: 'Example Provider', ownerEmail: 'other-owner@example.org' }, inUse);
+    await register(org, { name: 'Visit notes', businessUnitId: 'operations', provider: 'Microsoft' }, inUse);
+    await register(org, { name: 'Roster helper', businessUnitId: 'operations', provider: 'Example Provider', ownerEmail: 'other-owner@example.org' }, inUse);
     await register(org, { name: 'Finance copilot', provider: 'microsoft', ownerEmail: 'other-owner@example.org' }, inUse);
-    await register(org, { name: 'Nursing idea', businessUnitId: 'nursing', provider: 'Microsoft' });
-    const paused = await register(org, { name: 'Already paused', businessUnitId: 'nursing', provider: 'MICROSOFT' }, inUse);
+    await register(org, { name: 'Operations idea', businessUnitId: 'operations', provider: 'Microsoft' });
+    const paused = await register(org, { name: 'Already paused', businessUnitId: 'operations', provider: 'MICROSOFT' }, inUse);
     ok(await org.as('cto').post(pathOf(paused.useCaseId, '/pause'), { reason: 'Earlier pause' }));
-    const retired = await register(org, { name: 'Retired tool', businessUnitId: 'nursing', provider: 'Microsoft' }, inUse);
+    const retired = await register(org, { name: 'Retired tool', businessUnitId: 'operations', provider: 'Microsoft' }, inUse);
     ok(await org.as('cto').post(pathOf(retired.useCaseId, '/retire')));
     return org;
   }
@@ -204,49 +204,49 @@ describe('pausing many at once', () => {
 
   it('pauses every live use case of a business unit', async () => {
     const org = await mixed();
-    const r = ok(await org.as('cto').post('/api/v1/pauses', { businessUnitId: 'nursing', reason: 'Ward system outage' }));
-    expect(r.paused.sort()).toEqual(['roster-helper', 'ward-notes']);
+    const r = ok(await org.as('cto').post('/api/v1/pauses', { businessUnitId: 'operations', reason: 'Site system outage' }));
+    expect(r.paused.sort()).toEqual(['roster-helper', 'visit-notes']);
     expect(r.skipped).toEqual([]);
     expect(r.notice).toBe(PAUSE_NOTICE);
-    expect(await states(org)).toEqual({ 'ward-notes': 'paused', 'roster-helper': 'paused', 'finance-copilot': 'live', 'nursing-idea': 'idea', 'already-paused': 'paused', 'retired-tool': 'retired' });
+    expect(await states(org)).toEqual({ 'visit-notes': 'paused', 'roster-helper': 'paused', 'finance-copilot': 'live', 'operations-idea': 'idea', 'already-paused': 'paused', 'retired-tool': 'retired' });
     const events = await org.audit({ action: 'useCase.pause' });
-    expect(events.filter((e) => e.reason === 'Ward system outage').map((e) => e.useCaseId).sort()).toEqual(['roster-helper', 'ward-notes']);
+    expect(events.filter((e) => e.reason === 'Site system outage').map((e) => e.useCaseId).sort()).toEqual(['roster-helper', 'visit-notes']);
     expect((await detail(org, 'already-paused')).pausedReason).toBe('Earlier pause');
   });
 
   it('pauses every live use case of a provider, whatever the capitals', async () => {
     const org = await mixed();
     const r = ok(await org.as('compliance').post('/api/v1/pauses', { provider: 'MicroSoft', reason: 'Provider incident' }));
-    expect(r.paused.sort()).toEqual(['finance-copilot', 'ward-notes']);
+    expect(r.paused.sort()).toEqual(['finance-copilot', 'visit-notes']);
     expect(r.skipped).toEqual([]);
-    expect(await states(org)).toMatchObject({ 'ward-notes': 'paused', 'finance-copilot': 'paused', 'roster-helper': 'live', 'nursing-idea': 'idea' });
+    expect(await states(org)).toMatchObject({ 'visit-notes': 'paused', 'finance-copilot': 'paused', 'roster-helper': 'live', 'operations-idea': 'idea' });
     // A provider is matched whole, not as part of a name.
     expect(ok(await org.as('cto').post('/api/v1/pauses', { provider: 'Example', reason: 'Provider incident' })).paused).toEqual([]);
   });
 
   it('skips what the caller may not pause and says which', async () => {
     const org = await mixed();
-    const r = ok(await org.as('owner').post('/api/v1/pauses', { businessUnitId: 'nursing', reason: 'Night shift only' }));
-    expect(r).toEqual({ paused: ['ward-notes'], skipped: ['roster-helper'], notice: PAUSE_NOTICE });
-    expect(await states(org)).toMatchObject({ 'ward-notes': 'paused', 'roster-helper': 'live' });
+    const r = ok(await org.as('owner').post('/api/v1/pauses', { businessUnitId: 'operations', reason: 'Night shift only' }));
+    expect(r).toEqual({ paused: ['visit-notes'], skipped: ['roster-helper'], notice: PAUSE_NOTICE });
+    expect(await states(org)).toMatchObject({ 'visit-notes': 'paused', 'roster-helper': 'live' });
     const provider = ok(await org.as('other-owner').post('/api/v1/pauses', { provider: 'microsoft', reason: 'Night shift only' }));
-    expect(provider).toMatchObject({ paused: ['finance-copilot'], skipped: [] }); // ward-notes is already paused
+    expect(provider).toMatchObject({ paused: ['finance-copilot'], skipped: [] }); // visit-notes is already paused
   });
 
   it('is refused for people who cannot pause anything, and for a request that does not say what to pause', async () => {
     const org = await mixed();
-    for (const who of ['admin', 'ceo', 'cfo']) refused(await org.as(who).post('/api/v1/pauses', { businessUnitId: 'nursing', reason: 'Not allowed' }), 403, 'forbidden');
+    for (const who of ['admin', 'ceo', 'cfo']) refused(await org.as(who).post('/api/v1/pauses', { businessUnitId: 'operations', reason: 'Not allowed' }), 403, 'forbidden');
     const bad: Array<[Record<string, unknown>, string]> = [
       [{ reason: 'No selector' }, 'choose either a business unit or a provider'],
-      [{ businessUnitId: 'nursing', provider: 'Microsoft', reason: 'Both' }, 'choose either a business unit or a provider'],
+      [{ businessUnitId: 'operations', provider: 'Microsoft', reason: 'Both' }, 'choose either a business unit or a provider'],
       [{ businessUnitId: 7, reason: 'Not text' }, 'businessUnitId or provider must be text'],
       [{ provider: ['Microsoft'], reason: 'Not text' }, 'businessUnitId or provider must be text'],
-      [{ businessUnitId: 'nursing' }, 'give a reason for pausing (3-500 characters)'],
+      [{ businessUnitId: 'operations' }, 'give a reason for pausing (3-500 characters)'],
       [{ provider: 'Microsoft', reason: 'x' }, 'give a reason for pausing (3-500 characters)'],
     ];
     for (const [body, message] of bad) expect(refused(await org.as('cto').post('/api/v1/pauses', body), 422, 'validation_failed').message).toBe(message);
-    expect(await states(org)).toMatchObject({ 'ward-notes': 'live', 'roster-helper': 'live', 'finance-copilot': 'live' });
-    expect(ok(await org.as('cto').post('/api/v1/pauses', { businessUnitId: 'radiology', reason: 'Nothing there' }))).toMatchObject({ paused: [], skipped: [] });
+    expect(await states(org)).toMatchObject({ 'visit-notes': 'live', 'roster-helper': 'live', 'finance-copilot': 'live' });
+    expect(ok(await org.as('cto').post('/api/v1/pauses', { businessUnitId: 'warehouse', reason: 'Nothing there' }))).toMatchObject({ paused: [], skipped: [] });
   });
 });
 

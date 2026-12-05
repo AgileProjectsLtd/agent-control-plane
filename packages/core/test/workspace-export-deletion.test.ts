@@ -26,17 +26,17 @@ async function populated(w: World, founder: string, name: string): Promise<strin
 describe('export', () => {
   it('returns everything the workspace holds and nothing of any other workspace', async () => {
     const w = world();
-    const a = await populated(w, 'ana', 'Riverbend');
+    const a = await populated(w, 'ana', 'Wattlebrook');
     const b = await populated(w, 'ben', 'Hillside');
     await w.as('ben', b).post('/api/v1/use-cases', useCaseBody('secret-project', { name: 'Hillside secret project' }));
 
     const r = await w.as('ana', a).get('/api/v1/workspace/export');
     expect(r.status).toBe(200);
     const x = r.body.data;
-    expect(x.workspace).toEqual({ workspaceId: a, name: 'Riverbend', createdAt: '2026-12-02T10:00:00.000Z' });
+    expect(x.workspace).toEqual({ workspaceId: a, name: 'Wattlebrook', createdAt: '2026-12-02T10:00:00.000Z' });
     expect(x.exportedAt).toBe('2026-12-02T10:00:00.000Z');
     expect(x.documents.map((d: { docId: string }) => d.docId)).toEqual(expect.arrayContaining(['organisation', 'budgets', 'rules']));
-    expect(x.documents.find((d: { docId: string }) => d.docId === 'organisation').markdown).toContain('Riverbend');
+    expect(x.documents.find((d: { docId: string }) => d.docId === 'organisation').markdown).toContain('Wattlebrook');
     expect(x.useCases).toHaveLength(1);
     expect(x.useCases[0].summary).toMatchObject({ useCaseId: 'helper' });
     expect(x.useCases[0].markdown).toContain('Use case helper');
@@ -53,7 +53,7 @@ describe('export', () => {
 
   it('is for administrators only', async () => {
     const w = world();
-    const a = await populated(w, 'ana', 'Riverbend');
+    const a = await populated(w, 'ana', 'Wattlebrook');
     expect((await w.as('ana-colleague', a).get('/api/v1/workspace/export')).status).toBe(403);
     expect((await w.as('ben', a).get('/api/v1/workspace/export')).status).toBe(404);
   });
@@ -62,25 +62,25 @@ describe('export', () => {
 describe('deleting a workspace', () => {
   it('needs the exact name, from an administrator', async () => {
     const w = world();
-    const a = await populated(w, 'ana', 'Riverbend');
+    const a = await populated(w, 'ana', 'Wattlebrook');
     const api = w.as('ana', a);
-    for (const body of [undefined, {}, { confirmName: 'riverbend' }, { confirmName: 'Riverbend ' }, { confirmName: ['Riverbend'] }, { confirmName: a }]) {
+    for (const body of [undefined, {}, { confirmName: 'wattlebrook' }, { confirmName: 'Wattlebrook ' }, { confirmName: ['Wattlebrook'] }, { confirmName: a }]) {
       expect((await api.del('/api/v1/workspace', body)).status).toBe(422);
     }
-    expect((await w.as('ana-colleague', a).del('/api/v1/workspace', { confirmName: 'Riverbend' })).status).toBe(403);
+    expect((await w.as('ana-colleague', a).del('/api/v1/workspace', { confirmName: 'Wattlebrook' })).status).toBe(403);
     expect((await workspaces.getWorkspace(w.root, a))!.status).toBe('active');
-    expect(await errorOf(workspaces.requestDeletion(w.root, 'q'.repeat(24), 'Riverbend', 'ana'))).toMatchObject({ code: 'not_found' });
+    expect(await errorOf(workspaces.requestDeletion(w.root, 'q'.repeat(24), 'Wattlebrook', 'ana'))).toMatchObject({ code: 'not_found' });
   });
 
   it('ends access at once, then the purge erases the data and leaves a nameless tombstone', async () => {
     const w = world();
-    const a = await populated(w, 'ana', 'Riverbend');
+    const a = await populated(w, 'ana', 'Wattlebrook');
     const b = await populated(w, 'ben', 'Hillside');
     const before = { items: itemsOf(w, b), blobs: blobsOf(w, b), global: globalOf(w, b) };
     expect(itemsOf(w, a).length).toBeGreaterThan(5);
     expect(blobsOf(w, a).length).toBeGreaterThan(2);
 
-    const del = await w.as('ana', a).del('/api/v1/workspace?confirmName=Riverbend');
+    const del = await w.as('ana', a).del('/api/v1/workspace?confirmName=Wattlebrook');
     expect(del.status).toBe(200);
     expect(del.body.data).toEqual({ workspaceId: a, status: 'deleting' });
     // Nobody can get in, be led to it, or join it; the record is all that is left outside the scope.
@@ -91,7 +91,7 @@ describe('deleting a workspace', () => {
     w.person('ana-friend');
     expect((await w.as('ana-friend').get('/api/v1/me')).body.data.invitations).toEqual([]);
     expect(globalOf(w, a).map((i) => i.sk)).toEqual(['META']);
-    expect(await errorOf(workspaces.requestDeletion(w.root, a, 'Riverbend', 'ana'))).toMatchObject({ code: 'not_found' });
+    expect(await errorOf(workspaces.requestDeletion(w.root, a, 'Wattlebrook', 'ana'))).toMatchObject({ code: 'not_found' });
 
     // Inside the grace period the data is untouched (a request already running may still be writing).
     expect(await workspaces.purgeDeleted(w.root)).toEqual({ workspaces: 0, items: 0, objects: 0, pending: 1 });
@@ -109,7 +109,7 @@ describe('deleting a workspace', () => {
     expect(tombstone).toMatchObject({ workspaceId: a, name: '', createdBy: '', status: 'deleted', deletionRequestedBy: 'member' });
     expect(tombstone!.deletedAt).toBeDefined();
     const everything = JSON.stringify([w.root.store.dump(), [...w.root.blobs.objects.entries()]]);
-    for (const gone of ['Riverbend', 'ana@example.org', 'ana-colleague', 'ana-friend@example.org']) expect(everything).not.toContain(gone);
+    for (const gone of ['Wattlebrook', 'ana@example.org', 'ana-colleague', 'ana-friend@example.org']) expect(everything).not.toContain(gone);
 
     // The other workspace is exactly as it was, and still works.
     expect(itemsOf(w, b)).toEqual(before.items);
@@ -127,8 +127,8 @@ describe('deleting a workspace', () => {
 
   it('resumes after an interruption', async () => {
     const w = world();
-    const a = await populated(w, 'ana', 'Riverbend');
-    await workspaces.requestDeletion(w.root, a, 'Riverbend', 'ana');
+    const a = await populated(w, 'ana', 'Wattlebrook');
+    await workspaces.requestDeletion(w.root, a, 'Wattlebrook', 'ana');
     w.clock.advance(16 * MINUTE);
     // Storage fails part-way through the purge: some items are gone, the workspace is still marked for deletion.
     const del = w.root.store.delete.bind(w.root.store);
@@ -149,8 +149,8 @@ describe('deleting a workspace', () => {
 
   it('removes people again if any appeared after the request, and uses the bulk path when the store has one', async () => {
     const w = world();
-    const a = await populated(w, 'ana', 'Riverbend');
-    await workspaces.requestDeletion(w.root, a, 'Riverbend', 'ana');
+    const a = await populated(w, 'ana', 'Wattlebrook');
+    await workspaces.requestDeletion(w.root, a, 'Wattlebrook', 'ana');
     // A membership write that raced the deletion.
     await w.root.store.put('registry', { pk: `WORKSPACE#${a}`, sk: 'MEMBER#late', gsi1pk: 'USER#late', gsi1sk: `WORKSPACE#${a}`, workspaceId: a, userId: 'late', email: 'late@example.org', roles: ['administrator'], addedAt: 'x', addedBy: 'x', revision: 1 });
     expect((await w.as('late', a).get('/api/v1/workspace')).status).toBe(404); // the status alone keeps them out
@@ -168,7 +168,7 @@ describe('deleting a workspace', () => {
 
   it('the operator can delete an active or suspended workspace with a reason', async () => {
     const w = world();
-    const a = await populated(w, 'ana', 'Riverbend');
+    const a = await populated(w, 'ana', 'Wattlebrook');
     await workspaces.suspendWorkspace(w.root, a, 'abuse report');
     expect(await errorOf(workspaces.operatorDelete(w.root, a, ' '))).toMatchObject({ code: 'validation_failed' });
     expect(await workspaces.operatorDelete(w.root, a, 'abuse confirmed')).toMatchObject({ status: 'deleting', deletionRequestedBy: 'operator', deletionReason: 'abuse confirmed' });

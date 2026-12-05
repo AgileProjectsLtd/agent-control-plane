@@ -5,7 +5,7 @@ import { computeGrouped, computeMetric, csvCell, formatMoney, percent, ratio, to
 
 const useCase = (useCaseId: string, extra: Partial<UseCaseSnapshot> = {}): UseCaseSnapshot => ({
   useCaseId,
-  businessUnitId: 'wards',
+  businessUnitId: 'surgery',
   provider: 'Microsoft',
   type: 'assistant',
   risk: 'low',
@@ -32,7 +32,7 @@ const month = (useCaseId: string, m: string, uses: number, costMicros: number, a
 const benefit = (useCaseId: string, state: BenefitRecord['state'], amountMicros: number | null, extra: Partial<BenefitRecord> = {}): BenefitRecord => ({
   benefitId: `ben-${useCaseId}-${state}-${amountMicros}`,
   useCaseId,
-  businessUnitId: 'wards',
+  businessUnitId: 'surgery',
   version: 1,
   type: 'avoided_cost',
   periodStart: '2026-10-01',
@@ -181,7 +181,7 @@ describe('benefits', () => {
 });
 
 describe('grouping', () => {
-  const useCases = [useCase('a'), useCase('b', { businessUnitId: 'pathology', provider: 'OpenAI', type: 'public_tool', risk: 'high' }), useCase('old', { state: 'retired' }), useCase('old-quiet', { state: 'retired' })];
+  const useCases = [useCase('a'), useCase('b', { businessUnitId: 'laboratory', provider: 'OpenAI', type: 'public_tool', risk: 'high' }), useCase('old', { state: 'retired' }), useCase('old-quiet', { state: 'retired' })];
   const activity = [month('a', '2026-09', 100, 1_000_000_000), month('a', '2026-10', 300, 2_000_000_000), month('b', '2026-10', 50, 500_000_000), month('old', '2026-09', 5, 100_000_000)];
   const benefits = [benefit('a', 'validated', 3_000_000_000)];
   const input = inputs({ useCases, activity, benefits, budgets: [{ useCaseId: 'a', limitMicros: 1_000_000_000, spentMicros: 2_000_000_000 }], organisationBudget: { limitMicros: 1, spentMicros: 1 } });
@@ -192,7 +192,7 @@ describe('grouping', () => {
     expect(series[1]!.values.map((v) => v.value)).toEqual([2_500_000_000, 3_000_000_000]);
   });
   it('groups the register by business unit, provider, kind and risk; a retired entry counts only through its figures', () => {
-    expect(computeGrouped(['registered_use_cases'], 'business_unit', input).map((s) => [s.key, s.values[0]!.value])).toEqual([['pathology', 1], ['wards', 1]]);
+    expect(computeGrouped(['registered_use_cases'], 'business_unit', input).map((s) => [s.key, s.values[0]!.value])).toEqual([['laboratory', 1], ['surgery', 1]]);
     expect(computeGrouped(['ai_cost'], 'provider', input).map((s) => [s.key, s.values[0]!.value])).toEqual([['Microsoft', 3_100_000_000], ['OpenAI', 500_000_000]]);
     // Every breakdown of cost adds up to the total, retired use cases included.
     for (const by of ['business_unit', 'provider', 'type', 'risk', 'use_case'] as const) {

@@ -5,8 +5,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { PAUSE_NOTICE, navLabels, open, openUseCase } from './helpers';
 
 const BANNER = /^Interactive demo — fictional organisation and figures; nothing here is connected to a real system\.$/;
-const USE_CASE = 'Clinical notes scribe';
-const USE_CASE_ID = 'clinical-notes-scribe';
+const USE_CASE = 'Consult notes scribe';
+const USE_CASE_ID = 'consult-notes-scribe';
 type Role = 'ceo' | 'cfo' | 'cto' | 'compliance' | 'owner' | 'administrator';
 
 async function land(page: Page) {
@@ -33,7 +33,7 @@ test('a visitor lands in the example as its Chief executive, told that it is mad
   await land(page);
   await expect(page.getByTestId('demo-temporary')).toContainText('temporary');
   await expect(page.getByTestId('current-user')).toContainText('Chief executive');
-  await expect(page.getByTestId('workspace-name')).toHaveText('Riverbend Health');
+  await expect(page.getByTestId('workspace-name')).toHaveText('Wattlebrook Veterinary Group');
   await expect(page.getByTestId('demo-release')).toContainText(/Release \d+\.\d+\.\d+ \(([0-9a-f]{7}|unknown commit)\)/);
   await expect(page.getByTestId('demo-as-of')).toContainText(/Figures as of \d{1,2} \w+ \d{4}/);
   // The logo leads back to the website, not to a screen of the demo.
@@ -79,8 +79,8 @@ test('what the demo refuses is not offered: no inviting, no changing people, no 
   await land(page);
   await lookAs(page, 'administrator', 'Jo Petrakis');
   await open(page, 'People');
-  await expect(page.getByTestId('member-helen.marsh@riverbend.example')).toBeVisible();
-  for (const hidden of ['invite-form', 'send-invitation', 'change-roles-helen.marsh@riverbend.example', 'remove-helen.marsh@riverbend.example']) await expect(page.getByTestId(hidden)).toHaveCount(0);
+  await expect(page.getByTestId('member-helen.marsh@wattlebrook.example')).toBeVisible();
+  for (const hidden of ['invite-form', 'send-invitation', 'change-roles-helen.marsh@wattlebrook.example', 'remove-helen.marsh@wattlebrook.example']) await expect(page.getByTestId(hidden)).toHaveCount(0);
   await open(page, 'Settings');
   await expect(page.getByTestId('organisation-form')).toBeVisible();
   await expect(page.getByTestId('delete-workspace')).toHaveCount(0);

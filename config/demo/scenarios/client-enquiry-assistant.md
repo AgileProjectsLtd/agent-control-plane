@@ -1,9 +1,9 @@
 ---
 kind: ScenarioProfile
 schemaVersion: 1
-id: patient-enquiry-assistant
-useCaseId: patient-enquiry-assistant
-description: "Made-up monthly figures for the fictional use case “Patient enquiry assistant”."
+id: client-enquiry-assistant
+useCaseId: client-enquiry-assistant
+description: "Made-up monthly figures for the fictional use case “Client enquiry assistant”."
 seed: 4104
 months: 9
 usesPerMonth: [9800, 12400]

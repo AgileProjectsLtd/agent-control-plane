@@ -18,15 +18,15 @@ describe('creating a workspace', () => {
   it('creates the record, makes the creator its founder and seeds settings inside the new scope', async () => {
     const w = world();
     w.person('ana', { email: 'Ana@Example.org' });
-    const r = await w.as('ana').post('/api/v1/workspaces', { name: '  Riverbend Flowers  ', currency: 'NZD' });
+    const r = await w.as('ana').post('/api/v1/workspaces', { name: '  Wattlebrook Flowers  ', currency: 'NZD' });
     expect(r.status).toBe(201);
     const id = r.body.data.workspaceId as string;
     expect(id).toMatch(/^[a-z0-9]{24}$/);
     expect(WORKSPACE_ID_REGEX.test(id)).toBe(true);
-    expect(r.body.data).toEqual({ workspaceId: id, name: 'Riverbend Flowers', roles: [...FOUNDER_ROLES] });
+    expect(r.body.data).toEqual({ workspaceId: id, name: 'Wattlebrook Flowers', roles: [...FOUNDER_ROLES] });
 
     const record = await workspaces.getWorkspace(w.root, id);
-    expect(record).toEqual({ workspaceId: id, name: 'Riverbend Flowers', status: 'active', generation: 1, createdAt: '2026-12-02T10:00:00.000Z', createdBy: 'ana', revision: 1 });
+    expect(record).toEqual({ workspaceId: id, name: 'Wattlebrook Flowers', status: 'active', generation: 1, createdAt: '2026-12-02T10:00:00.000Z', createdBy: 'ana', revision: 1 });
     expect(await workspaces.listMembers(w.root, id)).toEqual([{ userId: 'ana', email: 'ana@example.org', roles: [...FOUNDER_ROLES], addedAt: '2026-12-02T10:00:00.000Z', addedBy: 'ana' }]);
 
     // Global records never use a workspace-scoped key; everything else the creation wrote is inside the scope.
@@ -39,7 +39,7 @@ describe('creating a workspace', () => {
 
     const view = await w.as('ana', id).get('/api/v1/workspace');
     expect(view.status).toBe(200);
-    expect(view.body.data).toMatchObject({ workspaceId: id, name: 'Riverbend Flowers', organisation: { name: 'Riverbend Flowers', currency: 'NZD' }, organisationRevision: 1, counts: { useCases: 0, members: 1, pendingInvitations: 0 } });
+    expect(view.body.data).toMatchObject({ workspaceId: id, name: 'Wattlebrook Flowers', organisation: { name: 'Wattlebrook Flowers', currency: 'NZD' }, organisationRevision: 1, counts: { useCases: 0, members: 1, pendingInvitations: 0 } });
     expect(await auditActions(w, id)).toContain('workspace.create');
   });
 

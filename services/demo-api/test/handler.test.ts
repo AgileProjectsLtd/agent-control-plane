@@ -45,7 +45,7 @@ describe('demo Lambda transport', () => {
     const as = (method: string, rawPath: string, body?: unknown, headers: Record<string, string> = {}) =>
       handler(event({ method, rawPath, cookies, body: body === undefined ? undefined : JSON.stringify(body), headers: { 'X-ACP-CSRF': session.csrfToken, ...headers } }));
     const me = JSON.parse((await as('GET', '/api/v1/me')).body!).data;
-    expect(me).toMatchObject({ userId: 'demo-ceo', email: 'helen.marsh@riverbend.example', service: { demo: true }, workspace: { name: 'Riverbend Health', roles: ['ceo'], currency: 'AUD' } });
+    expect(me).toMatchObject({ userId: 'demo-ceo', email: 'helen.marsh@wattlebrook.example', service: { demo: true }, workspace: { name: 'Wattlebrook Veterinary Group', roles: ['ceo'], currency: 'AUD' } });
     const dashboard = JSON.parse((await as('GET', '/api/v1/dashboards/ceo', undefined, { 'X-ACP-Workspace': me.workspace.workspaceId })).body!).data;
     expect(dashboard).toMatchObject({ dashboardId: 'ceo', demo: true, currency: 'AUD' });
     expect(dashboard.widgets.find((w: { title: string }) => w.title === 'Live').values[0].value).toBeGreaterThan(5);
@@ -54,7 +54,7 @@ describe('demo Lambda transport', () => {
 
     const switched = await as('PUT', '/demo/v1/session/role', { role: 'administrator' });
     expect(JSON.parse(switched.body!).data).toMatchObject({ role: 'administrator', roleLabel: 'Administrator' });
-    const refused = await as('DELETE', '/api/v1/workspace', { confirmName: 'Riverbend Health' });
+    const refused = await as('DELETE', '/api/v1/workspace', { confirmName: 'Wattlebrook Veterinary Group' });
     expect(refused.statusCode).toBe(403);
     expect(JSON.parse(refused.body!).error.message).toMatch(/^Not available in the demo/);
 

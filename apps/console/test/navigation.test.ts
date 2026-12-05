@@ -65,8 +65,8 @@ describe('what a person may do to one use case', () => {
 
 describe('where a signed-in person lands', () => {
   const ws = (id: string, name: string) => ({ workspaceId: id.repeat(24), name, roles: ['owner'] as BuiltinRole[] });
-  const a = ws('a', 'Riverside Hospital');
-  const b = ws('b', 'Hillview School');
+  const a = ws('a', 'Riverside Vets');
+  const b = ws('b', 'Hillview Bakery');
 
   it('is the welcome page when they belong to no workspace', () => {
     expect(entryFor({ workspaces: [] }, null)).toEqual({ kind: 'welcome' });

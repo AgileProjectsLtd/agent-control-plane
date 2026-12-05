@@ -221,21 +221,21 @@ describe('what went wrong, in words for the person in front of the screen', () =
 
 describe('organisation details', () => {
   it('keeps existing business units’ references and makes new ones from the name', () => {
-    const r = organisationBody(' Riverside Hospital ', 'AUD', [{ id: 'wards', name: 'Wards' }, { id: '', name: 'Finance & Payroll' }, { id: '', name: '  ' }, { id: '', name: 'Wards 2' }], 4);
-    expect(r).toEqual({ body: { name: 'Riverside Hospital', currency: 'AUD', expectedRevision: 4, businessUnits: [{ id: 'wards', name: 'Wards' }, { id: 'finance-payroll', name: 'Finance & Payroll' }, { id: 'wards-2', name: 'Wards 2' }] } });
+    const r = organisationBody(' Riverside Vets ', 'AUD', [{ id: 'depots', name: 'Depots' }, { id: '', name: 'Finance & Payroll' }, { id: '', name: '  ' }, { id: '', name: 'Depots 2' }], 4);
+    expect(r).toEqual({ body: { name: 'Riverside Vets', currency: 'AUD', expectedRevision: 4, businessUnits: [{ id: 'depots', name: 'Depots' }, { id: 'finance-payroll', name: 'Finance & Payroll' }, { id: 'depots-2', name: 'Depots 2' }] } });
   });
 
   it('never gives two units the same reference, and always starts one with a letter', () => {
-    expect(unitReference('Wards', new Set(['wards', 'wards-2']))).toBe('wards-3');
+    expect(unitReference('Depots', new Set(['depots', 'depots-2']))).toBe('depots-3');
     expect(unitReference('3rd floor', new Set())).toBe('unit-3rd-floor');
     expect(unitReference('！！', new Set())).toBe('unit');
-    for (const name of ['Wards', '3rd floor', 'Ünïcode Ward', 'x'.repeat(200)]) expect(unitReference(name, new Set())).toMatch(/^[a-z][a-z0-9-]{0,62}$/);
+    for (const name of ['Depots', '3rd floor', 'Ünïcode Site', 'x'.repeat(200)]) expect(unitReference(name, new Set())).toMatch(/^[a-z][a-z0-9-]{0,62}$/);
   });
 
   it('asks for a name, at least one business unit and no duplicates', () => {
     expect(organisationBody('', 'AUD', [{ id: 'a', name: 'A' }], 1)).toEqual({ problem: expect.stringMatching(/name of your organisation/) });
     expect(organisationBody('Riverside', 'AUD', [{ id: '', name: '' }], 1)).toEqual({ problem: expect.stringMatching(/at least one business unit/) });
-    expect(organisationBody('Riverside', 'AUD', [{ id: 'a', name: 'Wards' }, { id: '', name: 'wards' }], 1)).toEqual({ problem: expect.stringMatching(/same name/) });
+    expect(organisationBody('Riverside', 'AUD', [{ id: 'a', name: 'Depots' }, { id: '', name: 'depots' }], 1)).toEqual({ problem: expect.stringMatching(/same name/) });
   });
 });
 

@@ -159,7 +159,7 @@ export function BenefitEntryForm({ useCaseId, correcting, onSaved, onCancel }: {
       <Field label="How do you know?" htmlFor="ben-evidence" hint="The evidence: a report, timesheets, invoices, a before-and-after comparison.">
         <textarea id="ben-evidence" className="acp-input use-case-form__text" value={f.evidence} maxLength={4000} onChange={(e) => setF({ ...f, evidence: e.target.value })} />
       </Field>
-      <Field label="What have you assumed?" htmlFor="ben-assumptions" hint="For example: an hour of a nurse’s time is worth the standard rate.">
+      <Field label="What have you assumed?" htmlFor="ben-assumptions" hint="For example: an hour of a team member’s time is worth the standard rate.">
         <textarea id="ben-assumptions" className="acp-input use-case-form__text" value={f.assumptions} maxLength={4000} onChange={(e) => setF({ ...f, assumptions: e.target.value })} />
       </Field>
       <Problem error={error} />

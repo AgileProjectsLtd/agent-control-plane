@@ -16,8 +16,8 @@ test('console works under /demo/: assets, deep links, API calls and a prefix-sco
   await expect(page.getByTestId('brand-website')).toHaveAttribute('href', '/');
 
   // Deep link: relative assets still resolve against <base href="/demo/">.
-  await page.goto('/demo/use-cases/clinical-notes-scribe');
-  await expect(page.getByTestId('use-case-name')).toHaveText('Clinical notes scribe');
+  await page.goto('/demo/use-cases/consult-notes-scribe');
+  await expect(page.getByTestId('use-case-name')).toHaveText('Consult notes scribe');
 
   // Router navigation stays under the prefix; a change (who to look as: token and origin checked) works.
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Use cases', exact: true }).click();

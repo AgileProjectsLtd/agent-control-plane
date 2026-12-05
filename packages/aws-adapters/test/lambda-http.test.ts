@@ -115,7 +115,7 @@ describe('createHttpHandler', () => {
         body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
         requestContext: { requestId: 'r1', stage: '$default', http: { method, path }, authorizer: { jwt: { claims: { sub: userId, username: userId, token_use: 'access', ...opts.claims } } } },
       });
-    const created = await call('ana', 'POST', '/api/v1/workspaces', { body: { name: 'Riverbend', currency: 'AUD' } });
+    const created = await call('ana', 'POST', '/api/v1/workspaces', { body: { name: 'Wattlebrook', currency: 'AUD' } });
     expect(created.statusCode).toBe(201);
     const workspaceId = JSON.parse(created.body!).data.workspaceId as string;
     expect((await call('ana', 'GET', '/api/v1/members', { workspace: workspaceId })).statusCode).toBe(200);
@@ -123,7 +123,7 @@ describe('createHttpHandler', () => {
     const forged = { 'cognito:groups': '[acp-administrators]', groups: ['acp-administrators'], roles: ['administrator'], 'custom:workspace': workspaceId };
     expect((await call('mallory', 'GET', '/api/v1/members', { workspace: workspaceId, claims: forged })).statusCode).toBe(404);
     expect((await call('mallory', 'GET', '/api/v1/members', { claims: forged })).statusCode).toBe(400);
-    expect((await call('mallory', 'DELETE', '/api/v1/workspace', { workspace: workspaceId, claims: forged, body: { confirmName: 'Riverbend' } })).statusCode).toBe(404);
+    expect((await call('mallory', 'DELETE', '/api/v1/workspace', { workspace: workspaceId, claims: forged, body: { confirmName: 'Wattlebrook' } })).statusCode).toBe(404);
     expect((await call('ana', 'GET', '/api/v1/members', { workspace: 'not-an-id' })).statusCode).toBe(422);
   });
 });

@@ -35,7 +35,7 @@ the answers.
 | 1 | Does it help decide something about a person, such as their care, education, job or money? |
 | 2 | If it got something wrong and nobody noticed, could a person be harmed or a law be broken? |
 | 3 | Does it act or send anything by itself, before a person has checked it? |
-| 4 | Does it handle information about people, such as patients, residents, students, staff or customers? |
+| 4 | Does it handle information about people, such as customers, clients, staff or members of the public? |
 | 5 | Do people outside the organisation see or rely on what it produces? |
 
 | Suggested | When |

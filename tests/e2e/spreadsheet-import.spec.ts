@@ -5,10 +5,10 @@
 import { expect, test } from '@playwright/test';
 import { PEOPLE, open, signInAs } from './helpers';
 
-const ORGANISATION = 'Lakeside Aged Care';
+const ORGANISATION = 'Lakeside Print';
 const HEADINGS = 'Name,Kind of AI,Provider,Product,Business unit,Owner,Owner email,Who uses it,What it is for,Information it handles,Risk,In use already,What it should not be used for,Notes';
 const MEETING_NOTES = 'Meeting notes assistant,Licensed assistant,Example Software Company,Example Assistant,,Jordan Lee,jordan@example.org,About 30 office staff,Writes up meeting notes for the organiser to check.,Internal information; Personal information,Low,Yes,,';
-const CARE_PLANS = 'Care plan summaries,AI feature inside an application,Example Records Ltd,,Residential care,,,Care managers,Summarises care plans for a manager to check.,Health information,High,No,Not for changing medication.,';
+const FIT_FOR_WORK = 'Fit-for-work summaries,AI feature inside an application,Example Records Ltd,,People team,,,People managers,Summarises fit-for-work reports for a manager to check.,Health information,High,No,Not for deciding who works.,';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -29,12 +29,12 @@ test('a new customer loads a first list from a spreadsheet: problems are shown b
 
   // Rows pasted from a spreadsheet: two good ones (one in a business unit that is not set up yet), one with
   // words the register does not know, and a second copy of the first.
-  const pasted = [HEADINGS, MEETING_NOTES, CARE_PLANS, 'Website chatbot,Robot,Example Web Agency,,,,,Members of the public,Answers common questions.,Public information,Extreme,Maybe,,', MEETING_NOTES].join('\n');
+  const pasted = [HEADINGS, MEETING_NOTES, FIT_FOR_WORK, 'Website chatbot,Robot,Example Web Agency,,,,,Members of the public,Answers common questions.,Public information,Extreme,Maybe,,', MEETING_NOTES].join('\n');
   await page.getByTestId('import-paste').fill(pasted);
   await page.getByTestId('import-read-paste').click();
   await expect(page.getByTestId('import-summary')).toContainText('4 rows read from the pasted rows. 1 is ready; 3 need fixing.');
   await expect(page.getByTestId('import-row-2')).toHaveAttribute('data-ready', 'true');
-  await expect(page.getByTestId('import-row-3')).toContainText('The business unit “Residential care” is not set up yet.');
+  await expect(page.getByTestId('import-row-3')).toContainText('The business unit “People team” is not set up yet.');
   await expect(page.getByTestId('import-row-4')).toContainText('“Robot” is not a kind of AI.');
   await expect(page.getByTestId('import-row-4')).toContainText('“Extreme” is not a risk level. Use Low, Medium, High or Critical.');
   await expect(page.getByTestId('import-row-4')).toContainText('Under “In use already”, write Yes or No, not “Maybe”.');
@@ -68,7 +68,7 @@ test('the corrected file is chosen again: what is already in the register is mar
   await open(page, 'Use cases');
   await page.getByTestId('import-use-cases').click();
   // Saved from a spreadsheet that writes semicolons, with the third row put right.
-  const file = [HEADINGS, MEETING_NOTES, CARE_PLANS, 'Website chatbot,Built for us,Example Web Agency,,,,,Members of the public,Answers common questions.,Public information,Medium,No,,'].join('\r\n').replaceAll(',', ';').replaceAll('Internal information; Personal information', '"Internal information; Personal information"');
+  const file = [HEADINGS, MEETING_NOTES, FIT_FOR_WORK, 'Website chatbot,Built for us,Example Web Agency,,,,,Members of the public,Answers common questions.,Public information,Medium,No,,'].join('\r\n').replaceAll(',', ';').replaceAll('Internal information; Personal information', '"Internal information; Personal information"');
   await page.getByTestId('import-file').setInputFiles({ name: 'ai-list.csv', mimeType: 'text/csv', buffer: Buffer.from(`\uFEFF${file}`, 'utf8') });
   await expect(page.getByTestId('import-summary')).toContainText('3 rows read from ai-list.csv. 1 is ready; 2 need fixing.');
   await expect(page.getByTestId('import-row-2')).toContainText('A use case with this name is already in the register.');
@@ -97,11 +97,11 @@ test('five questions suggest how much could go wrong; the person still chooses t
   const suggestion = page.getByTestId('triage-suggestion');
   await expect(suggestion).toContainText('Answer all five to see a suggestion.');
 
-  await page.getByLabel('Name', { exact: true }).fill('Falls risk alerts');
+  await page.getByLabel('Name', { exact: true }).fill('Fatigue risk alerts');
   await page.getByTestId('type-embedded_feature').check();
   await page.getByLabel('Who provides it?').fill('Example Records Ltd');
-  await page.getByLabel('Which part of the organisation uses it?').selectOption({ label: 'Residential care' });
-  await page.getByLabel('What is it for?').fill('Flags residents who may be at risk of a fall for a nurse to review.');
+  await page.getByLabel('Which part of the organisation uses it?').selectOption({ label: 'People team' });
+  await page.getByLabel('What is it for?').fill('Flags staff who may be too tired to work safely for a manager to review.');
   // Ticking health information answers the question about people.
   await page.getByTestId('data-health').check();
   await expect(page.getByTestId('triage-people-yes')).toBeChecked();
@@ -131,6 +131,6 @@ test('five questions suggest how much could go wrong; the person still chooses t
   await expect(page.getByTestId('risk-high')).toBeChecked();
 
   await page.getByTestId('save-use-case').click();
-  await expect(page.getByTestId('use-case-name')).toHaveText('Falls risk alerts');
+  await expect(page.getByTestId('use-case-name')).toHaveText('Fatigue risk alerts');
   await expect(page.getByTestId('use-case-page')).toContainText('High');
 });

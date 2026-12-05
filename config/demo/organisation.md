@@ -1,17 +1,16 @@
 ---
 kind: Organisation
 schemaVersion: 1
-name: "Riverbend Health"
+name: "Wattlebrook Veterinary Group"
 currency: AUD
 businessUnits:
-  - id: hospital-services
-    name: "Hospital services"
-  - id: aged-care
-    name: "Aged care"
-  - id: pathology
-    name: "Pathology"
+  - id: animal-hospitals
+    name: "Animal hospitals"
+  - id: clinics
+    name: "Clinics"
+  - id: laboratory
+    name: "Laboratory"
   - id: corporate-services
     name: "Corporate services"
 ---
-Riverbend Health is a made-up regional hospital and aged-care provider with about 2,000 staff. It exists only in the
-demo.
+Wattlebrook Veterinary Group is a made-up group of animal hospitals and clinics. It exists only in the demo.

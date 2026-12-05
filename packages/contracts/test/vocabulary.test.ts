@@ -229,8 +229,8 @@ describe('shared lists and patterns', () => {
   });
 
   it('ids, months, email addresses and workspace ids have one shape each', () => {
-    for (const ok of ['a', 'ward-notes', 'x1', 'a'.repeat(63)]) expect(ID_REGEX.test(ok), ok).toBe(true);
-    for (const bad of ['', 'A', '1a', '-a', 'a_b', 'a b', 'a/b', 'a'.repeat(64), 'a\n', 'ward.notes', '../a']) expect(ID_REGEX.test(bad), JSON.stringify(bad)).toBe(false);
+    for (const ok of ['a', 'visit-notes', 'x1', 'a'.repeat(63)]) expect(ID_REGEX.test(ok), ok).toBe(true);
+    for (const bad of ['', 'A', '1a', '-a', 'a_b', 'a b', 'a/b', 'a'.repeat(64), 'a\n', 'visit.notes', '../a']) expect(ID_REGEX.test(bad), JSON.stringify(bad)).toBe(false);
     for (const ok of ['2026-01', '2026-12', '1999-09']) expect(MONTH_REGEX.test(ok), ok).toBe(true);
     for (const bad of ['2026-00', '2026-13', '2026-1', '26-01', '2026-01-01', '2026/01', ' 2026-01']) expect(MONTH_REGEX.test(bad), bad).toBe(false);
     for (const ok of ['a@example.org', 'first.last+tag@sub.example.org']) expect(EMAIL_REGEX.test(ok), ok).toBe(true);

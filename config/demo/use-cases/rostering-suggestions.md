@@ -6,12 +6,12 @@ name: "Rostering suggestions"
 type: embedded_feature
 provider: "ShiftWell"
 product: "ShiftWell Rostering"
-businessUnitId: aged-care
+businessUnitId: clinics
 ownerName: "Grace Nakamura"
-ownerEmail: grace.nakamura@riverbend.example
+ownerEmail: grace.nakamura@wattlebrook.example
 risk: low
 purpose: "Suggest how to fill open shifts from staff availability, skills and award rules, for a roster manager to accept or change."
-usedBy: "Roster managers at the six aged-care homes"
+usedBy: "Roster managers at the six clinics"
 dataCategories: [internal, personal]
 limitations: "Suggestions only. A roster manager publishes every roster."
 benefitMethod: realised_cost_saving

@@ -73,8 +73,8 @@ describe('matching a request to a route', () => {
 
   it('takes path parameters as text, decoded, and refuses over-long, control-character and malformed ones', () => {
     const found = (m: ReturnType<typeof matchRoute>) => (m && m !== 'method_not_allowed' ? { key: routeKey(m.route), params: m.params } : m);
-    expect(found(matchRoute('GET', '/api/v1/use-cases/ward-notes'))).toEqual({ key: 'GET /api/v1/use-cases/{id}', params: { id: 'ward-notes' } });
-    expect(found(matchRoute('PUT', '/api/v1/use-cases/ward-notes/activity/2026-11'))).toEqual({ key: 'PUT /api/v1/use-cases/{id}/activity/{month}', params: { id: 'ward-notes', month: '2026-11' } });
+    expect(found(matchRoute('GET', '/api/v1/use-cases/visit-notes'))).toEqual({ key: 'GET /api/v1/use-cases/{id}', params: { id: 'visit-notes' } });
+    expect(found(matchRoute('PUT', '/api/v1/use-cases/visit-notes/activity/2026-11'))).toEqual({ key: 'PUT /api/v1/use-cases/{id}/activity/{month}', params: { id: 'visit-notes', month: '2026-11' } });
     expect(found(matchRoute('GET', '/api/v1/use-cases/a%20b'))).toMatchObject({ params: { id: 'a b' } });
     expect(matchRoute('DELETE', '/api/v1/me')).toBe('method_not_allowed');
     expect(matchRoute('POST', '/agent/v1/runs')).toBeUndefined();
@@ -127,8 +127,8 @@ describe('reading the request body', () => {
     expect(seen).toEqual({});
     expect((await handle(s.req({ method: 'POST', path: '/api/v1/workspaces' }))).status).toBe(201);
     expect(seen).toEqual({});
-    await handle(s.req({ method: 'POST', path: '/api/v1/workspaces', rawBody: '{"name":"Riverbend","nested":{"a":[1]}}' }));
-    expect(seen).toEqual({ name: 'Riverbend', nested: { a: [1] } });
+    await handle(s.req({ method: 'POST', path: '/api/v1/workspaces', rawBody: '{"name":"Wattlebrook","nested":{"a":[1]}}' }));
+    expect(seen).toEqual({ name: 'Wattlebrook', nested: { a: [1] } });
   });
 
   it('a body key called __proto__ does not change what an object is', async () => {

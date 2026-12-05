@@ -58,8 +58,8 @@ describe('the use-case form becomes the request the register takes', () => {
   });
 
   it('fills the form from an existing entry and back without changing it', () => {
-    const card = { kind: 'UseCaseCard', schemaVersion: 1, id: 'triage', name: 'Triage notes', type: 'embedded_feature', provider: 'Epic', businessUnitId: 'wards', risk: 'high', purpose: 'Summarises notes.', dataCategories: ['health', 'personal'], ownerName: 'Sam Lee', ownerEmail: 'sam.lee@example.org' } as UseCaseDetail['card'];
-    const form = formFromDetail({ card, notes: 'Checked by a nurse.', state: 'live' });
+    const card = { kind: 'UseCaseCard', schemaVersion: 1, id: 'triage', name: 'Triage notes', type: 'embedded_feature', provider: 'Example Provider', businessUnitId: 'depots', risk: 'high', purpose: 'Summarises notes.', dataCategories: ['health', 'personal'], ownerName: 'Sam Lee', ownerEmail: 'sam.lee@example.org' } as UseCaseDetail['card'];
+    const form = formFromDetail({ card, notes: 'Checked by a manager.', state: 'live' });
     expect(form.stage).toBe('in_use');
     expect(form.product).toBe('');
     const { kind: _k, schemaVersion: _v, ...input } = card;

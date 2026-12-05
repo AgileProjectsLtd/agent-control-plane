@@ -8,7 +8,7 @@ provider: "Built in-house"
 product: "Finance data platform"
 businessUnitId: corporate-services
 ownerName: "Ben Whitlock"
-ownerEmail: ben.whitlock@riverbend.example
+ownerEmail: ben.whitlock@wattlebrook.example
 risk: medium
 purpose: "Match supplier invoices to purchase orders and delivery records, and list the ones that need a person to look at them."
 usedBy: "Accounts payable team"

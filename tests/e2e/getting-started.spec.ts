@@ -5,9 +5,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import { PAUSE_NOTICE, PEOPLE, navLabels, open, openUseCase, signInAs, thisMonth } from './helpers';
 
-const ORGANISATION = 'Northfield Community Hospital';
-const USE_CASE = 'Discharge summary drafting';
-const USE_CASE_ID = 'discharge-summary-drafting';
+const ORGANISATION = 'Northfield Trading Company';
+const USE_CASE = 'Return-to-work letter drafting';
+const USE_CASE_ID = 'return-to-work-letter-drafting';
 const SELF_APPROVAL_RULE = 'Nobody approves their own request';
 
 test.describe.configure({ mode: 'serial' });
@@ -48,7 +48,7 @@ test('a first person sets up their organisation and records its first use case',
   await page.getByLabel('Who owns it?').fill('Alex Morgan');
   await page.getByTestId('owner-is-me').click();
   await expect(page.getByLabel('Owner’s email address')).toHaveValue(PEOPLE.alex);
-  await page.getByLabel('What is it for?').fill('Drafts discharge summaries from the clinical notes for a doctor to check and sign.');
+  await page.getByLabel('What is it for?').fill('Drafts return-to-work letters from the case notes for a manager to check and sign.');
   await page.getByTestId('data-health').check();
   await page.getByTestId('risk-medium').check();
   await page.getByTestId('save-use-case').click();
@@ -72,7 +72,7 @@ test('the idea is assessed and put up for approval; signing off your own request
 
   await expect(primary(page)).toHaveAttribute('data-action', 'ask-approval');
   await primary(page).click();
-  await page.getByTestId('ask-comment').fill('Ready for the wards to try from next month.');
+  await page.getByTestId('ask-comment').fill('Ready for the teams to try from next month.');
   await page.getByTestId('ask-confirm').click();
   await expect(page.getByTestId('use-case-approval')).toContainText('Awaiting approval');
   // Health information: the IT lead and the Compliance lead both have to sign.
@@ -120,7 +120,7 @@ test('a colleague is invited, accepts as themselves, signs off, and the use case
   await open(page, 'Approvals');
   const request = page.getByTestId('approvals-mine').getByTestId(`approval-${USE_CASE_ID}`);
   await request.getByTestId('sign-off').click();
-  await page.getByTestId('decision-comment').fill('Checked with the clinical records team.');
+  await page.getByTestId('decision-comment').fill('Checked with the records team.');
   await page.getByTestId('decision-confirm').click();
   const decided = page.getByTestId('approvals-decided').getByTestId(`approval-${USE_CASE_ID}`);
   await expect(decided).toHaveAttribute('data-state', 'approved');

@@ -8,14 +8,14 @@ Build the console once first: `pnpm --filter @acp/console build`.
 | Command | What you get | Default port |
 | --- | --- | --- |
 | `pnpm dev` | The service as a new customer meets it: four test people, no workspaces yet. | 8787 |
-| `pnpm dev -- --demo` | The same, plus a ready-made workspace for a made-up organisation, Riverbend Health. | 8787 |
-| `pnpm dev -- --interactive-demo` | The anonymous interactive demo: each visitor gets a private copy of Riverbend Health. | 8787 |
+| `pnpm dev -- --demo` | The same, plus a ready-made workspace for a made-up organisation, Wattlebrook Veterinary Group. | 8787 |
+| `pnpm dev -- --interactive-demo` | The anonymous interactive demo: each visitor gets a private copy of Wattlebrook Veterinary Group. | 8787 |
 | `pnpm dev -- --interactive-demo --base-path /demo` | The interactive demo served under `/demo/`, as the public website serves it. | 8787 |
 
 Options: `--port <n>` (or the `PORT` environment variable) and `--host <address>` (default `127.0.0.1`). `--demo` and
 `--interactive-demo` cannot be combined.
 
-Riverbend Health and all of its people, use cases and figures are made up (`config/demo`).
+Wattlebrook Veterinary Group and all of its people, use cases and figures are made up (`config/demo`).
 
 ## Hosted-style service (`pnpm dev`, `pnpm dev -- --demo`)
 
@@ -42,10 +42,10 @@ This is not authentication. A missing or unknown name gets `401`. To choose a wo
 
 With `--demo` these are added:
 
-- Sam has an invitation to Riverbend Health waiting (role: owner).
-- Jordan belongs to two workspaces, to try switching: Riverbend Health (role: cfo) and a new, empty one called
+- Sam has an invitation to Wattlebrook Veterinary Group waiting (role: owner).
+- Jordan belongs to two workspaces, to try switching: Wattlebrook Veterinary Group (role: cfo) and a new, empty one called
   Harbour Dental Group, which Jordan created and still has to set up.
-- The eleven people of Riverbend Health can sign in. One for each role:
+- The eleven people of Wattlebrook Veterinary Group can sign in. One for each role:
 
   | Name to send | Person | Role |
   | --- | --- | --- |
@@ -53,17 +53,17 @@ With `--demo` these are added:
   | `demo-cfo` | Marcus Oyelaran, Chief Financial Officer | cfo |
   | `demo-cto` | Priya Raman, Chief Information Officer | cto |
   | `demo-compliance` | Tom Ashby, Head of Risk and Compliance | compliance |
-  | `demo-owner` | Sarah Lindqvist, Director of Nursing | owner |
+  | `demo-owner` | Sarah Lindqvist, Head of Veterinary Services | owner |
   | `demo-administrator` | Jo Petrakis, IT Service Manager | administrator |
 
   and five more owners of use cases: `grace-nakamura`, `daniel-okafor`, `leila-haddad`, `ben-whitlock`,
-  `amir-soltani`. Their addresses end in `@riverbend.example`.
+  `amir-soltani`. Their addresses end in `@wattlebrook.example`.
 
 ### URLs
 
 | URL | What it returns |
 | --- | --- |
-| `GET /local/info` | `{ data: { local: true, label, demo, demoWorkspaceId } }`. `label` is the warning the console shows; `demoWorkspaceId` is Riverbend Health's id with `--demo`, otherwise `null`. |
+| `GET /local/info` | `{ data: { local: true, label, demo, demoWorkspaceId } }`. `label` is the warning the console shows; `demoWorkspaceId` is Wattlebrook Veterinary Group's id with `--demo`, otherwise `null`. |
 | `GET /local/users` | `{ data: [{ userId, displayName, email, emailVerified, title?, note? }] }`: everyone who can sign in. |
 | `POST /local/users` | Adds a test person or changes one. Body: `{ userId, email, displayName?, emailVerified? }` (`emailVerified` defaults to `true`). Use it to act out signing up, or to confirm Casey's address. Only this server's own pages may call it. |
 | `GET /config.json` | `{ mode: "local", apiUrl: "" }` |
@@ -105,5 +105,5 @@ const res = await h.as('sam', workspaceId).get('/api/v1/use-cases');
 ```
 
 `scenario.ts` also has `registerLiveUseCase` (takes a use case from idea to live through the API) and
-`seedRiverbend` (adds Riverbend Health the way `--demo` does). `h.root` is the shared context every workspace
+`seedWattlebrook` (adds Wattlebrook Veterinary Group the way `--demo` does). `h.root` is the shared context every workspace
 lives in; `h.addPerson` adds someone who can sign in.

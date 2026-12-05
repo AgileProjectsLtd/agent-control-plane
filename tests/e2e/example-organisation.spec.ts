@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-// The local server started with a ready-made workspace for a made-up organisation (Riverbend Health):
+// The local server started with a ready-made workspace for a made-up organisation (Wattlebrook Veterinary Group):
 // what each role is offered, belonging to more than one organisation, an invitation that is declined, a step
 // a rule blocks, and deleting an organisation. The people, the organisation and every figure are made up.
 import { expect, test, type Page } from '@playwright/test';
 import { PEOPLE, navLabels, open, openUseCase, signInAs } from './helpers';
 
-const RIVERBEND = 'Riverbend Health';
+const WATTLEBROOK = 'Wattlebrook Veterinary Group';
 const SECOND = 'Harbour Dental Group';
-const at = (name: string) => `${name}@riverbend.example`;
+const at = (name: string) => `${name}@wattlebrook.example`;
 
 const tabs = (page: Page) => page.getByRole('tab').evaluateAll((all) => all.map((t) => (t.textContent ?? '').trim()));
 
@@ -22,7 +22,7 @@ test('the example is labelled as made up, and each role is offered its own scree
   ];
   for (const who of expected) {
     await signInAs(page, who.user, who.email);
-    await expect(page.getByTestId('workspace-name')).toHaveText(RIVERBEND);
+    await expect(page.getByTestId('workspace-name')).toHaveText(WATTLEBROOK);
     await expect(page.getByTestId('demo-banner')).toContainText('Made-up example');
     await expect(page.getByTestId('current-user')).toContainText(who.role);
     expect(await navLabels(page), who.user).toEqual(who.nav);
@@ -39,7 +39,7 @@ test('the example is labelled as made up, and each role is offered its own scree
 
 test('an owner changes their own use cases and nobody else’s', async ({ page }) => {
   await signInAs(page, 'demo-owner', at('sarah.lindqvist'));
-  await openUseCase(page, 'Clinical notes scribe');
+  await openUseCase(page, 'Consult notes scribe');
   await expect(page.getByTestId('edit-use-case')).toBeVisible();
   await expect(page.getByTestId('pause-use-case')).toBeVisible();
   await openUseCase(page, 'Rostering suggestions');
@@ -85,8 +85,8 @@ test('someone in two organisations chooses one, switches from the top bar, and t
   // Nothing chosen yet: both are offered, with the roles held in each.
   await expect(page.getByTestId('welcome')).toBeVisible();
   await expect(page.getByTestId(`open-workspace-${SECOND}`)).toBeVisible();
-  await page.getByTestId(`open-workspace-${RIVERBEND}`).click();
-  await expect(page.getByTestId('workspace-name')).toHaveText(RIVERBEND);
+  await page.getByTestId(`open-workspace-${WATTLEBROOK}`).click();
+  await expect(page.getByTestId('workspace-name')).toHaveText(WATTLEBROOK);
   await expect(page.getByTestId('current-user')).toContainText('Finance lead');
   expect(await navLabels(page)).not.toContain('Settings');
 
@@ -96,22 +96,22 @@ test('someone in two organisations chooses one, switches from the top bar, and t
   expect(await navLabels(page)).toContain('Settings');
   // Nothing of the first organisation follows them across.
   await open(page, 'Use cases');
-  await expect(page.getByRole('link', { name: 'Clinical notes scribe' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Consult notes scribe' })).toHaveCount(0);
 
   // The last choice is where they land next time.
   await page.goto('/');
   await expect(page.getByTestId('workspace-name')).toHaveText(SECOND);
   await page.getByTestId('workspace-switch').selectOption({ label: 'All my organisations…' });
   await expect(page.getByTestId('welcome')).toBeVisible();
-  await expect(page.getByTestId(`open-workspace-${RIVERBEND}`)).toBeVisible();
+  await expect(page.getByTestId(`open-workspace-${WATTLEBROOK}`)).toBeVisible();
 });
 
 test('an invitation can be declined, and it is then gone', async ({ page }) => {
   await signInAs(page, 'sam', PEOPLE.sam);
   const waiting = page.getByTestId('waiting-invitations');
-  await expect(waiting).toContainText(RIVERBEND);
+  await expect(waiting).toContainText(WATTLEBROOK);
   await expect(waiting).toContainText('Use-case owner');
-  await page.getByTestId(`decline-${RIVERBEND}`).click();
+  await page.getByTestId(`decline-${WATTLEBROOK}`).click();
   await expect(page.getByTestId('no-invitations')).toBeVisible();
   await expect(page.getByTestId('waiting-invitations')).toHaveCount(0);
   // Declining is recorded for the organisation's administrators.
@@ -133,7 +133,7 @@ test('deleting an organisation needs its name typed, and leaves its people with 
   await expect(confirm).toBeDisabled();
   await page.getByTestId('delete-name').fill(SECOND);
   await confirm.click();
-  // Only Riverbend Health is left, so Jordan lands straight in it.
-  await expect(page.getByTestId('workspace-name')).toHaveText(RIVERBEND);
+  // Only Wattlebrook Veterinary Group is left, so Jordan lands straight in it.
+  await expect(page.getByTestId('workspace-name')).toHaveText(WATTLEBROOK);
   await expect(page.getByTestId('workspace-switch')).toHaveCount(0);
 });

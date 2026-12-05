@@ -4,9 +4,9 @@ The demo lets anyone use the **real** console and API as the people of a made-up
 private copy that expires. It is live at [agentcontrolplane.app/demo](https://agentcontrolplane.app/demo/), deployed
 from an attested release candidate. Nothing in the product itself enables it.
 
-The organisation is **Riverbend Health**, a regional hospital and aged-care provider with about 2,000 staff. Its
-register holds 15 AI use cases at every stage from idea to retired, with approvals signed and waiting, budgets, up to
-two years of monthly figures, and benefits claimed and validated.
+The organisation is **Wattlebrook Veterinary Group**, a made-up group of animal hospitals and clinics. Its register
+holds 15 AI use cases at every stage from idea to retired, with approvals signed and waiting, budgets, up to two
+years of monthly figures, and benefits claimed and validated.
 
 **Everything in it is made up**: the organisation, the people, the figures and the benefits. Nothing describes how a
 real product performs or what it costs. The figures are stored with the source `synthetic-demo`, which the console
@@ -37,7 +37,7 @@ The demo is [`packages/demo`](../packages/demo/src) with the content in [`config
 one Lambda (`services/demo-api`). Its stack is a separate CDK app (`infra/cdk/bin/demo.ts`) that the product never
 refers to, and its routes are not in the product's route table.
 
-- **Built by the real services.** Riverbend Health is built by calling the product's own services in the order the
+- **Built by the real services.** Wattlebrook Veterinary Group is built by calling the product's own services in the order the
   events would have happened, so approvals, flags and the audit trail are as a real workspace would have them. Each
   new visitor gets a copy.
 - **Kept apart.** Each visitor's copy is a workspace in its own storage scope, as in the product.

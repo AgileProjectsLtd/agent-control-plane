@@ -52,7 +52,7 @@ export const DATA_HELP: Record<DataCategory, string> = {
   confidential: 'Contracts, plans, board papers.',
   financial: 'Budgets, invoices, payroll totals.',
   personal: 'Names, contact details, staff or customer records.',
-  health: 'Patient, resident or staff health records.',
+  health: 'Health information about a person.',
   children: 'Anything about people under 18.',
 };
 

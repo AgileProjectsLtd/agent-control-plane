@@ -33,11 +33,11 @@ describe('demo content files', () => {
     }
   });
 
-  it('loads as a made-up Australian health provider and fits together', () => {
+  it('loads as a made-up Australian veterinary group and fits together', () => {
     const c = content();
     expect(checkDemoContent(c)).toEqual([]);
-    expect(c.organisation).toMatchObject({ name: 'Riverbend Health', currency: 'AUD' });
-    expect(c.organisation.businessUnits.map((b) => b.name)).toEqual(['Hospital services', 'Aged care', 'Pathology', 'Corporate services']);
+    expect(c.organisation).toMatchObject({ name: 'Wattlebrook Veterinary Group', currency: 'AUD' });
+    expect(c.organisation.businessUnits.map((b) => b.name)).toEqual(['Animal hospitals', 'Clinics', 'Laboratory', 'Corporate services']);
     expect(c.cards.length).toBeGreaterThanOrEqual(12);
   });
 
@@ -66,9 +66,9 @@ describe('demo content files', () => {
     const c = content();
     expect(DEMO_ROLES).toEqual(BUILTIN_ROLES);
     for (const role of DEMO_ROLES) expect(c.people.find((p) => p.userId === personaId(role))?.roles, role).toEqual([role]);
-    for (const p of c.people) expect(p.email, p.userId).toMatch(/@riverbend\.example$/);
+    for (const p of c.people) expect(p.email, p.userId).toMatch(/@wattlebrook\.example$/);
     const text = JSON.stringify(c);
-    expect(text.match(/[A-Za-z0-9._-]+@[A-Za-z0-9.-]+/g)!.every((e) => e.endsWith('@riverbend.example'))).toBe(true);
+    expect(text.match(/[A-Za-z0-9._-]+@[A-Za-z0-9.-]+/g)!.every((e) => e.endsWith('@wattlebrook.example'))).toBe(true);
     // Card owners are members of the workspace, and the "Use-case owner" persona owns some of them.
     const owned = c.cards.filter((x) => x.card.ownerEmail === c.people.find((p) => p.userId === 'demo-owner')!.email);
     expect(owned.length).toBeGreaterThanOrEqual(2);
@@ -87,11 +87,11 @@ describe('checkDemoContent', () => {
     ['a scenario reaching too far back', (c: DemoContent) => void (c.profiles[0]!.months = 24, (c.seed.activity = { [c.profiles[0]!.useCaseId]: { endsMonthsAgo: 2 } })), 'reach further back'],
     ['activity for a use case with no scenario', (c: DemoContent) => void (c.seed.activity = { 'staff-policy-assistant': { endsMonthsAgo: 1 } }), 'has no scenario profile'],
     ['a card in an unknown business unit', (c: DemoContent) => void (c.cards[0]!.card.businessUnitId = 'marketing'), 'unknown business unit marketing'],
-    ['a card owned by a stranger', (c: DemoContent) => void (c.cards[0]!.card.ownerEmail = 'someone@riverbend.example'), 'is not in people.json'],
+    ['a card owned by a stranger', (c: DemoContent) => void (c.cards[0]!.card.ownerEmail = 'someone@wattlebrook.example'), 'is not in people.json'],
     ['a budget for an unknown use case', (c: DemoContent) => void c.budgets.useCases!.push({ useCaseId: 'ghost', monthlyLimitMicros: 1 }), 'budgets.md: no use case called ghost'],
     ['a missing persona', (c: DemoContent) => void (c.people = c.people.filter((p) => p.userId !== 'demo-cfo')), 'demo-cfo is missing'],
     ['a persona with a second role', (c: DemoContent) => void c.people.find((p) => p.userId === 'demo-ceo')!.roles.push('administrator'), 'must hold the role ceo and no other'],
-    ['a real-looking address', (c: DemoContent) => void (c.people[0]!.email = 'helen@riverbend.invalid'), 'ending in .example'],
+    ['a real-looking address', (c: DemoContent) => void (c.people[0]!.email = 'helen@wattlebrook.invalid'), 'ending in .example'],
     ['a duplicated person', (c: DemoContent) => void c.people.push({ ...c.people[0]! }), 'appears twice'],
     ['an unknown role', (c: DemoContent) => void (c.people[6]!.roles = ['auditor' as never]), 'needs roles from'],
     ['a founder who is not an administrator', (c: DemoContent) => void (c.seed.workspace.founder = 'demo-ceo'), 'must be a person who is an administrator'],

@@ -102,7 +102,7 @@ function OrganisationForm({ view, onSaved }: { view: WorkspaceView; onSaved: () 
       </div>
       <fieldset className="choice-set">
         <legend className="use-case-form__label">Business units</legend>
-        <p className="acp-hint">The parts of your organisation that use AI, such as departments, sites or schools. Each use case belongs to one.</p>
+        <p className="acp-hint">The parts of your organisation that use AI, such as departments, sites or teams. Each use case belongs to one.</p>
         <ul className="unit-list">
           {rows.map((row, i) => {
             const used = Boolean(row.id) && inUse.has(row.id);

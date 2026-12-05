@@ -3,9 +3,8 @@
 Agent Control Plane (ACP) is a register and control desk for the AI an organisation uses. It is one place to list
 every AI use case, name who owns it, approve it, and record what it costs and what it delivers.
 
-It is for organisations of one to three thousand people with no AI team: a hospital, a school, an aged-care provider,
-a grower. Most of their AI is bought, not built: licences, features inside applications they already use, and public
-tools staff found for themselves.
+It covers AI that is bought as well as AI that is built: licences, features inside applications already in use,
+public tools staff found for themselves, agents, and things made in-house.
 
 **ACP records and reports; it never runs an AI tool.** It calls no model and is not connected to any provider.
 Everything in it is entered by the people who own each use case.

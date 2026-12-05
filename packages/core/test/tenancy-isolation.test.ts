@@ -17,11 +17,11 @@ const resolve = (w: World, userId: string, requested?: string) => hostedTenancy(
 describe('hostedTenancy', () => {
   it('resolves a named workspace only for its members, with their roles and recorded address', async () => {
     const w = world();
-    const a = await w.workspace('ana', 'Riverbend');
+    const a = await w.workspace('ana', 'Wattlebrook');
     await w.join(a, 'ana', 'cat', ['cfo']);
     const binding = await resolve(w, 'cat', a);
     expect(binding).toMatchObject({ roles: ['cfo'], email: 'cat@example.org' });
-    expect(binding!.ctx.workspace).toEqual({ workspaceId: a, name: 'Riverbend' });
+    expect(binding!.ctx.workspace).toEqual({ workspaceId: a, name: 'Wattlebrook' });
     expect(binding!.ctx.directory).toBeUndefined(); // work inside a workspace cannot reach the sign-in service
     w.person('stranger');
     expect(await resolve(w, 'stranger', a)).toBeUndefined();
@@ -107,9 +107,9 @@ describe('isolation between workspaces', () => {
   /** Two organisations that both registered a use case called `helper`, with different figures. */
   async function twoOrganisations() {
     const w = world();
-    const a = await w.workspace('ana', 'Riverbend');
+    const a = await w.workspace('ana', 'Wattlebrook');
     const b = await w.workspace('ben', 'Hillside');
-    expect((await w.as('ana', a).post('/api/v1/use-cases', useCaseBody('helper', { name: 'Riverbend helper', purpose: 'Riverbend purpose text.' }))).status).toBe(201);
+    expect((await w.as('ana', a).post('/api/v1/use-cases', useCaseBody('helper', { name: 'Wattlebrook helper', purpose: 'Wattlebrook purpose text.' }))).status).toBe(201);
     expect((await w.as('ben', b).post('/api/v1/use-cases', useCaseBody('helper', { name: 'Hillside helper', purpose: 'Hillside purpose text.', risk: 'high' }))).status).toBe(201);
     expect((await w.as('ana', a).put('/api/v1/use-cases/helper/activity/2026-11', { uses: 11, costMicros: 1_000_000 })).status).toBe(200);
     expect((await w.as('ben', b).put('/api/v1/use-cases/helper/activity/2026-11', { uses: 99, costMicros: 9_000_000 })).status).toBe(200);
@@ -120,7 +120,7 @@ describe('isolation between workspaces', () => {
     const { w, a, b } = await twoOrganisations();
     const mine = await w.as('ana', a).get('/api/v1/use-cases/helper');
     const theirs = await w.as('ben', b).get('/api/v1/use-cases/helper');
-    expect(mine.body.data).toMatchObject({ name: 'Riverbend helper', risk: 'low' });
+    expect(mine.body.data).toMatchObject({ name: 'Wattlebrook helper', risk: 'low' });
     expect(theirs.body.data).toMatchObject({ name: 'Hillside helper', risk: 'high' });
     expect((await w.as('ana', a).get('/api/v1/use-cases/helper/card')).status).toBe(200);
     expect((await w.as('ana', a).get('/api/v1/use-cases/helper/activity')).body.data).toMatchObject([{ uses: 11, costMicros: 1_000_000 }]);
@@ -152,7 +152,7 @@ describe('isolation between workspaces', () => {
     expect((await attacker.get('/api/v1/workspace/export')).status).toBe(404);
     expect((await attacker.put('/api/v1/members/ben', { roles: ['administrator'] })).status).toBe(404);
     expect((await attacker.post('/api/v1/invitations', { email: 'ben@example.org', roles: ['administrator'] })).status).toBe(404);
-    expect((await attacker.del('/api/v1/workspace', { confirmName: 'Riverbend' })).status).toBe(404);
+    expect((await attacker.del('/api/v1/workspace', { confirmName: 'Wattlebrook' })).status).toBe(404);
     expect((await attacker.put('/api/v1/use-cases/helper/activity/2026-11', { uses: 0, costMicros: 0 })).status).toBe(404);
     // The error says nothing about whether the workspace exists.
     const real = await attacker.get('/api/v1/use-cases');
@@ -188,7 +188,7 @@ describe('isolation between workspaces', () => {
       for (const path of ['/api/v1/use-cases', '/api/v1/audit']) {
         const r = await w.as('ben', b).get(`${path}?cursor=${cursor}`);
         expect(r.status).toBeLessThan(500);
-        expect(JSON.stringify(r.body)).not.toContain('Riverbend');
+        expect(JSON.stringify(r.body)).not.toContain('Wattlebrook');
       }
     }
   });
@@ -220,12 +220,12 @@ describe('isolation between workspaces', () => {
     await workspaces.suspendWorkspace(w.root, a, 'held');
     for (const path of ['/api/v1/workspace', '/api/v1/use-cases', '/api/v1/members', '/api/v1/workspace/export']) expect((await w.as('ana', a).get(path)).status).toBe(404);
     expect((await w.as('ana', a).post('/api/v1/use-cases', useCaseBody('sneaky'))).status).toBe(404);
-    expect((await w.as('ana', a).del('/api/v1/workspace', { confirmName: 'Riverbend' })).status).toBe(404);
+    expect((await w.as('ana', a).del('/api/v1/workspace', { confirmName: 'Wattlebrook' })).status).toBe(404);
     expect((await w.as('ana').get('/api/v1/use-cases')).status).toBe(400);
     await workspaces.restoreWorkspace(w.root, a);
     expect((await w.as('ana', a).get('/api/v1/use-cases')).body.data.map((u: { useCaseId: string }) => u.useCaseId)).toEqual(['helper']);
 
-    expect((await w.as('ana', a).del('/api/v1/workspace', { confirmName: 'Riverbend' })).status).toBe(200);
+    expect((await w.as('ana', a).del('/api/v1/workspace', { confirmName: 'Wattlebrook' })).status).toBe(200);
     for (const path of ['/api/v1/workspace', '/api/v1/use-cases', '/api/v1/workspace/export']) expect((await w.as('ana', a).get(path)).status).toBe(404);
     expect((await w.as('ana', a).post('/api/v1/use-cases', useCaseBody('late'))).status).toBe(404);
     // Purging the deleted workspace leaves the other one whole: same items, same figures.
@@ -247,6 +247,6 @@ describe('isolation between workspaces', () => {
     expect((await w.as('ana', b).del('/api/v1/workspace', { confirmName: 'Hillside' })).status).toBe(403);
     expect((await w.as('ana').get('/api/v1/use-cases')).status).toBe(400); // two workspaces: must choose
     expect((await w.as('ana', b).get('/api/v1/use-cases/helper')).body.data.name).toBe('Hillside helper');
-    expect((await w.as('ana', a).get('/api/v1/use-cases/helper')).body.data.name).toBe('Riverbend helper');
+    expect((await w.as('ana', a).get('/api/v1/use-cases/helper')).body.data.name).toBe('Wattlebrook helper');
   });
 });

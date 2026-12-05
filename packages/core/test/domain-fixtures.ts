@@ -42,10 +42,10 @@ export interface Org {
   actions(useCaseId?: string): Promise<string[]>;
 }
 
-/** A workspace called Riverbend Health (AUD) with a founder and one person in each role. */
+/** A workspace called Wattlebrook Veterinary Group (AUD) with a founder and one person in each role. */
 export async function organisation(opts: { name?: string } = {}): Promise<Org> {
   const w = world();
-  const workspaceId = await w.workspace(FOUNDER, opts.name ?? 'Riverbend Health');
+  const workspaceId = await w.workspace(FOUNDER, opts.name ?? 'Wattlebrook Veterinary Group');
   for (const [userId, roles] of Object.entries(PEOPLE)) await w.join(workspaceId, FOUNDER, userId, roles);
   const record = (await workspaces.getWorkspace(w.root, workspaceId))!;
   const ctx = workspaces.workspaceContext(w.root, record);

@@ -3,7 +3,7 @@
 Decisions that future changes must respect, each with its reason. Add a section when you make one.
 
 ## Register first: nothing in the path of an AI tool
-ACP is a register for organisations whose AI is mostly bought, not built. It does not sit between a person and a
+ACP is a register. Most AI in an organisation is bought, not built, so it does not sit between a person and a
 tool, and it prevents nothing at a provider. An earlier design that sat in the path of each model call was removed.
 Control at a provider returns only through connections, one at a time, when a customer needs one.
 
@@ -34,7 +34,7 @@ connection: demo data and anything a person types never count.
 
 ## Rules are switches, not a language
 A workspace switches a fixed list of rules on or off (`RULE_DEFINITIONS`). There is no expression language and no
-rule editor, because the people setting them are not engineers. A rule is either applied inside the register or is
+rule editor: a short list anyone can read beats a flexible one few can. A rule is either applied inside the register or is
 *declared policy* (entries that break it are flagged and nothing is stopped), and the console says which.
 
 ## Approvals are decisions about one use case
@@ -43,7 +43,7 @@ request is open, so everyone signs the same card.
 
 An approval covers the risk and the kinds of information it was given for. A later change to a higher risk, or to
 handle information about people, makes it lapse. Any other edit leaves it standing: otherwise fixing a typo would
-send a hospital's tool back for three signatures.
+send a tool back for three signatures.
 
 ## Usage and cost are one record per use case per month
 Monthly, because that is how licences are billed. A month is corrected by entering it again. Every view says that
