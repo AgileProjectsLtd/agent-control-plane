@@ -78,8 +78,15 @@ describe('signing', () => {
     expect(afterFirst.decidedAt).toBeUndefined();
     expect(afterFirst.signoffs).toEqual([{ role: 'cto', decision: 'approve', by: 'cto', at: '2026-12-02T10:00:01.000Z', comment: 'Technically sound' }, { role: 'compliance' }]);
     expect(await detail(org, u.useCaseId)).toMatchObject({ state: 'assessed', approval: 'pending' });
+    // The register's list says who has signed and who has not, without the names or comments: a card shows it.
+    const listed = async () => (ok(await org.as('ceo').get('/api/v1/use-cases')) as Array<{ useCaseId: string; purpose?: string; signoffs?: unknown }>).find((x) => x.useCaseId === u.useCaseId)!;
+    expect((await listed()).signoffs).toEqual([{ role: 'cto', decision: 'approve' }, { role: 'compliance' }]);
     tick(org);
     const afterSecond = ok(await decide(org, 'compliance', request.approvalId));
+    expect((await listed()).signoffs).toEqual([{ role: 'cto', decision: 'approve' }, { role: 'compliance', decision: 'approve' }]);
+    // ...and what the use case is for, so that a card needs no second request.
+    expect((await listed()).purpose).toBe((await detail(org, u.useCaseId)).purpose);
+    expect((await listed()).purpose).toBeTruthy();
     expect(afterSecond).toMatchObject({ state: 'approved', decidedAt: '2026-12-02T10:00:02.000Z' });
     expect(afterSecond.signoffs.map((s: { role: string; by: string; decision: string }) => [s.role, s.by, s.decision])).toEqual([['cto', 'cto', 'approve'], ['compliance', 'compliance', 'approve']]);
     expect(await detail(org, u.useCaseId)).toMatchObject({ state: 'approved', approval: 'approved', approvalCurrent: true, updatedAt: '2026-12-02T10:00:02.000Z' });
