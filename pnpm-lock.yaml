@@ -194,7 +194,16 @@ importers:
       '@aws-sdk/client-cloudformation':
         specifier: 3.1183.0
         version: 3.1183.0
+      '@aws-sdk/client-cognito-identity-provider':
+        specifier: 3.1183.0
+        version: 3.1183.0
+      '@aws-sdk/client-dynamodb':
+        specifier: 3.1183.0
+        version: 3.1183.0
       '@aws-sdk/client-lambda':
+        specifier: 3.1183.0
+        version: 3.1183.0
+      '@aws-sdk/client-s3':
         specifier: 3.1183.0
         version: 3.1183.0
       '@aws-sdk/client-sts':

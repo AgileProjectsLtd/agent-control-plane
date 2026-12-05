@@ -2,7 +2,7 @@
 import { parseArgs } from 'node:util';
 import { INSTALLATION_NAME_PATTERN } from '@acp/contracts';
 
-export const COMMANDS = ['validate', 'release', 'verify-release', 'version', 'help'] as const;
+export const COMMANDS = ['install', 'upgrade', 'uninstall', 'admin', 'status', 'validate', 'release', 'verify-release', 'version', 'help'] as const;
 export type Command = (typeof COMMANDS)[number];
 
 export interface CommonOptions {
@@ -25,6 +25,18 @@ const OPTIONS = {
   name: { type: 'string' },
   yes: { type: 'boolean', default: false },
   'skip-build': { type: 'boolean', default: false },
+  'admin-email': { type: 'string' },
+  email: { type: 'string' },
+  domain: { type: 'string' },
+  'certificate-arn': { type: 'string' },
+  'ses-from-email': { type: 'string' },
+  'ses-region': { type: 'string' },
+  mfa: { type: 'string' },
+  'log-retention-days': { type: 'string' },
+  bootstrap: { type: 'boolean', default: false },
+  'dry-run': { type: 'boolean', default: false },
+  'delete-data': { type: 'boolean', default: false },
+  'confirm-name': { type: 'string' },
   version: { type: 'string' },
   dir: { type: 'string' },
   'expect-commit': { type: 'string' },
@@ -39,7 +51,8 @@ export interface ParsedCommand {
   common: CommonOptions;
 }
 
-export const DEFAULT_INSTALLATION_NAME = 'agent-control-plane';
+/** The same default as the CDK app, so that stacks are `acp-foundation`, `acp-console` and `acp-application`. */
+export const DEFAULT_INSTALLATION_NAME = 'acp';
 const REGION_RE = /^[a-z]{2}(-[a-z]+)+-\d$/;
 
 export function parseCommand(argv: string[]): ParsedCommand {
@@ -71,11 +84,31 @@ export function requireRegion(p: ParsedCommand): string {
   return requireOption(p, 'region', 'choose the AWS region explicitly (no default)');
 }
 
-export const HELP = `Agent Control Plane operator CLI
+export const HELP = `Agent Control Plane CLI
 
 Usage: pnpm ac <command> [options]
 
-Commands
+Install and look after the register in your own AWS account. These commands use your AWS sign-in
+(--profile, or the credentials AWS CloudShell already has) and the region given by --region
+(default: the AWS_REGION of your shell, which CloudShell sets).
+
+  install         Create or update the installation, then give the first administrator an account.
+                  Options: --admin-email <address> (asked for if left out)
+                           [--name acp] [--region <region>] [--profile <name>]
+                           [--domain <name> --certificate-arn <arn>]   your own address for the console
+                           [--ses-from-email <address> [--ses-region <region>]]   send email through Amazon SES
+                           [--mfa optional|required] [--log-retention-days <n>]
+                           [--bootstrap]  prepare the account for CDK if it has not been (asks otherwise)
+                           [--dry-run]    show the plan and stop    [--yes]  do not ask
+  upgrade         Deploy the version in this checkout to an existing installation, keeping the choices made at
+                  install (pass an option again to change it). There is no data migration.
+  uninstall       Remove the installation. Your data (tables, documents, sign-in accounts) is kept unless you
+                  add --delete-data, which asks again before erasing it for good.
+  admin           Give someone an administrator account from the AWS account: --email <address>. Use it when
+                  the temporary password has lapsed or no administrator is left.
+  status          Show whether the installation is deployed, its console address and version.
+
+For maintainers; these call nothing in AWS
   validate [dir]  Check a directory of content files without contacting anything (default: config/demo):
                   organisation, limits, rules, use-case cards and, for demo content, its people and seed plan.
   release         Build a release CANDIDATE from a clean tree (bundles, templates, SBOM, manifest); never publishes.
@@ -84,4 +117,4 @@ Commands
                   Options: --dir <path> [--expect-commit <sha>] [--expect-version X.Y.Z]
   version         Print the CLI version.
 
-None of these commands calls AWS. This CLI never creates long-lived access keys and never modifies DNS.`;
+This CLI never creates long-lived access keys, never modifies DNS and sends nothing to the maintainers.`;

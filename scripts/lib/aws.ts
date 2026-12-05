@@ -2,6 +2,9 @@
 // Thin AWS client factory. Uses the standard credential chain (SSO profiles supported);
 // never accepts or stores static keys.
 import { CloudFormationClient, DescribeStacksCommand } from '@aws-sdk/client-cloudformation';
+import { CognitoIdentityProviderClient } from '@aws-sdk/client-cognito-identity-provider';
+import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import { S3Client } from '@aws-sdk/client-s3';
 import { LambdaClient, InvokeCommand } from '@aws-sdk/client-lambda';
 import { STSClient, GetCallerIdentityCommand } from '@aws-sdk/client-sts';
 import { fromNodeProviderChain } from '@aws-sdk/credential-providers';
@@ -19,12 +22,16 @@ export interface AwsClients {
   sts: Sendable;
   cfn: Sendable;
   lambda: Sendable;
+  /** Used only by `ac uninstall --delete-data`, to remove what an uninstall otherwise keeps. */
+  dynamodb: Sendable;
+  s3: Sendable;
+  cognito: Sendable;
 }
 
 export function createAwsClients(region: string, profile?: string): AwsClients {
   const credentials = fromNodeProviderChain(profile ? { profile } : {});
   const cfg = { region, credentials };
-  return { region, sts: new STSClient(cfg), cfn: new CloudFormationClient(cfg), lambda: new LambdaClient(cfg) };
+  return { region, sts: new STSClient(cfg), cfn: new CloudFormationClient(cfg), lambda: new LambdaClient(cfg), dynamodb: new DynamoDBClient(cfg), s3: new S3Client(cfg), cognito: new CognitoIdentityProviderClient(cfg) };
 }
 
 export interface CallerIdentity {
@@ -41,7 +48,7 @@ export async function callerIdentity(aws: Pick<AwsClients, 'sts'>): Promise<Call
 /** Refuses root account credentials (never require root). */
 export function assertNotRoot(id: CallerIdentity): void {
   if (/^arn:aws[a-z-]*:iam::\d{12}:root$/.test(id.arn)) {
-    throw new CliError('Refusing to run with AWS account root credentials. Use an IAM Identity Center (SSO) or IAM role session with installer permissions.');
+    throw new CliError('Refusing to run with AWS account root credentials. Sign in as an administrator through IAM Identity Center (SSO) or an IAM role instead.');
   }
 }
 
@@ -81,7 +88,7 @@ export const outputOrThrow = (outputs: Record<string, string>, key: keyof typeof
   return v;
 };
 
-/** Invokes the operator-only ops Lambda (requires lambda:InvokeFunction on that function). */
+/** Invokes the installation's ops function (requires lambda:InvokeFunction on it, which the AWS account's administrators have). */
 export async function invokeOps<T = Record<string, unknown>>(aws: Pick<AwsClients, 'lambda'>, installation: string, payload: OpsAction): Promise<T> {
   const r = await aws.lambda.send(new InvokeCommand({ FunctionName: opsFunctionName(installation), InvocationType: 'RequestResponse', Payload: new TextEncoder().encode(JSON.stringify(payload)) }));
   const text = r.Payload ? new TextDecoder().decode(r.Payload) : '';
