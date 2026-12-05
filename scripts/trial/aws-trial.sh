@@ -126,6 +126,7 @@ step_preflight() {
 
 step_plan() {
   head1 "The plan, changing nothing (--dry-run)"
+  say "  The first run fetches the project's dependencies, which takes a few minutes and prints nothing here."
   acp install --admin-email "$ADMIN" --dry-run > "$STATE/plan.log" 2>&1
   expect plan.exit "install --dry-run finishes without an error" "0" "$?"
   grep -q "nothing was changed" "$STATE/plan.log" && record plan.says PASS "It says nothing was changed" || record plan.says FAIL "It says nothing was changed" "see $STATE/plan.log"
@@ -168,7 +169,7 @@ step_checks() {
   # A stranger tries to register. This must be refused.
   local stranger="trial-stranger-$$@example.com" signup
   signup="$(awsx cognito-idp sign-up --client-id "$client" --username "$stranger" --password "Trial-Stranger-$$-Aa1" 2>&1)"
-  if printf '%s' "$signup" | grep -q "NotAuthorizedException"; then
+  if printf '%s' "$signup" | grep -q "NotAuthorizedException" && ! printf '%s' "$signup" | grep -q "SECRET_HASH"; then
     record check.no-signup PASS "A stranger cannot register themselves" "refused by the sign-in service"
   else
     record check.no-signup FAIL "A stranger cannot register themselves" "$signup"
