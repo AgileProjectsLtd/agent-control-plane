@@ -138,12 +138,29 @@ export const COST_NOTES = [
   'The maintainers charge nothing and receive nothing: no licence fee, no usage data.',
 ];
 
+/** The installation's choices as CDK context: what the app in infra/cdk needs before it will build its stacks. */
+export function cdkContextArgs(input: { name: string; options: InstallOptions }): string[] {
+  const args = ['-c', `installationName=${input.name}`];
+  for (const key of INSTALL_OPTION_KEYS) if (input.options[key]) args.push('-c', `${key}=${input.options[key]}`);
+  return args;
+}
+
 /** `pnpm --filter @acp/infra-cdk exec cdk deploy --all` with the installation's choices as context. */
 export function cdkDeployArgs(input: { name: string; options: InstallOptions; profile?: string }): string[] {
-  const args = ['--filter', '@acp/infra-cdk', 'exec', 'cdk', 'deploy', '--all', '-c', `installationName=${input.name}`];
-  for (const key of INSTALL_OPTION_KEYS) if (input.options[key]) args.push('-c', `${key}=${input.options[key]}`);
+  const args = ['--filter', '@acp/infra-cdk', 'exec', 'cdk', 'deploy', '--all', ...cdkContextArgs(input)];
   // The plan and its IAM changes were shown and confirmed above; cdk does not ask a second time.
   args.push('--require-approval', 'never');
+  if (input.profile) args.push('--profile', input.profile);
+  return args;
+}
+
+/**
+ * `cdk bootstrap` for one account and region. cdk runs the app in infra/cdk even when the environment is named,
+ * so it is given the same choices as the deploy (the app refuses to build without an administrator's address),
+ * and it runs after the build, because the app reads the built functions and console.
+ */
+export function cdkBootstrapArgs(input: { account: string; region: string; name: string; options: InstallOptions; profile?: string }): string[] {
+  const args = ['--filter', '@acp/infra-cdk', 'exec', 'cdk', 'bootstrap', `aws://${input.account}/${input.region}`, ...cdkContextArgs(input)];
   if (input.profile) args.push('--profile', input.profile);
   return args;
 }
@@ -225,17 +242,18 @@ export async function install(deps: Deps, p: ParsedCommand, mode: 'install' | 'u
   }
   if (!(await confirm(io, `\nGo ahead in account ${pf.account}, region ${region}?`, p.common.yes))) throw new CliError(`${mode} cancelled; nothing was changed`, 2);
 
+  let bootstrap = false;
   if (!pf.bootstrapped) {
-    const allowed = p.values.bootstrap === true || (!p.common.yes && (await confirm(io, 'Prepare this account and region for CDK now (creates the CDKToolkit stack: a bucket and a few roles)?', false)));
-    if (!allowed) throw new CliError(`This account and region are not prepared for CDK. Run again with --bootstrap to allow "cdk bootstrap aws://${pf.account}/${region}".`);
-    io.log('\nPreparing the account for CDK…');
-    const args = ['--filter', '@acp/infra-cdk', 'exec', 'cdk', 'bootstrap', `aws://${pf.account}/${region}`];
-    if (p.common.profile) args.push('--profile', p.common.profile);
-    await run(deps, args, region, 'cdk bootstrap failed; nothing else was changed');
+    bootstrap = p.values.bootstrap === true || (!p.common.yes && (await confirm(io, 'Prepare this account and region for CDK now (creates the CDKToolkit stack: a bucket and a few roles)?', false)));
+    if (!bootstrap) throw new CliError(`This account and region are not prepared for CDK. Run again with --bootstrap to allow "cdk bootstrap aws://${pf.account}/${region}".`);
   }
   if (p.values['skip-build'] !== true) {
     io.log('\nBuilding…');
     for (const args of [['run', 'build:lambdas'], ['--filter', '@acp/console', 'build']]) await run(deps, args, region, `build failed: pnpm ${args.join(' ')}`);
+  }
+  if (bootstrap) {
+    io.log('\nPreparing the account for CDK…');
+    await run(deps, cdkBootstrapArgs({ account: pf.account, region, name, options, profile: p.common.profile }), region, 'cdk bootstrap failed; nothing else was changed in your AWS account');
   }
   io.log('\nDeploying (this takes several minutes; CloudFront is the slow part)…');
   await run(deps, cdkDeployArgs({ name, options, profile: p.common.profile }), region, 'cdk deploy failed. CloudFormation rolls a failed stack back and no data is deleted. Fix what it reported and run the same command again.');

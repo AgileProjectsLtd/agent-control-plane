@@ -250,8 +250,13 @@ describe('install', () => {
     const args = ['install', '--admin-email', 'a@example.org', '--region', 'eu-west-1'];
     const flagged = fake({ answers: ['y'] });
     expect(await main([...args, '--bootstrap'], flagged.deps)).toBe(0);
-    expect(execOf(flagged, 'bootstrap')!.args).toContain(`aws://${ACCOUNT}/eu-west-1`);
-    expect(flagged.io.execs.map((e) => e.args.includes('bootstrap')).indexOf(true)).toBe(0);
+    const bootstrap = execOf(flagged, 'bootstrap')!;
+    expect(bootstrap.args).toContain(`aws://${ACCOUNT}/eu-west-1`);
+    // cdk runs the app for a bootstrap too, and the app refuses to build without the administrator's address
+    // (found on the first real install): it gets the same choices as the deploy, and runs after the build.
+    expect(contextOf(bootstrap.args)).toEqual(contextOf(execOf(flagged, 'deploy')!.args));
+    expect(contextOf(bootstrap.args)).toMatchObject({ installationName: 'acp', adminEmail: 'a@example.org' });
+    expect(flagged.io.execs.map((e) => e.args.find((a) => ['build:lambdas', 'build', 'deploy', 'bootstrap'].includes(a)))).toEqual(['build:lambdas', 'build', 'bootstrap', 'deploy']);
 
     const agreed = fake({ answers: ['y', 'y'] });
     expect(await main(args, agreed.deps)).toBe(0);
