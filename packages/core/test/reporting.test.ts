@@ -10,35 +10,35 @@ import { assessed, benefitBody, live, ok, organisation, pathOf, refused, registe
 const AUD = 1_000_000;
 
 /**
- * Riverbend Health on 2 December 2026.
+ * Wattlebrook Veterinary Group on 2 December 2026.
  *
  * Use cases (business unit, provider, kind, risk):
- *   ward-notes      nursing, Microsoft, assistant, high, health data: approved and live
+ *   visit-notes      operations, Microsoft, assistant, high, health data: approved and live
  *   roster-helper   whole organisation, Example Provider, agent, low: in use without approval, now paused
- *   public-chatbot  nursing, Chat Example, public tool, medium, personal data, no owner: in use without approval
+ *   public-chatbot  operations, Chat Example, public tool, medium, personal data, no owner: in use without approval
  *   idea-one        whole organisation, Microsoft, built for us, low: an idea, last confirmed in May
  *   pending-one     whole organisation, Example Provider, embedded feature, critical: assessed, waiting for approval
  *   old-tool        whole organisation, Old Vendor, assistant: retired, with one month of figures
  *
  * Recorded months (uses, people, cost in AUD):
- *   ward-notes      2026-06: 999, -, 999   2026-10: 100, 20, 300   2026-11: 200, 25, 400   2026-12: 50, 30, 250
+ *   visit-notes      2026-06: 999, -, 999   2026-10: 100, 20, 300   2026-11: 200, 25, 400   2026-12: 50, 30, 250
  *   roster-helper   2026-11: 1000, -, 100  2026-12: 10, -, 900
  *   old-tool        2026-08: 5, 2, 50
  *
  * Benefits (period start, AUD):
- *   ward-notes      2026-11 avoided cost 2,000 validated; 2026-10 40 hours released, converted to 500 by Finance;
+ *   visit-notes      2026-11 avoided cost 2,000 validated; 2026-10 40 hours released, converted to 500 by Finance;
  *                   2026-11 avoided cost 100 validated and realised; 2026-05 avoided cost 9,999 validated
  *   roster-helper   2026-12 avoided cost 750 claimed; 2026-11 avoided cost 333 rejected
  *
- * Limits: organisation 5,000 a month; each use case 500 unless it has its own; ward-notes 1,000.
+ * Limits: organisation 5,000 a month; each use case 500 unless it has its own; visit-notes 1,000.
  */
-async function riverbend(): Promise<Org> {
+async function wattlebrook(): Promise<Org> {
   const org = await organisation();
-  ok(await org.as('admin').put('/api/v1/organisation', { businessUnits: [{ id: 'whole-organisation', name: 'Whole organisation' }, { id: 'nursing', name: 'Nursing' }] }));
-  await live(org, { name: 'Ward notes', businessUnitId: 'nursing', provider: 'Microsoft', type: 'assistant', risk: 'high', dataCategories: ['health'] });
+  ok(await org.as('admin').put('/api/v1/organisation', { businessUnits: [{ id: 'whole-organisation', name: 'Whole organisation' }, { id: 'operations', name: 'Operations' }] }));
+  await live(org, { name: 'Visit notes', businessUnitId: 'operations', provider: 'Microsoft', type: 'assistant', risk: 'high', dataCategories: ['health'] });
   await register(org, { name: 'Roster helper', provider: 'Example Provider', type: 'agent', risk: 'low', ownerEmail: 'other-owner@example.org' }, { alreadyInUse: true });
   ok(await org.as('cto').post(pathOf('roster-helper', '/pause'), { reason: 'Rostering rules under review' }));
-  await register(org, { name: 'Public chatbot', businessUnitId: 'nursing', provider: 'Chat Example', type: 'public_tool', risk: 'medium', dataCategories: ['personal'], ownerEmail: undefined, ownerName: undefined }, { alreadyInUse: true });
+  await register(org, { name: 'Public chatbot', businessUnitId: 'operations', provider: 'Chat Example', type: 'public_tool', risk: 'medium', dataCategories: ['personal'], ownerEmail: undefined, ownerName: undefined }, { alreadyInUse: true });
   await register(org, { name: 'Idea one', provider: 'Microsoft', type: 'custom_solution', risk: 'low' });
   const idea = (await org.ctx.store.get('registry', 'USECASE#idea-one', 'META'))!;
   await org.ctx.store.put('registry', { ...idea, lastReviewedAt: '2026-05-01T00:00:00.000Z' });
@@ -47,10 +47,10 @@ async function riverbend(): Promise<Org> {
   await register(org, { name: 'Old tool', provider: 'Old Vendor', type: 'assistant' }, { alreadyInUse: true });
 
   const month = (id: string, m: string, uses: number, activeUsers: number | null, cost: number) => org.as('cfo').put(pathOf(id, `/activity/${m}`), { uses, activeUsers, costMicros: cost * AUD }).then((r) => ok(r));
-  await month('ward-notes', '2026-06', 999, null, 999);
-  await month('ward-notes', '2026-10', 100, 20, 300);
-  await month('ward-notes', '2026-11', 200, 25, 400);
-  await month('ward-notes', '2026-12', 50, 30, 250);
+  await month('visit-notes', '2026-06', 999, null, 999);
+  await month('visit-notes', '2026-10', 100, 20, 300);
+  await month('visit-notes', '2026-11', 200, 25, 400);
+  await month('visit-notes', '2026-12', 50, 30, 250);
   await month('roster-helper', '2026-11', 1000, null, 100);
   await month('roster-helper', '2026-12', 10, null, 900);
   await month('old-tool', '2026-08', 5, 2, 50);
@@ -58,16 +58,16 @@ async function riverbend(): Promise<Org> {
 
   const claim = async (who: string, id: string, ref: string, extra: Record<string, unknown>) => ok(await org.as(who).post(pathOf(id, '/benefits'), benefitBody(ref, extra)), 201).benefitId as string;
   const validate = async (benefitId: string, body: Record<string, unknown> = { decision: 'approve' }) => ok(await org.as('cfo').post(`/api/v1/benefits/${benefitId}/validate`, body));
-  await validate(await claim('owner', 'ward-notes', 'wn-nov', { quantity: 10, unitValueMicros: 200 * AUD }));
-  await validate(await claim('owner', 'ward-notes', 'wn-hours', { type: 'capacity_released', periodStart: '2026-10-01', periodEnd: '2026-10-31', quantity: 40, unit: 'hours', unitValueMicros: null }), { decision: 'approve', convertedAmountMicros: 500 * AUD });
-  const realised = await claim('owner', 'ward-notes', 'wn-realised', { quantity: 1, unitValueMicros: 100 * AUD });
+  await validate(await claim('owner', 'visit-notes', 'wn-nov', { quantity: 10, unitValueMicros: 200 * AUD }));
+  await validate(await claim('owner', 'visit-notes', 'wn-hours', { type: 'capacity_released', periodStart: '2026-10-01', periodEnd: '2026-10-31', quantity: 40, unit: 'hours', unitValueMicros: null }), { decision: 'approve', convertedAmountMicros: 500 * AUD });
+  const realised = await claim('owner', 'visit-notes', 'wn-realised', { quantity: 1, unitValueMicros: 100 * AUD });
   await validate(realised);
   ok(await org.as('cfo').post(`/api/v1/benefits/${realised}/realise`, {}));
-  await validate(await claim('owner', 'ward-notes', 'wn-may', { periodStart: '2026-05-01', periodEnd: '2026-05-31', quantity: 1, unitValueMicros: 9_999 * AUD }));
+  await validate(await claim('owner', 'visit-notes', 'wn-may', { periodStart: '2026-05-01', periodEnd: '2026-05-31', quantity: 1, unitValueMicros: 9_999 * AUD }));
   await claim('other-owner', 'roster-helper', 'rh-dec', { periodStart: '2026-12-01', periodEnd: '2026-12-31', quantity: 1, unitValueMicros: 750 * AUD });
   await validate(await claim('other-owner', 'roster-helper', 'rh-rejected', { quantity: 1, unitValueMicros: 333 * AUD }), { decision: 'reject', comment: 'No evidence' });
 
-  ok(await org.as('cfo').put('/api/v1/budgets', { organisationMonthlyLimitMicros: 5_000 * AUD, defaultUseCaseMonthlyLimitMicros: 500 * AUD, useCases: [{ useCaseId: 'ward-notes', monthlyLimitMicros: 1_000 * AUD }] }));
+  ok(await org.as('cfo').put('/api/v1/budgets', { organisationMonthlyLimitMicros: 5_000 * AUD, defaultUseCaseMonthlyLimitMicros: 500 * AUD, useCases: [{ useCaseId: 'visit-notes', monthlyLimitMicros: 1_000 * AUD }] }));
   return org;
 }
 
@@ -87,7 +87,7 @@ describe('the executive views', () => {
   let org: Org;
   const view = async (role: string, query = ''): Promise<DashboardResponse> => ok(await org.as(role).get(`/api/v1/dashboards/${role}${query}`));
   beforeAll(async () => {
-    org = await riverbend();
+    org = await wattlebrook();
   });
 
   it('every view says what it covers and what its figures are based on', async () => {
@@ -105,7 +105,7 @@ describe('the executive views', () => {
     expect(kpis(d)).toEqual({ 'Use cases': 5, Live: 2, 'People using AI': 32, 'AI cost': 2_000 * AUD, 'Validated benefit': 2_600 * AUD });
     expect(widget(d, 'People using AI').values![0]!.note).toBe('reported for 2 use cases; a person using two counts twice');
     expect(widget(d, 'AI cost').values![0]!.note).toBe('as recorded; not reconciled to a provider bill');
-    expect(table(d, 'Use cases by business unit')).toEqual([['Whole organisation', 3], ['Nursing', 2]]);
+    expect(table(d, 'Use cases by business unit')).toEqual([['Whole organisation', 3], ['Operations', 2]]);
     expect(table(d, 'Cost and validated benefit by month')).toEqual([
       ['2026-08', 50 * AUD, null],
       ['2026-10', 300 * AUD, 500 * AUD],
@@ -114,7 +114,7 @@ describe('the executive views', () => {
     ]);
     expect(table(d, 'Cost and value by use case')).toEqual([
       ['Roster helper', 1_000 * AUD, 1010, 750 * AUD, null],
-      ['Ward notes', 950 * AUD, 350, 0, 2_600 * AUD],
+      ['Visit notes', 950 * AUD, 350, 0, 2_600 * AUD],
       ['Old tool', 50 * AUD, 5, 0, null],
       ['Idea one', 0, 0, 0, null],
       ['Pending one', 0, 0, 0, null],
@@ -122,7 +122,7 @@ describe('the executive views', () => {
     ]);
     expect(widget(d, 'AI cost').alternativeText).toBe('AI cost: A$2,000.00');
     expect(widget(d, 'Use cases').alternativeText).toBe('Use cases: 5');
-    expect(widget(d, 'Use cases by business unit').alternativeText).toBe('Use cases by business unit: Whole organisation — Use cases: 3 | Nursing — Use cases: 2');
+    expect(widget(d, 'Use cases by business unit').alternativeText).toBe('Use cases by business unit: Whole organisation — Use cases: 3 | Operations — Use cases: 2');
     expect(widget(d, 'Cost and validated benefit by month').alternativeText).toContain('2026-08 — AI cost: A$50.00; Validated benefit: N/A | 2026-10 — AI cost: A$300.00; Validated benefit: A$500.00');
   });
 
@@ -132,15 +132,15 @@ describe('the executive views', () => {
     expect(kpis(d)).toEqual({ 'AI cost': 2_000 * AUD, 'Budget used this month': 23, 'Over budget this month': 1, 'Validated benefit': 2_600 * AUD, 'Net benefit': 600 * AUD });
     expect(table(d, 'AI cost by month')).toEqual([['2026-08', 50 * AUD], ['2026-10', 300 * AUD], ['2026-11', 500 * AUD], ['2026-12', 1_150 * AUD]]);
     expect(table(d, 'AI cost by provider')).toEqual([['Example Provider', 1_000 * AUD], ['Microsoft', 950 * AUD], ['Old Vendor', 50 * AUD], ['Chat Example', 0]]);
-    // roster-helper: 900 of the default 500. ward-notes: 250 of its own 1,000.
-    expect(table(d, 'Budget used this month by use case')).toEqual([['Roster helper', 180], ['Ward notes', 25], ['Idea one', 0], ['Pending one', 0], ['Public chatbot', 0]]);
-    // ward-notes return: (2,600 − 950) / 950 = 173.68%.
+    // roster-helper: 900 of the default 500. visit-notes: 250 of its own 1,000.
+    expect(table(d, 'Budget used this month by use case')).toEqual([['Roster helper', 180], ['Visit notes', 25], ['Idea one', 0], ['Pending one', 0], ['Public chatbot', 0]]);
+    // visit-notes return: (2,600 − 950) / 950 = 173.68%.
     expect(table(d, 'Benefits by use case')).toEqual([
       ['Roster helper', 750 * AUD, null, null, null],
       ['Idea one', 0, null, null, null],
       ['Pending one', 0, null, null, null],
       ['Public chatbot', 0, null, null, null],
-      ['Ward notes', 0, 2_600 * AUD, 100 * AUD, 173.68],
+      ['Visit notes', 0, 2_600 * AUD, 100 * AUD, 173.68],
     ]);
     expect(widget(d, 'Budget used this month').alternativeText).toBe('Budget used this month: 23%');
     expect(widget(d, 'Net benefit').alternativeText).toBe('Net benefit: A$600.00');
@@ -165,7 +165,7 @@ describe('the executive views', () => {
     // Cost per use: 1,000 / 1010 and 950 / 350, in millionths of a dollar.
     expect(table(d, 'Usage and cost by use case')).toEqual([
       ['Roster helper', 1010, null, 1_000 * AUD, 990_099],
-      ['Ward notes', 350, 30, 950 * AUD, 2_714_286],
+      ['Visit notes', 350, 30, 950 * AUD, 2_714_286],
       ['Old tool', 5, 2, 50 * AUD, 10 * AUD],
       ['Idea one', 0, null, 0, null],
       ['Pending one', 0, null, 0, null],
@@ -179,7 +179,7 @@ describe('the executive views', () => {
     expect(kpis(d)).toEqual({ 'Live without approval': 2, 'Awaiting approval': 1, 'Flagged by a rule': 2, 'Without a named owner': 1, 'Due for review': 1 });
     expect(table(d, 'Use cases by risk')).toEqual([['Low', 2], ['Critical', 1], ['High', 1], ['Medium', 1]]);
     //                                              registered, high or critical, about people, in use unapproved, flagged
-    expect(table(d, 'Oversight by business unit')).toEqual([['Whole organisation', 3, 1, 0, 1, 1], ['Nursing', 2, 1, 2, 1, 1]]);
+    expect(table(d, 'Oversight by business unit')).toEqual([['Whole organisation', 3, 1, 0, 1, 1], ['Operations', 2, 1, 2, 1, 1]]);
   });
 
   it('covers the months each period names; budget figures are always for the current month', async () => {
@@ -196,7 +196,7 @@ describe('the executive views', () => {
       expect(d.period, preset).toEqual({ from: e.from, to: e.to, preset });
       const money = (n: number | null) => (n === null ? null : n * AUD);
       expect(kpis(d), preset).toEqual({ 'AI cost': money(e.cost), 'Budget used this month': 23, 'Over budget this month': 1, 'Validated benefit': money(e.validated), 'Net benefit': money(e.net) });
-      expect(table(d, 'Budget used this month by use case').slice(0, 2), preset).toEqual([['Roster helper', 180], ['Ward notes', 25]]);
+      expect(table(d, 'Budget used this month by use case').slice(0, 2), preset).toEqual([['Roster helper', 180], ['Visit notes', 25]]);
     }
     expect(refused(await org.as('cfo').get('/api/v1/dashboards/cfo?period=forever'), 422, 'validation_failed').message).toBe('period must be one of this_month, last_month, last_3_months, last_6_months, last_12_months, year_to_date');
     refused(await org.as('cfo').get('/api/v1/dashboards/cfo?period=2026-11'), 422, 'validation_failed');
@@ -229,9 +229,9 @@ describe('the executive views', () => {
       const d = ok(await metric('ai_cost?groupBy=use_case&period=this_month'));
       expect(d.period).toEqual({ from: '2026-12', to: '2026-12', preset: 'this_month' });
       expect(d.total.value).toBe(1_150 * AUD);
-      expect(d.series.slice(0, 2).map((s: { key: string; label: string; values: Array<{ value: number }> }) => [s.key, s.label, s.values[0]!.value])).toEqual([['roster-helper', 'Roster helper', 900 * AUD], ['ward-notes', 'Ward notes', 250 * AUD]]);
+      expect(d.series.slice(0, 2).map((s: { key: string; label: string; values: Array<{ value: number }> }) => [s.key, s.label, s.values[0]!.value])).toEqual([['roster-helper', 'Roster helper', 900 * AUD], ['visit-notes', 'Visit notes', 250 * AUD]]);
       const byUnit = ok(await metric('uses?groupBy=business_unit&period=last_month'));
-      expect(byUnit.series.map((s: { label: string; values: Array<{ value: number }> }) => [s.label, s.values[0]!.value])).toEqual([['Whole organisation', 1000], ['Nursing', 200]]);
+      expect(byUnit.series.map((s: { label: string; values: Array<{ value: number }> }) => [s.label, s.values[0]!.value])).toEqual([['Whole organisation', 1000], ['Operations', 200]]);
       const risk = ok(await metric('registered_use_cases'));
       expect(risk.groupBy).toBe('business_unit');
       expect(risk.total.value).toBe(5);
@@ -270,7 +270,7 @@ describe('the executive views', () => {
       ]);
       expect(lines).toContain('cfo,AI cost by month,2026-11,ai_cost,500000000,money,AUD,2026-07,2026-12');
       expect(lines).toContain('cfo,Benefits by use case,Roster helper,validated_benefit,N/A,money,AUD,2026-07,2026-12');
-      expect(lines).toContain('cfo,Benefits by use case,Ward notes,return_on_cost,173.68,percent,,2026-07,2026-12');
+      expect(lines).toContain('cfo,Benefits by use case,Visit notes,return_on_cost,173.68,percent,,2026-07,2026-12');
       expect(lines).toContain('cfo,Benefits by use case,Idea one,claimed_benefit,0,money,AUD,2026-07,2026-12');
       // One line per figure: 5 KPIs, 4 months, 4 providers shown, 5 budgets, 5 use cases × 4 benefit figures.
       const d = await view('cfo');

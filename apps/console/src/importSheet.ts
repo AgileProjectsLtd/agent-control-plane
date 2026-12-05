@@ -55,7 +55,7 @@ export const TEMPLATE_COLUMNS: ReadonlyArray<{ key: SheetColumn; heading: string
   { key: 'businessUnit', heading: 'Business unit', accepts: 'The part of the organisation that uses it. Left empty, it goes under “Whole organisation”, or under your only business unit.', required: false },
   { key: 'ownerName', heading: 'Owner', accepts: 'Optional. The person who answers for it.', required: false },
   { key: 'ownerEmail', heading: 'Owner email', accepts: 'Optional. That person’s email address.', required: false },
-  { key: 'usedBy', heading: 'Who uses it', accepts: 'Optional. For example: about 40 nurses on the surgical wards.', required: false },
+  { key: 'usedBy', heading: 'Who uses it', accepts: 'Optional. For example: about 40 people in customer service.', required: false },
   { key: 'purpose', heading: 'What it is for', accepts: 'One or two sentences.', required: true },
   { key: 'dataCategories', heading: 'Information it handles', accepts: `Optional. Any of: ${DATA_WORDS.join('; ')}. Put a semicolon between them.`, required: false },
   { key: 'risk', heading: 'Risk', accepts: `How much could go wrong: ${or(RISK_WORDS)}.`, required: true },
@@ -418,7 +418,7 @@ const EXAMPLES: Array<Partial<Record<SheetColumn, string>>> = [
     dataCategories: `${DATA_LABEL.internal}; ${DATA_LABEL.personal}`,
     risk: RISK_LABEL.low,
     inUse: 'Yes',
-    limitations: 'Not for meetings about a named patient, resident or student.',
+    limitations: 'Not for meetings about a named person.',
     notes: 'Delete the two example rows, or leave them: rows whose name starts with “Example:” are not imported.',
   },
   {

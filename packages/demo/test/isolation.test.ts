@@ -18,11 +18,11 @@ describe('visitor isolation', () => {
     await a.start('cto');
     await b.start('cto');
 
-    const created = await a.post('/api/v1/use-cases', { card: { name: 'Visitor A experiment', type: 'assistant', provider: 'Example vendor', businessUnitId: 'pathology', risk: 'low', purpose: 'Trying the register.', dataCategories: ['internal'] } });
+    const created = await a.post('/api/v1/use-cases', { card: { name: 'Visitor A experiment', type: 'assistant', provider: 'Example vendor', businessUnitId: 'laboratory', risk: 'low', purpose: 'Trying the register.', dataCategories: ['internal'] } });
     expect(created.status).toBe(201);
     expect((await a.post('/api/v1/use-cases/rostering-suggestions/pause', { reason: 'Checking something' })).status).toBe(200);
     await a.put('/demo/v1/session/role', { role: 'administrator' });
-    expect((await a.put('/api/v1/organisation', { name: 'Riverbend Health (edited by A)' })).status).toBe(200);
+    expect((await a.put('/api/v1/organisation', { name: 'Wattlebrook Veterinary Group (edited by A)' })).status).toBe(200);
 
     const listA = (await a.get('/api/v1/use-cases')).body.data;
     const listB = (await b.get('/api/v1/use-cases')).body.data;
@@ -31,8 +31,8 @@ describe('visitor isolation', () => {
     expect(listB.find((u: { useCaseId: string }) => u.useCaseId === 'rostering-suggestions').state).toBe('live');
     expect((await b.get('/api/v1/use-cases/visitor-a-experiment')).status).toBe(404);
     expect((await b.get('/api/v1/audit?limit=200')).body.data.some((e: { useCaseId?: string }) => e.useCaseId === 'visitor-a-experiment')).toBe(false);
-    expect((await b.get('/api/v1/me')).body.data.workspace.name).toBe('Riverbend Health');
-    expect((await a.get('/api/v1/me')).body.data.workspace.name).toBe('Riverbend Health (edited by A)');
+    expect((await b.get('/api/v1/me')).body.data.workspace.name).toBe('Wattlebrook Veterinary Group');
+    expect((await a.get('/api/v1/me')).body.data.workspace.name).toBe('Wattlebrook Veterinary Group (edited by A)');
 
     // A third visitor, arriving later, still gets the untouched workspace.
     const c = browser(app);

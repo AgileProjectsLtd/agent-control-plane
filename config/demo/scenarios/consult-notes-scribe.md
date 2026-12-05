@@ -1,9 +1,9 @@
 ---
 kind: ScenarioProfile
 schemaVersion: 1
-id: clinical-notes-scribe
-useCaseId: clinical-notes-scribe
-description: "Made-up monthly figures for the fictional use case “Clinical notes scribe”."
+id: consult-notes-scribe
+useCaseId: consult-notes-scribe
+description: "Made-up monthly figures for the fictional use case “Consult notes scribe”."
 seed: 4102
 months: 12
 usesPerMonth: [5200, 6400]

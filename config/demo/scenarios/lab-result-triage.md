@@ -1,9 +1,9 @@
 ---
 kind: ScenarioProfile
 schemaVersion: 1
-id: pathology-result-triage
-useCaseId: pathology-result-triage
-description: "Made-up monthly figures for the fictional use case “Pathology result triage”."
+id: lab-result-triage
+useCaseId: lab-result-triage
+description: "Made-up monthly figures for the fictional use case “Lab result triage”."
 seed: 4106
 months: 8
 usesPerMonth: [21000, 26000]

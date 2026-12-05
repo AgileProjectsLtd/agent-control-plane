@@ -61,7 +61,7 @@ const CARD_FIELDS = ['id', 'name', 'type', 'provider', 'product', 'businessUnitI
 /** The console has pages at /use-cases/new and /use-cases/import, so those two words are never the id of a use case. */
 const RESERVED_IDS: ReadonlySet<string> = new Set(['new', 'import']);
 
-/** A register id from a name: "Copilot for ward notes" becomes `copilot-for-ward-notes`. */
+/** A register id from a name: "Copilot for visit notes" becomes `copilot-for-visit-notes`. */
 export function slugFor(name: string): string {
   // Accents are dropped ("Résumé" → "resume"), not turned into separators.
   const slug = name.toLowerCase().normalize('NFKD').replace(/\p{M}+/gu, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48).replace(/-+$/, '');

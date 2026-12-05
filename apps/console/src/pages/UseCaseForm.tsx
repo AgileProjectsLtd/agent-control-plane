@@ -16,7 +16,7 @@ import { BENEFIT_LABEL, DATA_HELP, DATA_LABEL, RISK_HELP, RISK_LABEL } from '../
 
 const TYPE_HELP: Record<UseCaseType, string> = {
   assistant: 'An assistant the organisation pays for, such as Microsoft 365 Copilot, ChatGPT Enterprise or Gemini.',
-  embedded_feature: 'AI inside a system you already use, such as summaries in a patient-record, HR or finance system.',
+  embedded_feature: 'AI inside a system you already use, such as summaries in a customer-record, HR or finance system.',
   agent: 'Software that takes steps by itself without a person approving each one.',
   custom_solution: 'Something your own team or a supplier built for you.',
   public_tool: 'A free or personal AI tool that staff use on the web, not provided by the organisation.',
@@ -248,7 +248,7 @@ function UseCaseFormBody({ existing: loaded }: { existing?: UseCaseDetail }) {
                 ))}
               </select>
             </Field>
-            {text('usedBy', { hint: 'Optional. For example: about 40 nurses on the surgical wards.' })}
+            {text('usedBy', { hint: 'Optional. For example: about 40 people in customer service.' })}
           </div>
           <div className="use-case-form__grid">
             {text('ownerName', { hint: 'The person who answers for it: usually a manager in the business, not IT.', autoComplete: 'off' })}
@@ -295,7 +295,7 @@ function UseCaseFormBody({ existing: loaded }: { existing?: UseCaseDetail }) {
               ))}
             </div>
           </fieldset>
-          {area('limitations', { hint: 'Optional. For example: not for clinical decisions; a person always checks the result before it is sent.' })}
+          {area('limitations', { hint: 'Optional. For example: not for decisions about a person; someone always checks the result before it is sent.' })}
         </Section>
 
         <Section title="Value and records">

@@ -6,10 +6,10 @@ name: "Free online translation"
 type: public_tool
 provider: "LinguaQuick"
 product: "LinguaQuick web translator"
-businessUnitId: aged-care
+businessUnitId: clinics
 risk: medium
-purpose: "Translate notices and menus for residents and families who read a language other than English."
-usedBy: "Lifestyle coordinators at the aged-care homes"
+purpose: "Translate notices and care sheets for clients who read a language other than English."
+usedBy: "Reception staff at the clinics"
 dataCategories: [public, internal]
 limitations: "A free website. Translations are not checked by an interpreter."
 tags: [demo, fictional]

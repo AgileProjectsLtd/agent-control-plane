@@ -10,7 +10,7 @@ const organisation = () => frontMatterOf('config/demo/organisation.md');
 const budgets = () => frontMatterOf('config/demo/budgets.md');
 const rules = () => frontMatterOf('config/demo/rules.md');
 const card = () => frontMatterOf('config/demo/use-cases/invoice-matching.md');
-const scenario = () => frontMatterOf('config/demo/scenarios/patient-enquiry-assistant.md');
+const scenario = () => frontMatterOf('config/demo/scenarios/client-enquiry-assistant.md');
 
 describe('docIdFor / kindForDocId', () => {
   it('builds singleton and instance ids', () => {
@@ -179,7 +179,7 @@ describe('validateMarkdown', () => {
   });
 
   it('builds instance doc ids from the document id', () => {
-    expect(validateMarkdown(md(scenario())).document!.docId).toBe('scenario.patient-enquiry-assistant');
+    expect(validateMarkdown(md(scenario())).document!.docId).toBe('scenario.client-enquiry-assistant');
     expect(validateMarkdown(md(card())).document!.docId).toBe('use-case-card.invoice-matching');
   });
 

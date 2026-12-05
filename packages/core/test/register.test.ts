@@ -35,8 +35,8 @@ describe('registering a use case', () => {
 
   it('records something already in use as live and not yet approved', async () => {
     const org = await organisation();
-    const u = await register(org, { name: 'Copilot for ward notes' }, { alreadyInUse: true });
-    expect(u).toMatchObject({ useCaseId: 'copilot-for-ward-notes', state: 'live', approval: 'none' });
+    const u = await register(org, { name: 'Copilot for visit notes' }, { alreadyInUse: true });
+    expect(u).toMatchObject({ useCaseId: 'copilot-for-visit-notes', state: 'live', approval: 'none' });
     expect(u.flags).toEqual([{ ruleId: 'approval_before_live', message: 'In use without an approval recorded here.', exception: false }]);
     expect((await org.audit({ useCaseId: u.useCaseId }))[0]).toMatchObject({ action: 'useCase.register', details: { state: 'live' } });
     refused(await org.as('cto').post('/api/v1/use-cases', { card: card({ name: 'Another' }), alreadyInUse: 'yes' }), 422, 'validation_failed');
@@ -81,9 +81,9 @@ describe('registering a use case', () => {
 
   it('rejects a business unit the organisation does not have', async () => {
     const org = await organisation();
-    const e = refused(await org.as('cto').post('/api/v1/use-cases', { card: card({ businessUnitId: 'radiology' }) }), 422, 'validation_failed');
+    const e = refused(await org.as('cto').post('/api/v1/use-cases', { card: card({ businessUnitId: 'warehouse' }) }), 422, 'validation_failed');
     expect(e.message).toBe('choose a business unit');
-    expect(e.details.issues).toEqual([{ path: '/businessUnitId', message: 'unknown business unit "radiology"', severity: 'error' }]);
+    expect(e.details.issues).toEqual([{ path: '/businessUnitId', message: 'unknown business unit "warehouse"', severity: 'error' }]);
     const none = refused(await org.as('cto').post('/api/v1/use-cases', { card: card({ businessUnitId: undefined }) }), 422, 'validation_failed');
     expect(none.details.issues[0].path).toBe('/businessUnitId');
   });
@@ -119,8 +119,8 @@ describe('registering a use case', () => {
 describe('the card as a document', () => {
   it('exports as Markdown that reads back to the same card and notes', async () => {
     const org = await organisation();
-    const notes = 'Reviewed with the nursing director.\n\n- Night shift only\n- A manager checks every roster';
-    const u = await register(org, { product: 'Example Rostering', usedBy: 'Ward managers', dataCategories: ['internal', 'personal'], tags: ['rostering', 'pilot'], recordUrl: 'https://admin.example.org/apps/roster' }, { notes });
+    const notes = 'Reviewed with the operations director.\n\n- Night shift only\n- A manager checks every roster';
+    const u = await register(org, { product: 'Example Rostering', usedBy: 'Site managers', dataCategories: ['internal', 'personal'], tags: ['rostering', 'pilot'], recordUrl: 'https://admin.example.org/apps/roster' }, { notes });
     const r = await org.as('ceo').get(pathOf(u.useCaseId, '/card'));
     expect(r.status).toBe(200);
     expect(r.body).toBeUndefined(); // a download, not a JSON envelope
@@ -142,7 +142,7 @@ describe('the card as a document', () => {
       ownerEmail: 'owner@example.org',
       risk: 'low',
       purpose: 'Drafts the weekly roster for a manager to check.',
-      usedBy: 'Ward managers',
+      usedBy: 'Site managers',
       dataCategories: ['internal', 'personal'],
       recordUrl: 'https://admin.example.org/apps/roster',
       tags: ['rostering', 'pilot'],
@@ -213,7 +213,7 @@ describe('changing a card', () => {
     const org = await organisation();
     const u = await register(org);
     expect(refused(await org.as('cto').put(pathOf(u.useCaseId), { card: card({ id: 'something-else' }), expectedRevision: 1 }), 422).message).toBe('the id of a use case cannot change');
-    expect(refused(await org.as('cto').put(pathOf(u.useCaseId), { card: card({ businessUnitId: 'radiology' }), expectedRevision: 1 }), 422).details.issues[0].path).toBe('/businessUnitId');
+    expect(refused(await org.as('cto').put(pathOf(u.useCaseId), { card: card({ businessUnitId: 'warehouse' }), expectedRevision: 1 }), 422).details.issues[0].path).toBe('/businessUnitId');
     expect(refused(await org.as('cto').put(pathOf(u.useCaseId), { card: card({ colour: 'blue' }), expectedRevision: 1 }), 422).details.issues[0].message).toBe('unknown field "colour"');
     refused(await org.as('cto').put(pathOf('no-such-use-case'), { card: card(), expectedRevision: 1 }), 404, 'not_found');
     expect((await detail(org, u.useCaseId)).revision).toBe(1);
@@ -242,9 +242,9 @@ describe('changing a card', () => {
 describe('finding use cases', () => {
   async function several() {
     const org = await organisation();
-    ok(await org.as('admin').put('/api/v1/organisation', { businessUnits: [{ id: 'whole-organisation', name: 'Whole organisation' }, { id: 'nursing', name: 'Nursing' }] }));
+    ok(await org.as('admin').put('/api/v1/organisation', { businessUnits: [{ id: 'whole-organisation', name: 'Whole organisation' }, { id: 'operations', name: 'Operations' }] }));
     await register(org, { name: 'Alpha idea', provider: 'Microsoft', product: 'Copilot', risk: 'low' });
-    await assessed(org, { name: 'Bravo assessed', businessUnitId: 'nursing', risk: 'high', ownerEmail: 'other-owner@example.org', ownerName: 'Otto Other' });
+    await assessed(org, { name: 'Bravo assessed', businessUnitId: 'operations', risk: 'high', ownerEmail: 'other-owner@example.org', ownerName: 'Otto Other' });
     tick(org);
     await live(org, { name: 'Charlie live', type: 'agent', provider: 'microsoft' });
     await register(org, { name: 'Delta in use', type: 'public_tool', provider: 'Chat Example', dataCategories: ['personal'], ownerEmail: undefined, ownerName: undefined }, { alreadyInUse: true });
@@ -268,7 +268,7 @@ describe('finding use cases', () => {
     const list = async (q: string) => ids(await org.as('ceo').get(`/api/v1/use-cases?${q}`));
     expect(await list('state=live')).toEqual(['charlie-live', 'delta-in-use']);
     expect(await list('state=assessed')).toEqual(['bravo-assessed', 'echo-pending']);
-    expect(await list('businessUnitId=nursing')).toEqual(['bravo-assessed']);
+    expect(await list('businessUnitId=operations')).toEqual(['bravo-assessed']);
     expect(await list('type=public_tool')).toEqual(['delta-in-use']);
     expect(await list('risk=high')).toEqual(['bravo-assessed']);
     expect(await list('provider=MICROSOFT')).toEqual(['alpha-idea', 'charlie-live']);

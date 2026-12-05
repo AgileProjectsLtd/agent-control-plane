@@ -58,7 +58,7 @@ export const schemas: Record<string, Schema> = {
       technicalContact: { type: 'string', maxLength: 200 },
       risk: enumOf(RISK_LEVELS),
       purpose: text,
-      /** Who uses it, in the organisation's own words, e.g. "Ward nurses on night shift". */
+      /** Who uses it, in the organisation's own words, e.g. "Night-shift supervisors". */
       usedBy: { type: 'string', maxLength: 200 },
       dataCategories: arrayOf(enumOf(DATA_CATEGORIES), DATA_CATEGORIES.length, { uniqueItems: true }),
       limitations: text,

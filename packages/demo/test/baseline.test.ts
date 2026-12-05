@@ -44,9 +44,9 @@ describe('the built demo workspace', () => {
   const flags = (id: string) => uc(id).flags.map((f) => f.ruleId);
 
   it('is one workspace named after the made-up organisation, with its people as members', async () => {
-    expect(w.record).toMatchObject({ name: 'Riverbend Health', status: 'active', createdBy: 'demo-administrator' });
+    expect(w.record).toMatchObject({ name: 'Wattlebrook Veterinary Group', status: 'active', createdBy: 'demo-administrator' });
     const { organisation } = await settingsService.getOrganisation(w.ctx);
-    expect(organisation).toMatchObject({ name: 'Riverbend Health', currency: 'AUD' });
+    expect(organisation).toMatchObject({ name: 'Wattlebrook Veterinary Group', currency: 'AUD' });
     expect(organisation.businessUnits).toEqual(content().organisation.businessUnits);
     const members = await workspaceService.listMembers(w.root, w.record.workspaceId);
     expect(members.map((m) => [m.userId, m.email, m.roles]).sort()).toEqual(content().people.map((p) => [p.userId, p.email, p.roles]).sort());
@@ -71,36 +71,36 @@ describe('the built demo workspace', () => {
     const states = Object.fromEntries([...useCases.values()].map((u) => [u.useCaseId, u.state]));
     expect(states).toEqual({
       'microsoft-365-copilot': 'live',
-      'clinical-notes-scribe': 'live',
+      'consult-notes-scribe': 'live',
       'rostering-suggestions': 'live',
-      'patient-enquiry-assistant': 'live',
+      'client-enquiry-assistant': 'live',
       'invoice-matching': 'live',
       'imaging-worklist-priority': 'live',
-      'pathology-result-triage': 'live',
+      'lab-result-triage': 'live',
       'chatgpt-staff-use': 'live',
       'online-translation': 'live',
-      'falls-risk-alerts': 'paused',
-      'sepsis-early-warning': 'assessed',
-      'ward-supply-forecasting': 'assessed',
+      'anaesthetic-risk-alerts': 'paused',
+      'critical-care-early-warning': 'assessed',
+      'pharmacy-stock-forecasting': 'assessed',
       'discharge-summary-drafts': 'approved',
       'staff-policy-assistant': 'idea',
       'website-chatbot-pilot': 'retired',
     });
-    expect(uc('falls-risk-alerts').pausedReason).toMatch(/^Too many alerts on night shift/);
+    expect(uc('anaesthetic-risk-alerts').pausedReason).toMatch(/^Too many alerts on routine procedures/);
     expect(uc('discharge-summary-drafts')).toMatchObject({ approval: 'approved', approvalCurrent: true });
     expect(uc('staff-policy-assistant').approval).toBe('none');
   });
 
   it('has one use case waiting for approval, signed by IT and still waiting for Compliance and the Chief executive', () => {
     const pending = approvals.filter((a) => a.state === 'pending' && a.kind === 'use_case');
-    expect(pending.map((a) => a.useCaseId)).toEqual(['sepsis-early-warning']);
-    expect(pending[0]).toMatchObject({ requestedBy: 'demo-owner', useCaseName: 'Sepsis early-warning alerts' });
+    expect(pending.map((a) => a.useCaseId)).toEqual(['critical-care-early-warning']);
+    expect(pending[0]).toMatchObject({ requestedBy: 'demo-owner', useCaseName: 'Critical-care early-warning alerts' });
     expect(pending[0]!.signoffs.map((s) => [s.role, s.decision ?? 'waiting', s.by ?? null])).toEqual([
       ['cto', 'approve', 'demo-cto'],
       ['compliance', 'waiting', null],
       ['ceo', 'waiting', null],
     ]);
-    expect(uc('sepsis-early-warning')).toMatchObject({ approval: 'pending', risk: 'critical' });
+    expect(uc('critical-care-early-warning')).toMatchObject({ approval: 'pending', risk: 'critical' });
   });
 
   it('never has anyone sign their own request, and gets Compliance to sign what the rules say it must', () => {
@@ -124,16 +124,16 @@ describe('the built demo workspace', () => {
     expect(uc('chatgpt-staff-use').flags[0]!.exception).toBe(false);
 
     // Registered as already in use and never approved.
-    expect(flags('pathology-result-triage')).toEqual(['approval_before_live']);
-    expect(uc('pathology-result-triage')).toMatchObject({ state: 'live', approval: 'none' });
-    expect(uc('pathology-result-triage').ownerEmail).toBe('daniel.okafor@riverbend.example');
+    expect(flags('lab-result-triage')).toEqual(['approval_before_live']);
+    expect(uc('lab-result-triage')).toMatchObject({ state: 'live', approval: 'none' });
+    expect(uc('lab-result-triage').ownerEmail).toBe('daniel.okafor@wattlebrook.example');
 
     // Nobody owns it.
     expect(flags('online-translation').sort()).toEqual(['approval_before_live', 'owner_required']);
     expect(uc('online-translation').ownerEmail).toBeUndefined();
 
     const flagged = [...useCases.values()].filter((u) => u.flags.length > 0).map((u) => u.useCaseId).sort();
-    expect(flagged).toEqual(['chatgpt-staff-use', 'online-translation', 'pathology-result-triage']);
+    expect(flagged).toEqual(['chatgpt-staff-use', 'lab-result-triage', 'online-translation']);
   });
 
   it('shows two entries as due for review and the rest as recently confirmed', () => {
@@ -161,7 +161,7 @@ describe('the built demo workspace', () => {
       expect(last.costMicros).toBeLessThanOrEqual(p.monthlyCostMicros[1]!);
     }
     // The paused and the retired use case stop having figures; ideas never had any.
-    expect(all.filter((r) => r.useCaseId === 'falls-risk-alerts').map((r) => r.month).sort().at(-1)).toBe('2026-10');
+    expect(all.filter((r) => r.useCaseId === 'anaesthetic-risk-alerts').map((r) => r.month).sort().at(-1)).toBe('2026-10');
     expect(all.filter((r) => r.useCaseId === 'website-chatbot-pilot').map((r) => r.month).sort().at(-1)).toBe('2026-04');
     expect(all.some((r) => r.useCaseId === 'staff-policy-assistant')).toBe(false);
   });
@@ -170,7 +170,7 @@ describe('the built demo workspace', () => {
     const view = await budgetService.budgetsView(w.ctx);
     expect(view).toMatchObject({ month: '2026-12', organisationMonthlyLimitMicros: 100_000_000_000, defaultUseCaseMonthlyLimitMicros: 8_000_000_000, alertThresholdPercent: 80 });
     const over = view.useCases.filter((u) => u.limitMicros > 0 && u.spentMicros > u.limitMicros);
-    expect(over.map((u) => u.useCaseId)).toEqual(['patient-enquiry-assistant']);
+    expect(over.map((u) => u.useCaseId)).toEqual(['client-enquiry-assistant']);
     expect(over[0]).toMatchObject({ limitMicros: 9_000_000_000, explicit: true });
     expect(view.organisationSpentMicros).toBeGreaterThan(0);
     expect(view.organisationSpentMicros).toBeLessThan(view.organisationMonthlyLimitMicros);
@@ -182,16 +182,16 @@ describe('the built demo workspace', () => {
     expect(Object.fromEntries(benefits.map((b) => [b.attributionRef, b.state]))).toEqual(Object.fromEntries(content().seed.benefits.map((b) => [b.attributionRef, b.state])));
     expect(new Set(benefits.map((b) => b.state))).toEqual(new Set(['claimed', 'validated', 'realised', 'correction_requested']));
 
-    const hours = byRef.get('RBH-SCRIBE-HOURS-01')!;
+    const hours = byRef.get('WVG-SCRIBE-HOURS-01')!;
     expect(hours).toMatchObject({ type: 'capacity_released', state: 'validated', quantity: 1150, unit: 'hours', monetary: false, amountMicros: null, periodStart: '2026-08-01', periodEnd: '2026-10-31' });
     expect(hours.validation).toMatchObject({ by: 'demo-cfo', decision: 'approve', convertedAmountMicros: null });
 
-    const realised = byRef.get('RBH-ROSTER-AGENCY-01')!;
+    const realised = byRef.get('WVG-ROSTER-AGENCY-01')!;
     expect(realised).toMatchObject({ state: 'realised', monetary: true, amountMicros: 86 * 620_000_000, createdBy: 'grace-nakamura' });
     expect(realised.realisation).toMatchObject({ by: 'demo-cfo' });
 
-    expect(byRef.get('RBH-FALLS-ALERTS-01')!.validation).toMatchObject({ decision: 'request_correction' });
-    expect(byRef.get('RBH-COPILOT-SURVEY-01')).toMatchObject({ state: 'claimed', monetary: false });
+    expect(byRef.get('WVG-ANAESTHETIC-ALERTS-01')!.validation).toMatchObject({ decision: 'request_correction' });
+    expect(byRef.get('WVG-COPILOT-SURVEY-01')).toMatchObject({ state: 'claimed', monetary: false });
     // Nobody validated their own claim.
     for (const b of benefits) if (b.validation) expect(b.validation.by, b.attributionRef).not.toBe(b.createdBy);
   });
@@ -235,7 +235,7 @@ describe('the built demo workspace', () => {
     const actions = new Set(recent.map((e) => e.action));
     for (const a of ['useCase.register', 'useCase.assess', 'approval.request', 'approval.decide', 'useCase.pause', 'activity.record', 'benefit.create', 'benefit.validate', 'benefit.realise']) expect(actions, a).toContain(a);
     for (const e of recent.filter((x) => x.action === 'activity.record')) expect(e.actor).toEqual({ type: 'system', id: SYNTHETIC_ACTOR });
-    expect(recent.find((e) => e.action === 'useCase.pause')).toMatchObject({ actor: { type: 'human', id: 'demo-compliance' }, useCaseId: 'falls-risk-alerts' });
+    expect(recent.find((e) => e.action === 'useCase.pause')).toMatchObject({ actor: { type: 'human', id: 'demo-compliance' }, useCaseId: 'anaesthetic-risk-alerts' });
     expect(recent.every((e) => e.at <= '2026-12-02T10:00:00.000Z')).toBe(true);
     const first = (await listAudit(w.ctx, { from: '2025-03-01', to: '2025-03-10', limit: 50 })).items;
     expect(first.map((e) => e.action)).toEqual(expect.arrayContaining(['workspace.create', 'invitation.create', 'invitation.accept', 'member.roles']));
@@ -261,7 +261,7 @@ describe('building the baseline', () => {
     expect(all.map((r) => r.month).sort().at(-1)).toBe(month);
     expect(all.every((r) => r.recordedAt <= new Date(asOf).toISOString())).toBe(true);
     const view = await budgetService.budgetsView(x.ctx);
-    expect(view.useCases.filter((u) => u.limitMicros > 0 && u.spentMicros > u.limitMicros).map((u) => u.useCaseId)).toEqual(['patient-enquiry-assistant']);
+    expect(view.useCases.filter((u) => u.limitMicros > 0 && u.spentMicros > u.limitMicros).map((u) => u.useCaseId)).toEqual(['client-enquiry-assistant']);
     const items = await registryService.summarise(x.ctx, await registryService.listUseCaseItems(x.ctx));
     expect(items.filter((u) => u.reviewDue).map((u) => u.useCaseId).sort()).toEqual(['imaging-worklist-priority', 'online-translation']);
     for (const b of await benefitService.listBenefits(x.ctx)) expect(b.periodEnd < asOf.slice(0, 10), b.attributionRef).toBe(true);
@@ -270,14 +270,14 @@ describe('building the baseline', () => {
   it('stops with a clear message when the content asks for something the product refuses', async () => {
     const broken = structuredClone(content());
     // Going live without approval is against the rules the demo organisation has switched on.
-    broken.seed.useCases.find((u) => u.id === 'ward-supply-forecasting')!.steps.push({ do: 'go-live', daysAgo: 3, by: 'ben-whitlock' });
+    broken.seed.useCases.find((u) => u.id === 'pharmacy-stock-forecasting')!.steps.push({ do: 'go-live', daysAgo: 3, by: 'ben-whitlock' });
     await expect(buildBaseline(broken, RELEASE, new Date(START))).rejects.toMatchObject({ code: 'rule_blocked' });
     const unsigned = structuredClone(content());
-    unsigned.seed.useCases.find((u) => u.id === 'ward-supply-forecasting')!.steps.push({ do: 'sign', daysAgo: 3, by: 'demo-cto' });
-    await expect(buildBaseline(unsigned, RELEASE, new Date(START))).rejects.toThrow('ward-supply-forecasting has no open request waiting for demo-cto');
+    unsigned.seed.useCases.find((u) => u.id === 'pharmacy-stock-forecasting')!.steps.push({ do: 'sign', daysAgo: 3, by: 'demo-cto' });
+    await expect(buildBaseline(unsigned, RELEASE, new Date(START))).rejects.toThrow('pharmacy-stock-forecasting has no open request waiting for demo-cto');
     // The person who asks cannot be the one who signs.
     const self = structuredClone(content());
-    const steps = self.seed.useCases.find((u) => u.id === 'sepsis-early-warning')!.steps;
+    const steps = self.seed.useCases.find((u) => u.id === 'critical-care-early-warning')!.steps;
     steps.find((s) => s.do === 'request-approval')!.by = 'demo-cto';
     await expect(buildBaseline(self, RELEASE, new Date(START))).rejects.toMatchObject({ code: 'self_approval_forbidden' });
   });

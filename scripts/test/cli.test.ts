@@ -143,7 +143,7 @@ describe('validate', () => {
 
   it('cross-checks the people and the seed plan of demo content', () => {
     const dir = copy();
-    edit(join(dir, 'people.json'), 'helen.marsh@riverbend.example', 'helen.marsh@riverbend.invalid');
+    edit(join(dir, 'people.json'), 'helen.marsh@wattlebrook.example', 'helen.marsh@wattlebrook.invalid');
     const r = validateDirectory(dir);
     expect(r.ok).toBe(false);
     expect(r.fileErrors).toEqual([]);

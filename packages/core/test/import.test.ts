@@ -37,7 +37,7 @@ describe('checking a list', () => {
     const r = ok(
       await org.as('cto').post(IMPORT, {
         check: true,
-        useCases: [row('Good one'), row('Bad risk', { risk: 'extreme', colour: 'blue' }), row('No such unit', { businessUnitId: 'radiology' }), { card: { name: 'Only a name' } }, 'not a row', { card: card({ name: 'Bad extras' }), notes: 42, alreadyInUse: 'yes' }],
+        useCases: [row('Good one'), row('Bad risk', { risk: 'extreme', colour: 'blue' }), row('No such unit', { businessUnitId: 'warehouse' }), { card: { name: 'Only a name' } }, 'not a row', { card: card({ name: 'Bad extras' }), notes: 42, alreadyInUse: 'yes' }],
       }),
     );
     expect(r.complete).toBe(false);
@@ -46,7 +46,7 @@ describe('checking a list', () => {
       { path: '/', message: 'unknown field "colour"', severity: 'error' },
       { path: '/risk', message: 'must be one of: low, medium, high, critical', severity: 'error' },
     ]);
-    expect(r.rows[2].issues).toEqual([{ path: '/businessUnitId', message: 'unknown business unit "radiology"', severity: 'error' }]);
+    expect(r.rows[2].issues).toEqual([{ path: '/businessUnitId', message: 'unknown business unit "warehouse"', severity: 'error' }]);
     expect(r.rows[3].issues.length).toBeGreaterThan(0);
     // A missing business unit is reported once, not as both missing and unknown.
     expect(r.rows[3].issues.filter((i: { path: string }) => i.path === '/businessUnitId')).toHaveLength(1);
@@ -63,7 +63,7 @@ describe('checking a list', () => {
     const r = ok(
       await org.as('cto').post(IMPORT, {
         check: true,
-        useCases: [row('  rostering   ASSISTANT '), row('Ward notes'), row('ward notes'), row('Picked id', { id: 'roster-bot' }), row('First with id', { id: 'shared' }), row('Second with id', { id: 'shared' }), row('Reserved', { id: 'import' })],
+        useCases: [row('  rostering   ASSISTANT '), row('Visit notes'), row('visit notes'), row('Picked id', { id: 'roster-bot' }), row('First with id', { id: 'shared' }), row('Second with id', { id: 'shared' }), row('Reserved', { id: 'import' })],
       }),
     );
     expect(r.rows.map((x: { issues: Array<{ path: string; message: string }> }) => x.issues.map((i) => `${i.path} ${i.message}`))).toEqual([
@@ -109,24 +109,24 @@ describe('importing a list', () => {
   it('registers every row with its own audit event, marked as imported', async () => {
     const org = await organisation();
     const r = ok(
-      await org.as('cto').post(IMPORT, { useCases: [row('Meeting notes', {}, { notes: 'From the first list.' }), row('Ward chatbot', { risk: 'high', dataCategories: ['health'] }, { alreadyInUse: true }), row('Import'), row('New')] }),
+      await org.as('cto').post(IMPORT, { useCases: [row('Meeting notes', {}, { notes: 'From the first list.' }), row('Visit chatbot', { risk: 'high', dataCategories: ['health'] }, { alreadyInUse: true }), row('Import'), row('New')] }),
     );
     expect(r).toMatchObject({ check: false, total: 4, imported: 4, complete: true });
     expect(r.rows.map((x: { useCaseId: string; outcome: string }) => [x.useCaseId, x.outcome])).toEqual([
       ['meeting-notes', 'imported'],
-      ['ward-chatbot', 'imported'],
+      ['visit-chatbot', 'imported'],
       // The console has pages called "import" and "new", so neither word becomes an id.
       ['use-case-import', 'imported'],
       ['use-case-new', 'imported'],
     ]);
     expect(await detail(org, 'meeting-notes')).toMatchObject({ state: 'idea', approval: 'none', notes: 'From the first list.', coverage: 'declared' });
-    const chatbot = await detail(org, 'ward-chatbot');
+    const chatbot = await detail(org, 'visit-chatbot');
     expect(chatbot).toMatchObject({ state: 'live', risk: 'high', approval: 'none' });
     // Imported use cases meet the rules like any other: in use and not approved is flagged.
     expect(chatbot.flags.map((f) => f.ruleId)).toContain('approval_before_live');
     const events = await org.audit({ action: 'useCase.register' });
     expect(events).toHaveLength(4);
-    expect(events.find((e) => e.useCaseId === 'ward-chatbot')).toMatchObject({ actor: { type: 'human', id: 'cto' }, details: { state: 'live', imported: true }, afterHash: chatbot.cardHash });
+    expect(events.find((e) => e.useCaseId === 'visit-chatbot')).toMatchObject({ actor: { type: 'human', id: 'cto' }, details: { state: 'live', imported: true }, afterHash: chatbot.cardHash });
     expect(slugFor('Import')).toBe('use-case-import');
   });
 
@@ -142,11 +142,11 @@ describe('importing a list', () => {
 
   it('adds nothing when the same file is loaded a second time', async () => {
     const org = await organisation();
-    const useCases = [row('Meeting notes'), row('Ward chatbot')];
+    const useCases = [row('Meeting notes'), row('Visit chatbot')];
     ok(await org.as('cto').post(IMPORT, { useCases }));
     const e = refused(await org.as('cto').post(IMPORT, { useCases }), 422, 'validation_failed');
     expect(e.message).toBe('2 rows need fixing; nothing was imported');
-    expect(await names(org)).toEqual(['Meeting notes', 'Ward chatbot']);
+    expect(await names(org)).toEqual(['Meeting notes', 'Visit chatbot']);
   });
 
   it('takes a full file of 200 rows', async () => {

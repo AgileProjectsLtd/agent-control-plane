@@ -142,7 +142,7 @@ export function WelcomePage({ me, onEnter, onChanged, canSetUp, notice }: { me: 
           ) : (
             <form className="acp-stack" onSubmit={create}>
               <p className="acp-muted">It takes a minute and it is free. You start as the administrator and can invite your colleagues afterwards.</p>
-              <Field label="Name of your organisation" htmlFor="ws-name" hint="For example: Riverside Community Hospital">
+              <Field label="Name of your organisation" htmlFor="ws-name" hint="For example: Northside Trading Company">
                 <input id="ws-name" className="acp-input" value={name} maxLength={100} autoComplete="organization" onChange={(e) => setName(e.target.value)} />
               </Field>
               <Field label="Currency you keep costs in" htmlFor="ws-currency" hint="Used for budgets, costs and benefits. Choose carefully: it cannot be changed once costs are recorded.">

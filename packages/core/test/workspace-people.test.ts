@@ -97,7 +97,7 @@ describe('members', () => {
 describe('invitations', () => {
   it('creates an invitation that waits for that address, without sending anything', async () => {
     const w = world();
-    const id = await w.workspace('ana', 'Riverbend');
+    const id = await w.workspace('ana', 'Wattlebrook');
     const api = w.as('ana', id);
     const made = await api.post('/api/v1/invitations', { email: ' Cat@Example.org ', roles: ['compliance', 'cfo'] });
     expect(made.status).toBe(201);
@@ -110,12 +110,12 @@ describe('invitations', () => {
     w.person('cat', { email: 'CAT@example.org' });
     w.person('dan');
     const mine = (await w.as('cat').get('/api/v1/me')).body.data.invitations;
-    expect(mine).toEqual([{ invitationId: inv.invitationId, workspaceId: id, workspaceName: 'Riverbend', email: 'cat@example.org', roles: ['cfo', 'compliance'], invitedBy: 'ana@example.org', invitedAt: inv.invitedAt, expiresAt: inv.expiresAt }]);
+    expect(mine).toEqual([{ invitationId: inv.invitationId, workspaceId: id, workspaceName: 'Wattlebrook', email: 'cat@example.org', roles: ['cfo', 'compliance'], invitedBy: 'ana@example.org', invitedAt: inv.invitedAt, expiresAt: inv.expiresAt }]);
     expect((await w.as('dan').get('/api/v1/me')).body.data.invitations).toEqual([]);
 
     const accepted = await w.as('cat').post(`/api/v1/invitations/${inv.invitationId}/accept`);
     expect(accepted.status).toBe(200);
-    expect(accepted.body.data).toEqual({ workspaceId: id, name: 'Riverbend', roles: ['cfo', 'compliance'] });
+    expect(accepted.body.data).toEqual({ workspaceId: id, name: 'Wattlebrook', roles: ['cfo', 'compliance'] });
     expect((await w.as('cat', id).get('/api/v1/members')).status).toBe(200);
     expect((await api.get('/api/v1/invitations')).body.data[0].status).toBe('accepted');
     expect((await w.as('cat').get('/api/v1/me')).body.data.invitations).toEqual([]);

@@ -8,7 +8,7 @@ export const TRIAGE_QUESTIONS = [
   { id: 'decisions', text: 'Does it help decide something about a person, such as their care, education, job or money?', because: 'it helps decide things about people' },
   { id: 'harm', text: 'If it got something wrong and nobody noticed, could a person be harmed or a law be broken?', because: 'a mistake nobody noticed could harm a person or break a law' },
   { id: 'unchecked', text: 'Does it act or send anything by itself, before a person has checked it?', because: 'it acts before a person has checked' },
-  { id: 'people', text: 'Does it handle information about people, such as patients, residents, students, staff or customers?', because: 'it handles information about people' },
+  { id: 'people', text: 'Does it handle information about people, such as customers, clients, staff or members of the public?', because: 'it handles information about people' },
   { id: 'outside', text: 'Do people outside the organisation see or rely on what it produces?', because: 'people outside the organisation rely on it' },
 ] as const;
 

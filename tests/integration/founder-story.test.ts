@@ -117,7 +117,7 @@ describe('a founder’s first weeks', () => {
     refused(await sam.post(`/api/v1/approvals/${approvalId}/decide`, { decision: 'approve' }), 403, 'forbidden');
     refused(await jordan.post(`/api/v1/approvals/${approvalId}/decide`, { decision: 'approve' }), 403, 'forbidden');
     later();
-    expect(data(await alex.post(`/api/v1/approvals/${approvalId}/decide`, { decision: 'approve', comment: 'Low risk, no patient details.' }))).toMatchObject({ state: 'approved', signoffs: [{ role: 'cto', decision: 'approve', by: 'alex' }] });
+    expect(data(await alex.post(`/api/v1/approvals/${approvalId}/decide`, { decision: 'approve', comment: 'Low risk, no client details.' }))).toMatchObject({ state: 'approved', signoffs: [{ role: 'cto', decision: 'approve', by: 'alex' }] });
     expect(data(await alex.get(`/api/v1/use-cases/${ID}`))).toMatchObject({ state: 'approved', approval: 'approved' });
     later();
     expect(data(await sam.post(`/api/v1/use-cases/${ID}/go-live`))).toMatchObject({ state: 'live', approval: 'approved', flags: [] });

@@ -60,7 +60,7 @@ describe('API HTTP entry point', () => {
   });
 
   it('refuses a request without verified claims, and a workspace the caller is not a member of', async () => {
-    const ws = await founder('chen', 'Orchard Growers');
+    const ws = await founder('chen', 'Orchard Motors');
     expect((await call('chen', 'GET', '/api/v1/use-cases', { workspaceId: ws.workspaceId })).statusCode).toBe(200);
     expect((await call(undefined, 'GET', '/api/v1/me')).statusCode).toBe(401);
     root.directory.add('stranger', 'stranger@example.org');
@@ -85,7 +85,7 @@ describe('API HTTP entry point', () => {
 describe('ops entry point', () => {
   it('builds a context without the sign-in directory and rejects unknown actions', async () => {
     const before = (await workspaceService.listWorkspaces(root)).length;
-    await founder('dana', 'Lakeside Aged Care');
+    await founder('dana', 'Lakeside Print');
     const r = await opsHandler({ action: 'list-workspaces' }, { invokedFunctionArn: ARN });
     expect(r).toMatchObject({ count: before + 1 });
     expect(createAwsContext).toHaveBeenCalledWith(process.env, {}, ARN);
@@ -96,9 +96,9 @@ describe('ops entry point', () => {
 
 describe('housekeeping entry point', () => {
   it('erases deleted workspaces after the grace period and logs what it did', async () => {
-    const keep = await founder('eli', 'Valley Pathology');
-    const gone = await founder('bao', 'Hilltop School');
-    await workspaceService.requestDeletion(root, gone.workspaceId, 'Hilltop School', 'bao');
+    const keep = await founder('eli', 'Valley Freight');
+    const gone = await founder('bao', 'Hilltop Bakery');
+    await workspaceService.requestDeletion(root, gone.workspaceId, 'Hilltop Bakery', 'bao');
     const info = vi.spyOn(root.log, 'info');
 
     // Inside the grace period nothing is removed.
@@ -116,7 +116,7 @@ describe('housekeeping entry point', () => {
     expect((await call('eli', 'GET', '/api/v1/use-cases', { workspaceId: keep.workspaceId })).statusCode).toBe(200);
     expect(await housekeepingHandler(undefined)).toMatchObject({ workspaces: 0, items: 0, objects: 0, pending: 0 });
     const dump = JSON.stringify(root.store.dump());
-    expect(dump).not.toContain('Hilltop School');
+    expect(dump).not.toContain('Hilltop Bakery');
     expect([...root.blobs.objects.keys()].some((k) => k.includes(gone.workspaceId))).toBe(false);
   });
 });

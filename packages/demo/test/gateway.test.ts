@@ -108,7 +108,7 @@ describe('demo gateway', () => {
     expect(created.body.data).toMatchObject({
       role: 'ceo',
       roleLabel: 'Chief executive',
-      actor: { userId: 'demo-ceo', displayName: 'Helen Marsh', title: 'Chief Executive', email: 'helen.marsh@riverbend.example' },
+      actor: { userId: 'demo-ceo', displayName: 'Helen Marsh', title: 'Chief Executive', email: 'helen.marsh@wattlebrook.example' },
       workspace: { generation: 1 },
       release: { version: '0.1.0-test', sourceCommit: null },
       asOf: '2026-12-02T10:00:00.000Z',
@@ -170,8 +170,8 @@ describe('demo gateway', () => {
       const me = (await b.get('/api/v1/me')).body.data;
       const person = content().people.find((p) => p.userId === `demo-${role}`)!;
       expect(me).toMatchObject({ userId: person.userId, email: person.email, invitations: [], service: { name: 'demo', demo: true, version: '0.1.0-test' } });
-      expect(me.workspaces).toEqual([{ workspaceId: me.workspace.workspaceId, name: 'Riverbend Health', roles: [role] }]);
-      expect(me.workspace).toMatchObject({ name: 'Riverbend Health', roles: [role], currency: 'AUD', setupComplete: true });
+      expect(me.workspaces).toEqual([{ workspaceId: me.workspace.workspaceId, name: 'Wattlebrook Veterinary Group', roles: [role] }]);
+      expect(me.workspace).toMatchObject({ name: 'Wattlebrook Veterinary Group', roles: [role], currency: 'AUD', setupComplete: true });
       expect(me.workspace.permissions).toEqual([...new Set([...ROLE_DEFINITIONS[role].permissions, ...(ROLE_DEFINITIONS[role].ownedPermissions ?? [])])].sort());
       seen.add(me.workspace.workspaceId);
     }
@@ -193,14 +193,14 @@ describe('demo gateway', () => {
 
     // The owner persona can change the use cases she owns and no others.
     await b.put('/demo/v1/session/role', { role: 'owner' });
-    expect((await b.post('/api/v1/use-cases/clinical-notes-scribe/review')).status).toBe(200);
+    expect((await b.post('/api/v1/use-cases/consult-notes-scribe/review')).status).toBe(200);
     expect((await b.post('/api/v1/use-cases/microsoft-365-copilot/review')).status).toBeGreaterThanOrEqual(403);
 
     // The administrator sees the people and can take the workspace's data away.
     await b.put('/demo/v1/session/role', { role: 'administrator' });
     const members = (await b.get('/api/v1/members')).body.data;
     expect(members.map((m: { userId: string }) => m.userId).sort()).toEqual(content().people.map((p) => p.userId).sort());
-    expect((await b.get('/api/v1/workspace')).body.data).toMatchObject({ name: 'Riverbend Health', counts: { useCases: content().cards.length, members: content().people.length, pendingInvitations: 0 }, setup: { complete: true } });
+    expect((await b.get('/api/v1/workspace')).body.data).toMatchObject({ name: 'Wattlebrook Veterinary Group', counts: { useCases: content().cards.length, members: content().people.length, pendingInvitations: 0 }, setup: { complete: true } });
     const exported = (await b.get('/api/v1/workspace/export')).body.data;
     expect(exported.useCases).toHaveLength(content().cards.length);
     expect(exported.activity.every((r: { source: string }) => r.source === 'synthetic-demo')).toBe(true);
@@ -217,7 +217,7 @@ describe('demo gateway', () => {
     expect(imported.body.data).toMatchObject({ check: false, imported: 1, complete: true });
     expect((await b.get('/api/v1/use-cases/visitor-s-meeting-notes')).body.data).toMatchObject({ state: 'live', approval: 'none', coverage: 'declared' });
     // A name already in the fictional register is refused, like anywhere else.
-    const taken = (await b.get('/api/v1/use-cases/clinical-notes-scribe')).body.data.name as string;
+    const taken = (await b.get('/api/v1/use-cases/consult-notes-scribe')).body.data.name as string;
     const clash = await b.post('/api/v1/use-cases/import', { check: true, useCases: [{ ...row, card: { ...row.card, name: taken } }] });
     expect(clash.body.data.rows[0]).toMatchObject({ outcome: 'needs_fixing', issues: [{ path: '/name', message: 'a use case with this name is already in the register' }] });
     await b.put('/demo/v1/session/role', { role: 'owner' });
@@ -227,17 +227,17 @@ describe('demo gateway', () => {
   it('lets a visitor work through an approval as the people who have to sign it', async () => {
     const b = browser(env.app);
     await b.start('compliance');
-    const pending = (await b.get('/api/v1/approvals')).body.data.find((a: { useCaseId: string; state: string; kind: string }) => a.useCaseId === 'sepsis-early-warning' && a.state === 'pending');
-    const signed = await b.post(`/api/v1/approvals/${pending.approvalId}/decide`, { decision: 'approve', comment: 'Trial wards only.' });
+    const pending = (await b.get('/api/v1/approvals')).body.data.find((a: { useCaseId: string; state: string; kind: string }) => a.useCaseId === 'critical-care-early-warning' && a.state === 'pending');
+    const signed = await b.post(`/api/v1/approvals/${pending.approvalId}/decide`, { decision: 'approve', comment: 'Trial hospitals only.' });
     expect(signed.body.data).toMatchObject({ state: 'pending' });
     // The same person cannot sign the Chief executive's line.
     expect((await b.post(`/api/v1/approvals/${pending.approvalId}/decide`, { decision: 'approve' })).status).toBe(403);
     await b.put('/demo/v1/session/role', { role: 'ceo' });
     expect((await b.post(`/api/v1/approvals/${pending.approvalId}/decide`, { decision: 'approve' })).body.data).toMatchObject({ state: 'approved' });
-    expect((await b.get('/api/v1/use-cases/sepsis-early-warning')).body.data).toMatchObject({ state: 'approved', approval: 'approved' });
+    expect((await b.get('/api/v1/use-cases/critical-care-early-warning')).body.data).toMatchObject({ state: 'approved', approval: 'approved' });
     // The owner who asked for it can now record it as live.
     await b.put('/demo/v1/session/role', { role: 'owner' });
-    expect((await b.post('/api/v1/use-cases/sepsis-early-warning/go-live')).body.data).toMatchObject({ state: 'live' });
+    expect((await b.post('/api/v1/use-cases/critical-care-early-warning/go-live')).body.data).toMatchObject({ state: 'live' });
   });
 
   it('refuses the product routes that make no sense in a demo, in plain words, whoever asks', async () => {
@@ -245,7 +245,7 @@ describe('demo gateway', () => {
     await b.start('administrator');
     const calls: Array<[string, string, unknown?]> = [
       ['POST', '/api/v1/workspaces', { name: 'Mine', currency: 'AUD' }],
-      ['DELETE', '/api/v1/workspace', { confirmName: 'Riverbend Health' }],
+      ['DELETE', '/api/v1/workspace', { confirmName: 'Wattlebrook Veterinary Group' }],
       ['POST', '/api/v1/invitations', { email: 'someone@example.org', roles: ['owner'] }],
       ['DELETE', '/api/v1/invitations/inv_01abc'],
       ['POST', '/api/v1/invitations/inv_01abc/accept'],

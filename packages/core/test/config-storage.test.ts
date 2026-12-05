@@ -10,7 +10,7 @@ import * as config from '../src/services/config';
 import { errorOf, testClock } from './workspace-fixtures';
 import { beforeNext, failNext } from './domain-fixtures';
 
-const organisation = (name = 'Riverbend Health', units = [{ id: 'whole-organisation', name: 'Whole organisation' }]) =>
+const organisation = (name = 'Wattlebrook Veterinary Group', units = [{ id: 'whole-organisation', name: 'Whole organisation' }]) =>
   toMarkdown({ kind: 'Organisation', schemaVersion: 1, name, currency: 'AUD', businessUnits: units }, 'Organisation details.\n');
 const budgets = (organisationLimit = 0) => toMarkdown({ kind: 'Budgets', schemaVersion: 1, organisationMonthlyLimitMicros: organisationLimit, defaultUseCaseMonthlyLimitMicros: 0 }, 'Monthly limits.\n');
 const rules = (list: Array<{ id: string; enabled: boolean }> = []) => toMarkdown({ kind: 'Rules', schemaVersion: 1, rules: list }, 'Which rules are on.\n');
@@ -192,7 +192,7 @@ describe('verification', () => {
     expect(c.revision).toBe(1);
     expect(c.manifest).toMatchObject({ revision: 1, activatedBy: 'founder', activatedAt: '2026-12-02T10:00:00.000Z' });
     expect([...c.documents.keys()].sort()).toEqual(['budgets', 'organisation', 'rules']);
-    expect(c.organisation).toEqual({ kind: 'Organisation', schemaVersion: 1, name: 'Riverbend Health', currency: 'AUD', businessUnits: [{ id: 'whole-organisation', name: 'Whole organisation' }] });
+    expect(c.organisation).toEqual({ kind: 'Organisation', schemaVersion: 1, name: 'Wattlebrook Veterinary Group', currency: 'AUD', businessUnits: [{ id: 'whole-organisation', name: 'Whole organisation' }] });
     expect(c.budgets).toEqual({ kind: 'Budgets', schemaVersion: 1, organisationMonthlyLimitMicros: 0, defaultUseCaseMonthlyLimitMicros: 0 });
     expect(c.rules).toEqual({ kind: 'Rules', schemaVersion: 1, rules: [] });
     for (const [docId, ref] of Object.entries(c.manifest.documents)) expect(ref.hash, docId).toBe(c.documents.get(docId)!.hash);
@@ -219,7 +219,7 @@ describe('putting revisions into effect', () => {
     const card = await config.uploadRevision(ctx, cardMarkdown('rostering-assistant', 'whole-organisation'), 'cto');
     const item = { pk: 'USECASE#rostering-assistant', sk: 'META', gsi1pk: 'USECASES', gsi1sk: 'rostering-assistant', useCaseId: 'rostering-assistant', state: 'live', cardRevision: 1, cardHash: card.meta.hash };
     await ctx.store.put('registry', item);
-    const renamed = await config.uploadRevision(ctx, organisation('Riverbend Health', [{ id: 'nursing', name: 'Nursing' }]), 'admin');
+    const renamed = await config.uploadRevision(ctx, organisation('Wattlebrook Veterinary Group', [{ id: 'operations', name: 'Operations' }]), 'admin');
     const rev = await manifestRevision(ctx);
     const e = await errorOf(config.activate(ctx, [{ docId: 'organisation', revision: renamed.meta.revision }], rev, 'admin'));
     expect(e).toMatchObject({ code: 'validation_failed', message: 'unknown business unit "whole-organisation"' });
@@ -342,7 +342,7 @@ describe('first set-up and export', () => {
     expect(await config.getManifest(ctx)).toEqual(manifest);
     expect(ctx.store.dump().config!).toHaveLength(writes);
     expect(await auditOf(ctx)).toHaveLength(3);
-    expect((await config.loadActiveConfig(ctx)).organisation.name).toBe('Riverbend Health');
+    expect((await config.loadActiveConfig(ctx)).organisation.name).toBe('Wattlebrook Veterinary Group');
   });
 
   it('picks up where an interrupted set-up stopped, and names the system when nobody did it', async () => {

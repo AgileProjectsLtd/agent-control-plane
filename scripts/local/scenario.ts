@@ -73,19 +73,19 @@ export async function registerLiveUseCase(h: Harness, opts: { workspaceId: strin
 }
 
 let demoContent: DemoContent | undefined;
-export const riverbendContent = (): DemoContent => (demoContent ??= loadDemoContent(DEMO_CONTENT_DIR));
+export const wattlebrookContent = (): DemoContent => (demoContent ??= loadDemoContent(DEMO_CONTENT_DIR));
 
 /**
- * Adds the made-up organisation from the demo content, Riverbend Health, as a ready-made workspace: its people
+ * Adds the made-up organisation from the demo content, Wattlebrook Veterinary Group, as a ready-made workspace: its people
  * can sign in, and its register, approvals, monthly figures and benefits are the ones the interactive demo
  * starts with (every figure labelled synthetic). Then gives the blank test people something to do with it:
  * Sam has an invitation waiting, and Jordan belongs to it and to a second workspace, to try switching.
  */
-export async function seedRiverbend(h: Harness): Promise<{ workspaceId: string; secondWorkspaceId: string }> {
-  const content = riverbendContent();
+export async function seedWattlebrook(h: Harness): Promise<{ workspaceId: string; secondWorkspaceId: string }> {
+  const content = wattlebrookContent();
   const baseline = await buildBaseline(content, releaseInfo(), h.root.clock.now());
   await cloneBaseline(baseline, h.root);
-  for (const p of content.people) h.addPerson({ userId: p.userId, displayName: p.displayName, email: p.email, emailVerified: true, title: p.title, note: `Riverbend Health: ${p.roles.join(', ')}` });
+  for (const p of content.people) h.addPerson({ userId: p.userId, displayName: p.displayName, email: p.email, emailVerified: true, title: p.title, note: `Wattlebrook Veterinary Group: ${p.roles.join(', ')}` });
   const workspaceId = baseline.workspaceId;
   const admin = content.people.find((p) => p.userId === content.seed.workspace.founder)!;
   const actor = { userId: admin.userId, email: admin.email };
@@ -94,10 +94,10 @@ export async function seedRiverbend(h: Harness): Promise<{ workspaceId: string; 
   const describe = (userId: string, note: string) => h.addPerson({ ...h.people.find((p) => p.userId === userId)!, note });
   if (known.has('sam')) {
     await workspaceService.createInvitation(h.root, workspaceId, { email: 'sam@example.org', roles: ['owner'] }, actor);
-    describe('sam', 'No workspace yet: an invitation to Riverbend Health is waiting.');
+    describe('sam', 'No workspace yet: an invitation to Wattlebrook Veterinary Group is waiting.');
   }
   if (known.has('jordan')) {
-    describe('jordan', 'Two workspaces: Riverbend Health (cfo) and Harbour Dental Group (set it up).');
+    describe('jordan', 'Two workspaces: Wattlebrook Veterinary Group (cfo) and Harbour Dental Group (set it up).');
     const invitation = await workspaceService.createInvitation(h.root, workspaceId, { email: 'jordan@example.org', roles: ['cfo'] }, actor);
     await workspaceService.acceptInvitation(h.root, invitation.invitationId, { userId: 'jordan', claims: h.claimsFor('jordan')! });
     secondWorkspaceId = await createWorkspace(h, 'jordan', 'Harbour Dental Group', 'NZD');

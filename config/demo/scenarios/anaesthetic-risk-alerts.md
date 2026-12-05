@@ -1,9 +1,9 @@
 ---
 kind: ScenarioProfile
 schemaVersion: 1
-id: falls-risk-alerts
-useCaseId: falls-risk-alerts
-description: "Made-up monthly figures for the fictional use case “Falls risk alerts”."
+id: anaesthetic-risk-alerts
+useCaseId: anaesthetic-risk-alerts
+description: "Made-up monthly figures for the fictional use case “Anaesthetic risk alerts”."
 seed: 4109
 months: 7
 usesPerMonth: [1400, 2100]

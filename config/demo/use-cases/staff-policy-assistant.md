@@ -8,7 +8,7 @@ provider: "Built in-house"
 product: "Intranet"
 businessUnitId: corporate-services
 ownerName: "Leila Haddad"
-ownerEmail: leila.haddad@riverbend.example
+ownerEmail: leila.haddad@wattlebrook.example
 risk: low
 purpose: "Let staff ask questions about leave, rostering and workplace policies and get an answer with a link to the policy."
 usedBy: "All staff"

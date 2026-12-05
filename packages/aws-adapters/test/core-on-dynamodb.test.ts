@@ -20,12 +20,12 @@ function dynamoWorld() {
 describe('workspaces on DynamoDbTableStore', () => {
   it('creates a workspace, registers a use case and keeps two organisations apart', async () => {
     const { w, fake, all } = dynamoWorld();
-    const a = await w.workspace('ana', 'Riverbend');
+    const a = await w.workspace('ana', 'Wattlebrook');
     const b = await w.workspace('ben', 'Hillside');
     expect(fake.calls).toContain('TransactWriteCommand');
-    expect((await w.as('ana', a).post('/api/v1/use-cases', useCaseBody('helper', { name: 'Riverbend helper' }))).status).toBe(201);
+    expect((await w.as('ana', a).post('/api/v1/use-cases', useCaseBody('helper', { name: 'Wattlebrook helper' }))).status).toBe(201);
     expect((await w.as('ben', b).post('/api/v1/use-cases', useCaseBody('helper', { name: 'Hillside helper' }))).status).toBe(201);
-    expect((await w.as('ana', a).get('/api/v1/use-cases/helper')).body.data.name).toBe('Riverbend helper');
+    expect((await w.as('ana', a).get('/api/v1/use-cases/helper')).body.data.name).toBe('Wattlebrook helper');
     expect((await w.as('ben', b).get('/api/v1/use-cases/helper')).body.data.name).toBe('Hillside helper');
     expect((await w.as('ben', a).get('/api/v1/use-cases/helper')).status).toBe(404);
     expect((await w.as('ana').get('/api/v1/me')).body.data.workspace).toMatchObject({ workspaceId: a, currency: 'AUD' });
@@ -73,14 +73,14 @@ describe('workspaces on DynamoDbTableStore', () => {
 
   it('deletes one workspace completely with batch deletes and leaves the other untouched', async () => {
     const { w, fake, store, all } = dynamoWorld();
-    const a = await w.workspace('ana', 'Riverbend');
+    const a = await w.workspace('ana', 'Wattlebrook');
     const b = await w.workspace('ben', 'Hillside');
     for (const [who, id] of [['ana', a], ['ben', b]] as const) {
       for (let n = 0; n < 30; n++) expect((await w.as(who, id).post('/api/v1/use-cases', useCaseBody(`case-${n}`))).status).toBe(201);
     }
     const others = () => JSON.stringify(all().filter((i) => String(i.pk).startsWith(scopePrefix(b, 1)) || i.pk === `WORKSPACE#${b}`).sort((x, y) => `${x.pk}|${x.sk}`.localeCompare(`${y.pk}|${y.sk}`)));
     const before = others();
-    expect((await w.as('ana', a).del('/api/v1/workspace', { confirmName: 'Riverbend' })).status).toBe(200);
+    expect((await w.as('ana', a).del('/api/v1/workspace', { confirmName: 'Wattlebrook' })).status).toBe(200);
     expect((await w.as('ana', a).get('/api/v1/use-cases')).status).toBe(404);
     w.clock.advance(20 * 60_000);
     fake.calls.length = 0;

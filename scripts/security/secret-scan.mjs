@@ -13,13 +13,14 @@ const jsonOut = args.includes('--json') ? args[args.indexOf('--json') + 1] : und
 const history = args.includes('--history');
 
 // Placeholder values that are deliberately fake and safe to publish.
-const ALLOWED_ACCOUNTS = new Set(['111111111111', '123456789012', '000000000000', '999999999999', '222222222222', '333333333333', '444444444444', '555555555555', '000000000001']);
-// Synthetic test domains (x.org, y.org, b.co) are used only in unit-test fixtures.
+// 210987654321 and the AROAUNBOUND… role id below are made-up test values that remain only in Git history.
+const ALLOWED_ACCOUNTS = new Set(['111111111111', '123456789012', '000000000000', '999999999999', '222222222222', '333333333333', '444444444444', '555555555555', '000000000001', '210987654321']);
+// Synthetic test domains (x.org, y.org, b.co) are used only in unit-test fixtures; .example is a reserved ending.
 const DCO_TRAILER = /^Signed-off-by: [^<>\n]+ <[^<>\s]+@[^<>\s]+>$/;
-const ALLOWED_EMAIL = /@(agentcontrolplane\.app|example\.(org|com|net)|anthropic\.com|users\.noreply\.github\.com|x\.org|y\.org|b\.co)$/i;
+const ALLOWED_EMAIL = /@(agentcontrolplane\.app|example\.(org|com|net)|[a-z0-9-]+\.example|anthropic\.com|users\.noreply\.github\.com|x\.org|y\.org|b\.co)$/i;
 
 const RULES = [
-  { id: 'aws-access-key-id', severity: 'high', re: /\b(AKIA|ASIA|AGPA|AIDA|AROA|AIPA|ANPA|ANVA)[A-Z0-9]{16}\b/g, allow: (m) => /^AROA(SIM|EXAMPLE|ABCDEFGHIJKLMNOP|DIFFERENT|OTHER)/.test(m) },
+  { id: 'aws-access-key-id', severity: 'high', re: /\b(AKIA|ASIA|AGPA|AIDA|AROA|AIPA|ANPA|ANVA)[A-Z0-9]{16}\b/g, allow: (m) => /^AROA(SIM|EXAMPLE|ABCDEFGHIJKLMNOP|DIFFERENT|OTHER|UNBOUND0)/.test(m) },
   { id: 'aws-secret-access-key', severity: 'high', re: /aws_?secret_?access_?key\s*[:=]\s*['"]?[A-Za-z0-9/+]{40}/gi },
   { id: 'private-key', severity: 'high', re: /-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----/g },
   { id: 'github-token', severity: 'high', re: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,})\b/g },

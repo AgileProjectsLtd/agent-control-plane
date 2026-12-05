@@ -7,7 +7,7 @@ import { TEMPLATE_COLUMNS, decodeSheet, fileProblem, parseSheet, plainIssue, rea
 import { outcomeText, problemsByLine } from '../src/pages/UseCaseImport';
 
 const UNITS = [
-  { id: 'wards', name: 'Wards' },
+  { id: 'depots', name: 'Depots' },
   { id: 'finance', name: 'Finance and Payroll' },
 ];
 const ONE = [{ id: 'whole-organisation', name: 'Whole organisation' }];
@@ -30,9 +30,9 @@ describe('the text of a spreadsheet as rows', () => {
   });
 
   it('reads tabs, which is what copying rows from Excel gives', () => {
-    expect(parseSheet('Name\tRisk\tNotes\nRoster helper\tLow\tUsed on wards, nights only\n')).toEqual([
+    expect(parseSheet('Name\tRisk\tNotes\nRoster helper\tLow\tUsed at two sites, nights only\n')).toEqual([
       ['Name', 'Risk', 'Notes'],
-      ['Roster helper', 'Low', 'Used on wards, nights only'],
+      ['Roster helper', 'Low', 'Used at two sites, nights only'],
     ]);
   });
 
@@ -65,22 +65,22 @@ describe('the text of a spreadsheet as rows', () => {
 describe('the rows as use cases', () => {
   it('turns a full row into the request the register takes', () => {
     const head = TEMPLATE_COLUMNS.map((c) => c.heading).join(',');
-    const s = sheet(['Copilot for ward notes,Licensed assistant,Example Provider,Example Assistant,Wards,Olive Owner,Olive.Owner@Example.org,About 40 nurses,"Drafts notes, for a nurse to check.",Health information; Personal information,High,Yes,Not for prescribing.,Reviewed in May.'], UNITS, head);
+    const s = sheet(['Copilot for visit notes,Licensed assistant,Example Provider,Example Assistant,Depots,Olive Owner,Olive.Owner@Example.org,About 40 people,"Drafts notes, for a person to check.",Health information; Personal information,High,Yes,Not for prescribing.,Reviewed in May.'], UNITS, head);
     expect(s.problems).toEqual([]);
     expect(s.rows).toHaveLength(1);
-    expect(s.rows[0]).toMatchObject({ line: 2, name: 'Copilot for ward notes', kind: 'assistant', unitName: 'Wards', ownerName: 'Olive Owner', risk: 'high', inUse: true, problems: [] });
+    expect(s.rows[0]).toMatchObject({ line: 2, name: 'Copilot for visit notes', kind: 'assistant', unitName: 'Depots', ownerName: 'Olive Owner', risk: 'high', inUse: true, problems: [] });
     expect(s.rows[0]!.request).toEqual({
       card: {
-        name: 'Copilot for ward notes',
+        name: 'Copilot for visit notes',
         type: 'assistant',
         provider: 'Example Provider',
         product: 'Example Assistant',
-        businessUnitId: 'wards',
+        businessUnitId: 'depots',
         ownerName: 'Olive Owner',
         ownerEmail: 'olive.owner@example.org',
-        usedBy: 'About 40 nurses',
+        usedBy: 'About 40 people',
         risk: 'high',
-        purpose: 'Drafts notes, for a nurse to check.',
+        purpose: 'Drafts notes, for a person to check.',
         dataCategories: ['health', 'personal'],
         limitations: 'Not for prescribing.',
       },
@@ -95,23 +95,23 @@ describe('the rows as use cases', () => {
   });
 
   it('finds the headings in any order, however they are capitalised, and by the words people use', () => {
-    const s = readSheet(['RISK LEVEL\tdepartment\tUse case\tVendor\tType\tDescription\tLive?\tOwner’s e-mail\tOwner name\tData\tColour', 'Medium\tWards\tRoster helper\tExample Provider\tPublic AI tool\tDrafts rosters.\tY\towner@example.org\tOlive Owner\thealth, children\tBlue'].join('\n'), UNITS);
+    const s = readSheet(['RISK LEVEL\tdepartment\tUse case\tVendor\tType\tDescription\tLive?\tOwner’s e-mail\tOwner name\tData\tColour', 'Medium\tDepots\tRoster helper\tExample Provider\tPublic AI tool\tDrafts rosters.\tY\towner@example.org\tOlive Owner\thealth, children\tBlue'].join('\n'), UNITS);
     expect(s.problems).toEqual([]);
     expect(s.ignoredHeadings).toEqual(['Colour']);
     expect(s.rows[0]!.request).toEqual({
-      card: { name: 'Roster helper', type: 'public_tool', provider: 'Example Provider', businessUnitId: 'wards', risk: 'medium', purpose: 'Drafts rosters.', dataCategories: ['health', 'children'], ownerName: 'Olive Owner', ownerEmail: 'owner@example.org' },
+      card: { name: 'Roster helper', type: 'public_tool', provider: 'Example Provider', businessUnitId: 'depots', risk: 'medium', purpose: 'Drafts rosters.', dataCategories: ['health', 'children'], ownerName: 'Olive Owner', ownerEmail: 'owner@example.org' },
       alreadyInUse: true,
     });
   });
 
   it('takes the kinds, risk levels, kinds of information and yes or no the way the console words them', () => {
     const kinds = ['Licensed assistant', 'AI feature inside an application', 'Agent that acts on its own', 'Built for us', 'Public AI tool', 'embedded_feature', ' assistant '];
-    const s = sheet(kinds.map((k, i) => `Use case ${i},${k},Example Provider,Wards,Does things.,${['Low', 'MEDIUM', 'high', 'Critical'][i % 4]},${['Yes', 'no', 'TRUE', 'false', 'In use', 'Idea', 'n'][i]}`));
+    const s = sheet(kinds.map((k, i) => `Use case ${i},${k},Example Provider,Depots,Does things.,${['Low', 'MEDIUM', 'high', 'Critical'][i % 4]},${['Yes', 'no', 'TRUE', 'false', 'In use', 'Idea', 'n'][i]}`));
     expect(s.rows.map((r) => r.problems)).toEqual(kinds.map(() => []));
     expect(s.rows.map((r) => r.kind)).toEqual(['assistant', 'embedded_feature', 'agent', 'custom_solution', 'public_tool', 'embedded_feature', 'assistant']);
     expect(s.rows.map((r) => r.risk)).toEqual(['low', 'medium', 'high', 'critical', 'low', 'medium', 'high']);
     expect(s.rows.map((r) => r.inUse)).toEqual([true, false, true, false, true, false, false]);
-    const data = readSheet(`${HEAD},Information it handles\nA,Agent,P,Wards,Does things.,Low,No,"Public information; Internal information; Confidential business information; Financial information; Personal information; Health information; Information about children"\nB,Agent,P,Wards,Does things.,Low,No,None\nC,Agent,P,Wards,Does things.,Low,No,personal / Personal information`, UNITS);
+    const data = readSheet(`${HEAD},Information it handles\nA,Agent,P,Depots,Does things.,Low,No,"Public information; Internal information; Confidential business information; Financial information; Personal information; Health information; Information about children"\nB,Agent,P,Depots,Does things.,Low,No,None\nC,Agent,P,Depots,Does things.,Low,No,personal / Personal information`, UNITS);
     expect(data.rows.map((r) => r.request?.card.dataCategories)).toEqual([['public', 'internal', 'confidential', 'financial', 'personal', 'health', 'children'], [], ['personal']]);
   });
 
@@ -120,7 +120,7 @@ describe('the rows as use cases', () => {
       [
         `${HEAD},Owner,Owner email,Information it handles,Link`,
         ',,,,,,,,,,',
-        'Chatbot,Robot,Example Provider,Wards,Answers questions.,Extreme,Maybe,,not-an-address,Secrets,http://example.org/x',
+        'Chatbot,Robot,Example Provider,Depots,Answers questions.,Extreme,Maybe,,not-an-address,Secrets,http://example.org/x',
         '   ,   ,   ',
         `${'x'.repeat(201)},Agent,Example Provider,,Does things.,Low,Yes,,owner@example.org,,`,
       ].join('\n'),
@@ -172,10 +172,10 @@ describe('the rows as use cases', () => {
     expect(readSheet('Thing,Cost\nChatbot,12', UNITS).problems[0]).toMatch(/one of them has to be “Name”/);
     expect(readSheet('Name,Provider\nChatbot,Example Provider', UNITS).problems).toEqual(['Some columns are missing: “Kind of AI”, “What it is for”, “Risk”, “In use already”. Add them to the file, using the headings from the template.']);
     expect(readSheet(HEAD, UNITS).problems).toEqual(['Only the headings were found. Add a row for each use case.']);
-    const many = sheet(Array.from({ length: 201 }, (_, i) => `Use case ${i},Agent,P,Wards,Does things.,Low,No`));
+    const many = sheet(Array.from({ length: 201 }, (_, i) => `Use case ${i},Agent,P,Depots,Does things.,Low,No`));
     expect(many.problems).toEqual(['That is 201 rows. One import takes up to 200: split the list and import it in parts.']);
     expect(many.rows).toEqual([]);
-    expect(sheet(Array.from({ length: 200 }, (_, i) => `Use case ${i},Agent,P,Wards,Does things.,Low,No`)).rows).toHaveLength(200);
+    expect(sheet(Array.from({ length: 200 }, (_, i) => `Use case ${i},Agent,P,Depots,Does things.,Low,No`)).rows).toHaveLength(200);
   });
 });
 
@@ -209,7 +209,7 @@ describe('the template', () => {
 });
 
 describe('what the server says about the rows', () => {
-  const row = (line: number, extra: Partial<SheetRow> = {}): SheetRow => ({ line, name: `Row ${line}`, unitName: 'Wards', ownerName: '', problems: [], request: { card: {} as never }, ...extra });
+  const row = (line: number, extra: Partial<SheetRow> = {}): SheetRow => ({ line, name: `Row ${line}`, unitName: 'Depots', ownerName: '', problems: [], request: { card: {} as never }, ...extra });
   const sent = [row(2), row(5), row(9, { inUse: true })];
 
   it('is put next to the spreadsheet row it is about, in the console’s words', () => {

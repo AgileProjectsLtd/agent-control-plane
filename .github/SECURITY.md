@@ -6,20 +6,18 @@ Please **do not** open a public issue, discussion or pull request for a security
 - Use GitHub private vulnerability reporting for this repository ("Security" tab → "Report a vulnerability"), or
 - email **security@agentcontrolplane.app**.
 
-Include the affected version or commit, reproduction steps and impact. We aim to acknowledge reports within five business
-days and to agree a disclosure timeline with you. Vulnerability details stay private until a fix is available; regression
-tests are then added to this repository. There is no bug bounty.
+Include the affected commit, the steps to reproduce it and the impact. Please do not access data that is not yours.
+We aim to acknowledge reports within five business days and to agree a disclosure date with you. Details stay private
+until a fix is available. There is no bug bounty.
 
-## Scope and limitations
-Agent Control Plane is a register of the AI an organisation uses. Its limits are documented in
-[docs/security.md](../docs/security.md) and [docs/overview.md](../docs/overview.md#coverage-declared-connected-enforced),
-including:
+## Scope and limits
+Agent Control Plane is a register of the AI an organisation uses. Its limits are in
+[docs/security.md](../docs/security.md) and [docs/overview.md](../docs/overview.md#coverage-declared-connected-enforced):
 - It is not connected to any AI tool or provider: it does not prevent, detect or stop anything a tool does.
-- Suspending or retiring an entry records a decision; it does not switch the tool off.
-- A budget is a threshold on recorded spend, not a spending cap.
-- It cannot constrain administrators of the AWS account it runs in, and does not discover unregistered tools.
-- No compliance certification is claimed or implied.
+- Pausing or retiring an entry records a decision; it does not switch the tool off.
+- A budget is a line on a report, not a spending cap.
+- It cannot constrain administrators of the AWS account it runs in, and does not find tools nobody has listed.
+- No compliance certification is claimed, and there has been no independent security review.
 
 ## Supported versions
-Pre-release (0.x). No release has been published yet. Once releases exist, security fixes are applied to the latest
-release; defective releases are marked and superseded, never overwritten.
+Pre-release (0.x), with no published releases. Fixes are made on `main`.

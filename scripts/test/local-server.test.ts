@@ -6,7 +6,7 @@ import { createServer, type AddressInfo } from 'node:net';
 import { DEMO_COOKIE, DEMO_CSRF_HEADER, WORKSPACE_HEADER } from '@acp/contracts';
 import { startInteractiveDemo, startLocalServer } from '../local/dev-server';
 import { createHarness, LOCAL_PEOPLE } from '../local/harness';
-import { createWorkspace, expectStatus, joinWorkspace, registerLiveUseCase, riverbendContent, seedRiverbend } from '../local/scenario';
+import { createWorkspace, expectStatus, joinWorkspace, registerLiveUseCase, wattlebrookContent, seedWattlebrook } from '../local/scenario';
 
 const closers: Array<() => Promise<void>> = [];
 afterAll(async () => {
@@ -66,8 +66,8 @@ describe('local harness', () => {
 
   it('adds the made-up organisation as a ready-made workspace with synthetic figures only', async () => {
     const h = createHarness();
-    const { workspaceId, secondWorkspaceId } = await seedRiverbend(h);
-    const content = riverbendContent();
+    const { workspaceId, secondWorkspaceId } = await seedWattlebrook(h);
+    const content = wattlebrookContent();
     for (const p of content.people) expect(h.claimsFor(p.userId)?.email).toBe(p.email);
 
     const list = expectStatus(await h.as('demo-cto', workspaceId).get('/api/v1/use-cases?limit=100'), 200, 'list use cases');
@@ -78,11 +78,11 @@ describe('local harness', () => {
 
     const sam = (await h.as('sam').get('/api/v1/me')).body.data;
     expect(sam.workspaces).toEqual([]);
-    expect(sam.invitations.map((i: { workspaceName: string; roles: string[] }) => [i.workspaceName, i.roles])).toEqual([['Riverbend Health', ['owner']]]);
+    expect(sam.invitations.map((i: { workspaceName: string; roles: string[] }) => [i.workspaceName, i.roles])).toEqual([['Wattlebrook Veterinary Group', ['owner']]]);
     const jordan = (await h.as('jordan').get('/api/v1/me')).body.data;
     expect(jordan.workspaces.map((w: { workspaceId: string }) => w.workspaceId).sort()).toEqual([workspaceId, secondWorkspaceId].sort());
     // The same person sees a different organisation, and holds different roles, in each workspace.
-    expect((await h.as('jordan', workspaceId).get('/api/v1/me')).body.data.workspace).toMatchObject({ name: 'Riverbend Health', roles: ['cfo'], currency: 'AUD' });
+    expect((await h.as('jordan', workspaceId).get('/api/v1/me')).body.data.workspace).toMatchObject({ name: 'Wattlebrook Veterinary Group', roles: ['cfo'], currency: 'AUD' });
     expect((await h.as('jordan', secondWorkspaceId).get('/api/v1/me')).body.data.workspace).toMatchObject({ name: 'Harbour Dental Group', currency: 'NZD' });
     expect((await h.as('jordan', secondWorkspaceId).get('/api/v1/use-cases')).body.data).toEqual([]);
   });
@@ -198,7 +198,7 @@ describe('local server: interactive demo under a path prefix', async () => {
     const signedIn = { cookie: cookie.split(';')[0]!, origin, [DEMO_CSRF_HEADER]: session.json.data.csrfToken as string };
 
     const me = await call('/demo/api/v1/me', { headers: signedIn });
-    expect(me.json.data).toMatchObject({ userId: 'demo-ceo', service: { demo: true }, workspace: { name: 'Riverbend Health', roles: ['ceo'] } });
+    expect(me.json.data).toMatchObject({ userId: 'demo-ceo', service: { demo: true }, workspace: { name: 'Wattlebrook Veterinary Group', roles: ['ceo'] } });
     expect(me.headers.get('x-acp-local-demo')).toBe('interactive');
     const workspaceId = me.json.data.workspace.workspaceId as string;
     expect((await call('/demo/api/v1/dashboards/ceo', { headers: { ...signedIn, [WORKSPACE_HEADER]: workspaceId } })).status).toBe(200);

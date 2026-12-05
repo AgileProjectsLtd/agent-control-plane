@@ -36,13 +36,13 @@ beforeEach(() => {
 describe('list-workspaces', () => {
   it('lists every workspace with its status and nothing about its people or contents', async () => {
     const a = await founder('amira', 'Riverside Health');
-    const b = await founder('bao', 'Hilltop School');
+    const b = await founder('bao', 'Hilltop Bakery');
     expect((await register('amira', a.workspaceId)).status).toBe(201);
-    await runOps(root, { action: 'suspend-workspace', workspaceId: b.workspaceId, reason: 'Requested by the school' });
+    await runOps(root, { action: 'suspend-workspace', workspaceId: b.workspaceId, reason: 'Requested by the organisation' });
     const r = (await runOps(root, { action: 'list-workspaces' })) as { count: number; workspaces: Array<Record<string, unknown>> };
     expect(r.count).toBe(2);
     expect(r.workspaces.map((w) => [w.name, w.status]).sort()).toEqual([
-      ['Hilltop School', 'suspended'],
+      ['Hilltop Bakery', 'suspended'],
       ['Riverside Health', 'active'],
     ]);
     const text = JSON.stringify(r);
@@ -83,7 +83,7 @@ describe('suspend-workspace and restore-workspace', () => {
 describe('delete-workspace and purge', () => {
   it('ends access at once, erases the data only after the grace period and leaves the other workspace intact', async () => {
     const gone = await founder('amira', 'Riverside Health');
-    const keep = await founder('bao', 'Hilltop School');
+    const keep = await founder('bao', 'Hilltop Bakery');
     expect((await register('amira', gone.workspaceId)).status).toBe(201);
     expect((await register('bao', keep.workspaceId)).status).toBe(201);
 

@@ -11,35 +11,30 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/AgileProjectsLtd/agent-control-plane/badge)](https://scorecard.dev/viewer/?uri=github.com/AgileProjectsLtd/agent-control-plane)
 [![Licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue.svg)](LICENSE)
 
-**A register and control desk for the AI your organisation uses.** One place to list every AI use case (a licence, a
-feature inside an application, a public tool, an agent, something built for you), name who owns it, approve it,
-record whether it is in use, set a budget for it, and give the Chief executive, Finance lead, IT lead and Compliance
-lead a view of what it costs and what it delivers.
+**A register and control desk for the AI your organisation uses.** List every AI use case, name who owns it, approve
+it, record what it costs and what it delivers, and give the Chief executive, Finance, IT and Compliance leads a view
+each.
 
-It is built for organisations of one to three thousand people without an AI team: hospitals, schools, aged care,
-growers. You sign up, name your organisation and start listing what you use.
+It is free.
 
-Agent Control Plane (ACP) **records and reports. It never runs an AI tool**, and today it is not connected to any
-provider: everything in it is declared by the people who own each entry.
+Agent Control Plane (ACP) **records and reports. It never runs an AI tool**, and it is not connected to any provider:
+everything in it is entered by the people who own each use case.
 
-## What it does today
+**[Try the demo](https://agentcontrolplane.app/demo/)** · [Documentation](docs/overview.md)
 
-- **Register:** one card per AI use case: what kind it is, who provides it, who owns it, who uses it, what it is for,
-  the kinds of information it handles and how risky it is. Register an idea, or something you already use. Five
-  yes-or-no questions suggest the risk level; the person still chooses it.
-- **Import:** load a first list from a spreadsheet (a CSV file, or rows pasted from Excel), up to 200 at a time. Each
-  row's problems are shown before anything is added.
-- **Lifecycle:** idea → assessed → approved → live ⇄ paused → retired. Each step is a recorded decision by a named
-  person.
-- **Approvals:** ask for a use case to be approved, or for an exception to a rule. The rules decide who signs.
-- **Rules:** a short list of plain rules you switch on or off: every use case has an owner; approval before going
-  live; nobody approves their own request; Compliance signs off high-risk use cases and information about people.
-- **Cost and usage:** one figure per use case per month, typed in or taken from a bill, against a monthly budget.
-- **Benefits:** owners enter evidence of value; Finance validates it before it counts.
-- **Four views:** Chief executive, Finance, IT and Compliance, each built from the same records.
-- **Your organisation's own workspace:** sign up with an email address, invite colleagues, give them roles, export
-  everything, delete everything.
-- **Audit:** an append-only record of every change, with who made it and when.
+## What it does
+
+- **Register.** One card per AI use case: what it is, who provides it, who owns it, what it is for, the kinds of
+  information it handles and how risky it is. Five yes-or-no questions suggest the risk level.
+- **Import.** Load a first list from a spreadsheet, up to 200 rows at a time.
+- **Approve.** An idea is assessed, approved, goes live, can be paused and is retired. Each step is a recorded
+  decision by a named person, and a short list of rules decides who must sign.
+- **Cost and value.** One usage and cost figure per use case per month, against a budget. Owners enter benefits;
+  Finance validates them.
+- **Four views.** Chief executive, Finance, IT and Compliance, built from the same records.
+- **Workspace.** Each organisation has its own: invite colleagues, give them roles, export everything, delete
+  everything.
+- **Audit.** Every change, with who made it and when.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/whats-inside-dark.svg">
@@ -48,61 +43,45 @@ provider: everything in it is declared by the people who own each entry.
 
 ## What it does not do
 
-ACP labels how far it reaches into each entry, and never claims more than it can show.
+Every entry is **declared**: recorded by its owner and checked against nothing. So:
 
-| Label | Meaning | Available |
-|---|---|---|
-| **Declared** | The entry is recorded here by its owner. Nothing is checked against the tool itself. | Yes: every entry today |
-| **Connected** | Activity and cost are read from the provider. | Not yet |
-| **Enforced** | A decision made here is applied at the provider. | Not yet |
+- Pausing a use case records the decision. It does not switch the tool off.
+- A rule applies inside the register. It cannot stop someone using a tool.
+- A budget is a line on a report, not a spending cap.
+- Cost and usage are what people typed in or imported, not read from a provider.
+- It does not find AI that nobody has listed.
+- It sends no email, and there is no Microsoft sign-in yet.
 
-So, today:
+More in [coverage](docs/overview.md#coverage-declared-connected-enforced).
 
-- **Pausing a use case does not switch anything off.** It records the decision and tells you to switch the tool off
-  with its provider or owner.
-- **A rule applies inside the register.** It can stop a step here or send an approval to the right person. It cannot
-  stop someone using a tool. Rules that describe behaviour outside the register are labelled "declared policy".
-- **A budget is a threshold on a report, not a spending cap.**
-- **Cost and usage are what people have recorded.** Nothing is read from a provider or reconciled to a bill.
-- **The register holds what people put in it.** ACP does not discover AI nobody has registered.
-- There are no connections to Microsoft 365, AWS or any other provider, no Microsoft sign-in yet, and no email
-  notifications: an invitation is shown to a colleague when they sign in, not emailed.
-
-## Try it locally
+## Run it locally
 
 ```bash
 corepack enable && pnpm install --frozen-lockfile
 pnpm --filter @acp/console build
-pnpm dev                          # see scripts/local/README.md for the local sign-in and the demo
+pnpm dev -- --demo        # http://127.0.0.1:8787/ with a made-up organisation; see scripts/local/README.md
 ```
-
-The hosted demo at [agentcontrolplane.app/demo](https://agentcontrolplane.app/demo/) still runs the first design of
-this project (model permits, policy and approvals for self-built agents), not this code.
 
 ## Status
 
-Pre-release (0.1.0). The first version was a self-hosted control plane in the path of each agent's model calls. That
-was removed; this version is the register described above, reshaped for many organisations on one hosted service. The
-source builds and its tests pass, and the public demo at [agentcontrolplane.app/demo](https://agentcontrolplane.app/demo/)
-runs this code on AWS. **The product itself (sign-up, workspaces, sign-in) has not been deployed to or verified on
-AWS**: there is no hosted service to sign up to yet, and no supported way to install it yourself. Use it to evaluate
-the idea, not to hold real records.
+Pre-release (0.1.0). The [demo](https://agentcontrolplane.app/demo/) runs this code on AWS. **The service you would
+sign up to is not open yet**, and sign-up and sign-in have not been run on AWS. Use it to evaluate the idea, not to
+hold real records. Details are in [status](docs/overview.md#status).
 
-It is a free tool: there is no paid plan. Planned next, in order, and not yet built: the hosted service, free to sign
-up to; Microsoft sign-in as an option; then connections to providers, one at a time, which is when an entry can become
-connected or enforced.
+Next, in order, and not yet built: the hosted service, free to sign up to; Microsoft sign-in as an option; then
+connections to providers, one at a time.
 
 ## Documentation
 
-[Overview](docs/overview.md) · [Reference](docs/reference.md) · [Operations](docs/operations.md) ·
-[Security](docs/security.md) · [Demo](docs/demo.md) · [Design decisions](docs/decisions.md)
+[Overview](docs/overview.md) · [Reference](docs/reference.md) · [Security](docs/security.md) ·
+[Operations](docs/operations.md) · [Demo](docs/demo.md) · [Design decisions](docs/decisions.md)
 
 ## Contributing, security and licence
 
-The code is public to read, check and reuse. Code changes from outside the maintainers are not being accepted at
-present; problems and ideas are welcome as issues: see [CONTRIBUTING](.github/CONTRIBUTING.md). Report vulnerabilities
-privately: see [SECURITY](.github/SECURITY.md).
+The code is public to read, check and reuse. Code changes from outside the maintainers are not being accepted;
+problems and ideas are welcome as issues ([CONTRIBUTING](.github/CONTRIBUTING.md)). Report vulnerabilities privately
+([SECURITY](.github/SECURITY.md)).
 
-Apache License 2.0, © 2026 Agile Projects Limited. Free for personal and commercial use. The licence does not cover the
-project's names or logo (see [CONTRIBUTING](.github/CONTRIBUTING.md#names-and-logo)). AWS is a trademark of
-Amazon.com, Inc. or its affiliates; this project is not affiliated with AWS.
+Apache License 2.0, © 2026 Agile Projects Limited. The licence does not cover the project's names or logo
+([names and logo](.github/CONTRIBUTING.md#names-and-logo)). AWS is a trademark of Amazon.com, Inc. or its affiliates;
+this project is not affiliated with AWS.
