@@ -202,7 +202,7 @@ describe('what went wrong, in words for the person in front of the screen', () =
     for (const t of texts) expect(t).not.toMatch(/req-|usecases\.|TypeError|forbidden|internal_error|Failed to fetch/);
     expect(texts[0]).toMatch(/Your role does not allow this/);
     expect(texts[3]).toBe('Use case not found. It may have been removed.');
-    expect(texts[4]).toMatch(/Could not reach the service/);
+    expect(texts[4]).toMatch(/Could not reach the register/);
   });
 
   it('lists each thing to put right when the server found several', () => {

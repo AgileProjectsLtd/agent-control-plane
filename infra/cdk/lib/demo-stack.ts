@@ -127,7 +127,7 @@ export class DemoStack extends Stack {
     Tags.of(this).add('acp:demo', 'true');
 
     // State: same logical tables as the product; every item carries `ttl` (workspace expiry), so nothing here
-    // erases a workspace and the `ws` index the hosted product keeps for that is left out.
+    // erases a workspace and the `ws` index the product keeps for that is left out.
     for (const t of TABLE_NAMES) {
       const table = new dynamodb.Table(this, `Table-${t}`, {
         tableName: physicalTableName(inst, t),

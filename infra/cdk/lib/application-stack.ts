@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-// Application: the HTTP API (Cognito JWT) served by one function, the operator function and
+// Application: the HTTP API (Cognito JWT) served by one function, the AWS administrator's function and
 // daily housekeeping, each with least-privilege grants.
 // No use case runtime, workflow engine, queue or code deployment capability exists here.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { Aws, CfnOutput, Duration, Stack, Tags, type StackProps } from 'aws-cdk-lib';
+import { Aws, CfnOutput, Duration, RemovalPolicy, Stack, Tags, type StackProps } from 'aws-cdk-lib';
 import * as apigw from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpJwtAuthorizer } from 'aws-cdk-lib/aws-apigatewayv2-authorizers';
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
@@ -20,12 +20,16 @@ import * as logs from 'aws-cdk-lib/aws-logs';
 import type * as s3 from 'aws-cdk-lib/aws-s3';
 import * as s3deploy from 'aws-cdk-lib/aws-s3-deployment';
 import type { Construct } from 'constructs';
-import { LAMBDA_ENV, OUTPUTS, ROUTES, WORKSPACE_HEADER, opsFunctionName, tablePrefix } from '@acp/contracts';
+import { LAMBDA_ENV, OUTPUTS, ROUTES, WORKSPACE_HEADER, opsFunctionName, tablePrefix, type InstallOptions } from '@acp/contracts';
 import { LAMBDA_ENTRIES, type FunctionKey } from './lambda-entries';
 import type { LogicalTable } from './foundation-stack';
 
 export interface ApplicationStackProps extends StackProps {
   installationName: string;
+  /** The organisation's first administrator, named at install. Every function is told; none starts without it. */
+  adminEmail: string;
+  /** The choices made at install, published as a stack output so that an upgrade keeps them. */
+  installOptions?: InstallOptions;
   stageLabel: string;
   version: string;
   logRetentionDays: number;
@@ -43,7 +47,7 @@ export interface ApplicationStackProps extends StackProps {
   lambdaDir: string;
 }
 
-/** Physical function name. The ops name is part of the deployment contract (operators invoke it by name). */
+/** Physical function name. The ops name is part of the deployment contract (the `ac` CLI invokes it by name). */
 export const functionName = (installationName: string, key: FunctionKey) => (key === 'ops' ? opsFunctionName(installationName) : `acp-${installationName}-${key}`);
 
 /** Every object the product stores belongs to one workspace and lives under this key prefix. */
@@ -63,7 +67,7 @@ const ERASE = ['dynamodb:Query', ...REMOVE];
  * - api: reads and writes; removes items only in `registry` (members, invitations, pending-request locks). The audit
  *   table is append-only for it: PutItem, never update or delete.
  * - housekeeping: erases what deleted workspaces hold, in all four tables, and records the outcome in `registry`.
- * - ops: the same erasing (action `purge`), workspace status changes in `registry`, and an audit entry for each.
+ * - ops: the same erasing (action `purge`), an administrator's invitation or role in `registry`, and an audit entry for it.
  */
 export const TABLE_ACCESS: Record<FunctionKey, Record<LogicalTable, string[]>> = {
   api: { registry: [...READ, ...PUT, ...REMOVE], config: [...READ, ...PUT], ledger: [...READ, ...PUT], audit: ['dynamodb:GetItem', 'dynamodb:Query', ...PUT] },
@@ -100,7 +104,9 @@ export class ApplicationStack extends Stack {
     });
     const stage = this.api.defaultStage!.node.defaultChild as apigw.CfnStage;
     stage.defaultRouteSettings = { throttlingBurstLimit: 200, throttlingRateLimit: 100, detailedMetricsEnabled: true };
-    const accessLogs = new logs.LogGroup(this, 'ApiAccessLogs', { retention });
+    // Logs go when this stack goes. A log group left behind under a fixed name would stop the stack being created
+    // again (a retried first install, or installing again after an uninstall). The data is in the foundation stack.
+    const accessLogs = new logs.LogGroup(this, 'ApiAccessLogs', { retention, removalPolicy: RemovalPolicy.DESTROY });
     stage.accessLogSettings = {
       destinationArn: accessLogs.logGroupArn,
       format: JSON.stringify({ requestId: '$context.requestId', routeKey: '$context.routeKey', status: '$context.status', latency: '$context.responseLatency', error: '$context.authorizer.error' }),
@@ -108,17 +114,20 @@ export class ApplicationStack extends Stack {
 
     // ---------------- functions ----------------
     const issuer = `https://cognito-idp.${Aws.REGION}.amazonaws.com/${props.userPool.userPoolId}`;
-    // Every function needs to know the installation and where its state is. Only the API function verifies
-    // sign-in tokens and looks people up, so only it is told about the user pool.
+    // Every function needs to know the installation, who its first administrator is and where its state is. Only
+    // the API function verifies sign-in tokens. It and the ops function make accounts for invited people, so both
+    // are told which user pool; housekeeping is not.
     const stateEnv: Record<string, string> = {
       [LAMBDA_ENV.installationName]: name,
+      [LAMBDA_ENV.adminEmail]: props.adminEmail,
       [LAMBDA_ENV.tablePrefix]: tablePrefix(name),
       [LAMBDA_ENV.configBucket]: props.configBucket.bucketName,
       [LAMBDA_ENV.version]: props.version,
       NODE_OPTIONS: '--enable-source-maps',
     };
+    const poolEnv: Record<string, string> = { [LAMBDA_ENV.userPoolId]: props.userPool.userPoolId };
     const signInEnv: Record<string, string> = {
-      [LAMBDA_ENV.userPoolId]: props.userPool.userPoolId,
+      ...poolEnv,
       [LAMBDA_ENV.userPoolClientId]: props.userPoolClient.userPoolClientId,
       ...(props.automationClient ? { [LAMBDA_ENV.automationClientId]: props.automationClient.userPoolClientId } : {}),
       [LAMBDA_ENV.issuer]: issuer,
@@ -128,7 +137,7 @@ export class ApplicationStack extends Stack {
       const dir = join(props.lambdaDir, e.name);
       if (!existsSync(join(dir, 'index.mjs'))) throw new Error(`missing Lambda bundle ${dir}; run pnpm build:lambdas`);
       const physicalName = functionName(name, e.name);
-      const logGroup = new logs.LogGroup(this, `Logs-${e.name}`, { logGroupName: `/aws/lambda/${physicalName}`, retention });
+      const logGroup = new logs.LogGroup(this, `Logs-${e.name}`, { logGroupName: `/aws/lambda/${physicalName}`, retention, removalPolicy: RemovalPolicy.DESTROY });
       const fn = new lambda.Function(this, `Fn-${e.name}`, {
         functionName: physicalName,
         description: e.description,
@@ -139,7 +148,7 @@ export class ApplicationStack extends Stack {
         memorySize: 1024,
         timeout: Duration.seconds(TIMEOUT_SECONDS[e.name]),
         logGroup,
-        environment: e.name === 'api' ? { ...stateEnv, ...signInEnv } : stateEnv,
+        environment: e.name === 'api' ? { ...stateEnv, ...signInEnv } : e.name === 'ops' ? { ...stateEnv, ...poolEnv } : stateEnv,
         tracing: lambda.Tracing.ACTIVE,
       });
       this.functions[e.name] = fn;
@@ -158,9 +167,13 @@ export class ApplicationStack extends Stack {
     }
     const f = this.functions;
 
-    // People sign themselves up. The API only looks a person up (name and email of a member); it cannot create,
-    // change, disable or delete anyone in the user pool.
-    f.api.addToRolePolicy(new iam.PolicyStatement({ sid: 'UserLookup', actions: ['cognito-idp:AdminGetUser'], resources: [props.userPool.userPoolArn] }));
+    // Nobody can make their own account. The API function (when an administrator invites someone) and the ops
+    // function (for the administrator named at install, or to recover access) look a person up and make an
+    // account, which Cognito then emails. Neither can change, disable, delete or list anyone in the user pool,
+    // set a password or read one.
+    for (const fn of [f.api, f.ops]) {
+      fn.addToRolePolicy(new iam.PolicyStatement({ sid: 'Accounts', actions: ['cognito-idp:AdminGetUser', 'cognito-idp:AdminCreateUser'], resources: [props.userPool.userPoolArn] }));
+    }
 
     // The only schedule: once a day, erase what deleted workspaces held (never use case work).
     new events.Rule(this, 'Housekeeping', {
@@ -213,5 +226,6 @@ export class ApplicationStack extends Stack {
     new CfnOutput(this, OUTPUTS.apiUrl, { value: this.api.apiEndpoint });
     new CfnOutput(this, OUTPUTS.opsFunction, { value: f.ops.functionName });
     new CfnOutput(this, OUTPUTS.version, { value: props.version });
+    new CfnOutput(this, OUTPUTS.installOptions, { value: JSON.stringify(props.installOptions ?? { adminEmail: props.adminEmail }), description: 'The choices made at install; an upgrade reuses them' });
   }
 }

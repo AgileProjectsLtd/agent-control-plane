@@ -112,7 +112,6 @@ test('an invitation can be declined, and it is then gone', async ({ page }) => {
   await expect(waiting).toContainText(WATTLEBROOK);
   await expect(waiting).toContainText('Use-case owner');
   await page.getByTestId(`decline-${WATTLEBROOK}`).click();
-  await expect(page.getByTestId('no-invitations')).toBeVisible();
   await expect(page.getByTestId('waiting-invitations')).toHaveCount(0);
   // Declining is recorded for the organisation's administrators.
   await signInAs(page, 'demo-administrator', at('jo.petrakis'));

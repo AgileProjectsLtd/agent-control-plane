@@ -263,6 +263,8 @@ export const LIMITS = {
   pendingInvitationsPerWorkspace: 100,
   workspacesPerUser: 3,
   invitationDays: 30,
+  /** How long an invited person has to sign in for the first time before they need inviting again. */
+  temporaryPasswordDays: 7,
   reviewMonths: 6,
   reportMonths: 24,
 } as const;

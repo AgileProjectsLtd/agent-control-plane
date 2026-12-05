@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Security checks made at the API, through the real router and handlers with the hosted tenancy: nothing is
+// Security checks made at the API, through the real router and handlers with workspaces decided by membership: nothing is
 // reachable without signing in, a workspace is closed to everyone who is not in it, a role cannot be had by
 // asking for it, errors and logs do not repeat what was sent, and exports cannot carry spreadsheet formulas.
 // In-memory storage and simulated sign-in: this does NOT certify AWS behaviour (API Gateway, Cognito, IAM).

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Lambda entry points of the API package (HTTP, operator actions, housekeeping), run against the in-memory
+// Lambda entry points of the API package (HTTP, the AWS administrator's actions, housekeeping), run against the in-memory
 // context. createAwsContext is replaced; no AWS calls are made and nothing here is AWS evidence.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { WORKSPACE_HEADER } from '@acp/contracts';
@@ -83,13 +83,12 @@ describe('API HTTP entry point', () => {
 });
 
 describe('ops entry point', () => {
-  it('builds a context without the sign-in directory and rejects unknown actions', async () => {
-    const before = (await workspaceService.listWorkspaces(root)).length;
-    await founder('dana', 'Lakeside Print');
-    const r = await opsHandler({ action: 'list-workspaces' }, { invokedFunctionArn: ARN });
-    expect(r).toMatchObject({ count: before + 1 });
-    expect(createAwsContext).toHaveBeenCalledWith(process.env, {}, ARN);
+  it('builds a context with the sign-in directory (it gives administrators their accounts) and rejects unknown actions', async () => {
+    const r = await opsHandler({ action: 'status' }, { invokedFunctionArn: ARN });
+    expect(r).toMatchObject({ installation: 'acp', organisation: null });
+    expect(createAwsContext).toHaveBeenCalledWith(process.env, { directory: true }, ARN);
     await expect(opsHandler({ action: 'seed' } as never)).rejects.toThrow(/unknown ops action/);
+    await expect(opsHandler({ action: 'list-workspaces' } as never)).rejects.toThrow(/unknown ops action/);
     await expect(opsHandler(undefined as never)).rejects.toThrow(/unknown ops action/);
   });
 });

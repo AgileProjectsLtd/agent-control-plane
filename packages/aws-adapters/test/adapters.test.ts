@@ -57,8 +57,35 @@ describe('Cognito directory', () => {
       ['AdminGetUserCommand', { UserPoolId: 'pool', Username: 'u-2' }],
       ['AdminGetUserCommand', { UserPoolId: 'pool', Username: 'nobody' }],
     ]);
-    // The directory can only look people up: there is nothing on it that creates, lists or changes them.
-    expect(Object.getOwnPropertyNames(CognitoDirectory.prototype).sort()).toEqual(['constructor', 'getUser']);
+    // Looking a person up and making an invited person's account are all it can do: nothing lists, changes or removes people.
+    expect(Object.getOwnPropertyNames(CognitoDirectory.prototype).sort()).toEqual(['constructor', 'ensureAccount', 'getUser']);
+  });
+
+  it('makes an account for an invited address, and Cognito (not the product) emails the temporary password', async () => {
+    const status: Record<string, string> = { 'waiting@example.org': 'FORCE_CHANGE_PASSWORD', 'active@example.org': 'CONFIRMED' };
+    const client = stub((c) => {
+      const { Username, MessageAction } = c.input as { Username: string; MessageAction?: string };
+      if (c.constructor.name === 'AdminGetUserCommand') return { Username: 'sub-1', UserStatus: status[Username] };
+      if (c.constructor.name !== 'AdminCreateUserCommand') return err('Unexpected');
+      if (Username === 'down@example.org') return err('TooManyRequestsException', 400);
+      return status[Username] && MessageAction !== 'RESEND' ? err('UsernameExistsException', 400) : { User: { Username: 'sub-1' } };
+    });
+    const d = new CognitoDirectory('pool', client);
+    expect(await d.ensureAccount('new@example.org')).toBe('created');
+    // Receiving the email is what proves the address, so the account is created with it marked verified. No password is set here.
+    expect(client.calls.map((c) => [c.constructor.name, c.input])).toEqual([
+      ['AdminCreateUserCommand', { UserPoolId: 'pool', Username: 'new@example.org', DesiredDeliveryMediums: ['EMAIL'], UserAttributes: [{ Name: 'email', Value: 'new@example.org' }, { Name: 'email_verified', Value: 'true' }] }],
+    ]);
+    expect(JSON.stringify(client.calls)).not.toMatch(/TemporaryPassword|SUPPRESS/);
+
+    // Someone who has not signed in yet is sent a fresh temporary password; someone who has is left alone.
+    client.calls.length = 0;
+    expect(await d.ensureAccount('waiting@example.org')).toBe('resent');
+    expect(client.calls.map((c) => [c.constructor.name, (c.input as { MessageAction?: string }).MessageAction])).toEqual([['AdminCreateUserCommand', undefined], ['AdminGetUserCommand', undefined], ['AdminCreateUserCommand', 'RESEND']]);
+    client.calls.length = 0;
+    expect(await d.ensureAccount('active@example.org')).toBe('exists');
+    expect(client.calls.map((c) => c.constructor.name)).toEqual(['AdminCreateUserCommand', 'AdminGetUserCommand']);
+    await expect(d.ensureAccount('down@example.org')).rejects.toMatchObject({ name: 'TooManyRequestsException' });
   });
 });
 
@@ -85,11 +112,11 @@ describe('Lambda HTTP adapter', () => {
   });
   it('derives installation info from the function ARN', () => {
     expect(parseFunctionArn('arn:aws-us-gov:lambda:us-gov-west-1:123456789012:function:f')).toEqual({ partition: 'aws-us-gov', region: 'us-gov-west-1', accountId: '123456789012' });
-    const i = installationFromEnv({ ACP_INSTALLATION_NAME: 'acp', ACP_TABLE_PREFIX: 'acp-acp-' }, 'arn:aws:lambda:eu-west-1:123456789012:function:f');
+    const i = installationFromEnv({ ACP_INSTALLATION_NAME: 'acp', ACP_TABLE_PREFIX: 'acp-acp-', ACP_ADMIN_EMAIL: 'admin@example.org' }, 'arn:aws:lambda:eu-west-1:123456789012:function:f');
     expect(i).toMatchObject({ accountId: '123456789012', region: 'eu-west-1', local: false, tablePrefix: 'acp-acp-' });
     expect(i.sourceCommit).toBeUndefined();
-    expect(installationFromEnv({ ACP_INSTALLATION_NAME: 'acp', ACP_TABLE_PREFIX: 'acp-acp-', ACP_SOURCE_COMMIT: 'a'.repeat(40) }).sourceCommit).toBe('a'.repeat(40));
-    expect(installationFromEnv({ ACP_INSTALLATION_NAME: 'acp', ACP_TABLE_PREFIX: 'acp-acp-', ACP_SOURCE_COMMIT: 'main' }).sourceCommit).toBeUndefined();
+    expect(installationFromEnv({ ACP_INSTALLATION_NAME: 'acp', ACP_TABLE_PREFIX: 'acp-acp-', ACP_ADMIN_EMAIL: 'admin@example.org', ACP_SOURCE_COMMIT: 'a'.repeat(40) }).sourceCommit).toBe('a'.repeat(40));
+    expect(installationFromEnv({ ACP_INSTALLATION_NAME: 'acp', ACP_TABLE_PREFIX: 'acp-acp-', ACP_ADMIN_EMAIL: 'admin@example.org', ACP_SOURCE_COMMIT: 'main' }).sourceCommit).toBeUndefined();
     expect(() => installationFromEnv({})).toThrow(/ACP_INSTALLATION_NAME/);
   });
 });

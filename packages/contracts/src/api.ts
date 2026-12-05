@@ -41,6 +41,12 @@ export interface ServiceInfo {
   sourceCommit?: string;
   /** True only for the synthetic demo. */
   demo: boolean;
+  /**
+   * True for an installation: it holds one organisation, set up by the administrator named at install, and
+   * inviting someone makes them a sign-in account that is emailed a temporary password. False for the demo and
+   * for the local test harness, where nothing is emailed.
+   */
+  singleOrganisation: boolean;
 }
 
 export interface WorkspaceSummary {
@@ -67,6 +73,11 @@ export interface MeResponse {
   workspaces: WorkspaceSummary[];
   /** Invitations waiting for this person's email address. */
   invitations: InvitationView[];
+  /**
+   * True when this person may set an organisation up now. In an installation that is only the administrator
+   * named at install, and only while the installation has no organisation.
+   */
+  canCreateWorkspace: boolean;
   /** Present when the request named a workspace the person belongs to (or they belong to exactly one). */
   workspace?: WorkspaceSummary & { permissions: Permission[]; currency: Currency; setupComplete: boolean };
   service: ServiceInfo;
@@ -99,6 +110,12 @@ export interface Invitation {
   invitedAt: string;
   expiresAt: string;
   status: 'pending' | 'accepted' | 'declined' | 'revoked';
+}
+
+/** A new invitation, with what the sign-in service did for its address (absent where nothing is emailed). */
+export interface InvitationCreated extends Invitation {
+  /** `created`: a temporary password was emailed. `resent`: emailed again. `exists`: they already sign in; nothing was emailed. */
+  account?: 'created' | 'resent' | 'exists';
 }
 
 // ---------------- use cases ----------------

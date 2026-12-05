@@ -163,6 +163,7 @@ export class ConsoleStack extends Stack {
     new CfnOutput(this, OUTPUTS.consoleUrl, { value: `${this.consoleUrl}/` });
     new CfnOutput(this, OUTPUTS.consoleBucket, { value: this.bucket.bucketName });
     new CfnOutput(this, OUTPUTS.distributionId, { value: this.distribution.distributionId });
+    new CfnOutput(this, OUTPUTS.distributionDomain, { value: this.distribution.distributionDomainName });
     new CfnOutput(this, OUTPUTS.userPoolClientId, { value: this.userPoolClient.userPoolClientId });
   }
 }

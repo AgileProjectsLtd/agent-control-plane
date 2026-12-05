@@ -7,7 +7,7 @@ import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import type { Construct } from 'constructs';
-import { INDEX_NAMES, OUTPUTS, TABLE_NAMES, physicalTableName } from '@acp/contracts';
+import { INDEX_NAMES, LIMITS, OUTPUTS, TABLE_NAMES, physicalTableName } from '@acp/contracts';
 
 export type LogicalTable = (typeof TABLE_NAMES)[number];
 export type TableIndex = keyof typeof INDEX_NAMES;
@@ -47,7 +47,12 @@ export interface FoundationStackProps extends StackProps {
   /** Second factor (authenticator app only, never SMS). `optional`: each person may turn it on. Default `optional`. */
   mfa?: MfaMode;
   /**
-   * Send sign-up and recovery emails from this address through Amazon SES instead of the Cognito built-in sender.
+   * Where the console is, when that is known before it is built (a custom domain). The invitation email names it;
+   * without it the email says to ask the person who sent the invitation.
+   */
+  consoleAddress?: string;
+  /**
+   * Send invitation and password emails from this address through Amazon SES instead of the Cognito built-in sender.
    * The address (or its domain) must already be a verified SES identity in `sesRegion`, out of the SES sandbox.
    */
   sesFromEmail?: string;
@@ -102,16 +107,23 @@ export class FoundationStack extends Stack {
       }),
     );
 
-    // Anyone may sign up with an email address; Cognito proves the address with a code. The pool holds sign-in
-    // only: who belongs to which workspace, and in which role, is the product's own data (no groups here).
-    // Sign-up is open to the internet and nothing that costs money (such as a web application firewall) stands
-    // in front of it; add one in the operator's own account if abuse appears.
+    // Nobody can make their own account: self sign-up is off, so a stranger who finds the sign-in page can do
+    // nothing with it. An account is made for the administrator named at install and for each person an
+    // administrator invites; Cognito emails them a temporary password, which they must change at first sign-in.
+    // The pool holds sign-in only: who holds which role is the product's own data (no groups here).
+    const where = props.consoleAddress ? `Sign in at ${props.consoleAddress}` : 'The person who invited you has the address to sign in at';
     this.userPool = new cognito.UserPool(this, 'UserPool', {
       userPoolName: `acp-${name}`,
-      selfSignUpEnabled: true,
+      selfSignUpEnabled: false,
       signInAliases: { email: true },
       autoVerify: { email: true },
       standardAttributes: { email: { required: true, mutable: true } },
+      userInvitation: {
+        emailSubject: 'You have been invited to your organisation\'s AI register',
+        // Cognito requires both placeholders. The email is sent by Cognito; the product itself sends nothing.
+        emailBody: `You have been invited to your organisation's AI register (Agent Control Plane). ${where}.<br><br>Email address: {username}<br>Temporary password: {####}<br><br>You will be asked to choose your own password the first time. The temporary password stops working after ${LIMITS.temporaryPasswordDays} days; ask for a new invitation if it has lapsed.`,
+      },
+      // Used for the code that resets a forgotten password.
       userVerification: {
         emailStyle: cognito.VerificationEmailStyle.CODE,
         emailSubject: 'Your Agent Control Plane verification code',
@@ -120,15 +132,15 @@ export class FoundationStack extends Stack {
       mfa: props.mfa === 'required' ? cognito.Mfa.REQUIRED : cognito.Mfa.OPTIONAL,
       mfaSecondFactor: { otp: true, sms: false },
       accountRecovery: cognito.AccountRecovery.EMAIL_ONLY,
-      passwordPolicy: { minLength: 12, requireLowercase: true, requireUppercase: true, requireDigits: true, requireSymbols: false, tempPasswordValidity: Duration.days(3) },
+      passwordPolicy: { minLength: 12, requireLowercase: true, requireUppercase: true, requireDigits: true, requireSymbols: false, tempPasswordValidity: Duration.days(LIMITS.temporaryPasswordDays) },
       // Default: the Cognito built-in sender, which costs nothing but sends only a small number of emails a day
-      // for the whole pool (about 50; see the Cognito quotas). That is enough to try the product, not to run a
-      // public service: set `sesFromEmail` before sign-ups matter.
+      // for the whole pool (about 50; see the Cognito quotas). That covers invitations and password resets for a
+      // small organisation; set `sesFromEmail` to send more, or from your own address.
       email: props.sesFromEmail ? cognito.UserPoolEmail.withSES({ fromEmail: props.sesFromEmail, sesRegion: props.sesRegion }) : undefined,
       deletionProtection: true,
       removalPolicy: RemovalPolicy.RETAIN,
     });
-    // Hosted sign-in pages; with self sign-up on, the same domain serves the sign-up page (/signup).
+    // Hosted sign-in pages. With self sign-up off they offer sign-in and password reset, and no way to register.
     this.userPoolDomain = this.userPool.addDomain('HostedUi', { cognitoDomain: { domainPrefix: `acp-${name}-${Aws.ACCOUNT_ID}` } });
 
     new CfnOutput(this, OUTPUTS.userPoolId, { value: this.userPool.userPoolId });

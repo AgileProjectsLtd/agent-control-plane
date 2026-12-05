@@ -19,10 +19,17 @@ export interface DirectoryUser {
   emailVerified: boolean;
   enabled: boolean;
 }
-/** The sign-in service's record of a person. Read-only: people sign themselves up. */
+/**
+ * What the sign-in service did for an address: `created` an account and emailed a temporary password, `resent`
+ * that email to an account nobody has signed in to yet, or found that one `exists` and is in use (no email).
+ */
+export type AccountOutcome = 'created' | 'resent' | 'exists';
+/** The sign-in service's record of a person. Nobody can make their own account: one is made when they are invited. */
 export interface IdentityDirectory {
   readonly simulated: boolean;
   getUser(userId: string): Promise<DirectoryUser | undefined>;
+  /** Makes sure `email` has an account to sign in with. The sign-in service, not the product, sends the email. */
+  ensureAccount(email: string): Promise<AccountOutcome>;
 }
 
 export interface Logger {
@@ -40,8 +47,14 @@ export interface InstallationInfo {
   version: string;
   /** True only for the local server; never true in AWS. */
   local: boolean;
-  /** True only for the synthetic demo (never the hosted service). */
+  /** True only for the synthetic demo (never an installation). */
   demo?: boolean;
+  /**
+   * Set by every installation: it holds one organisation, and only this address (named when it was installed)
+   * may set that organisation up. Everyone else joins by invitation. Not set by the demo, the local test
+   * harness or unit tests, which keep many workspaces side by side.
+   */
+  singleOrganisation?: { adminEmail: string };
   /** Exact source commit of this build, when known (ACP_SOURCE_COMMIT). */
   sourceCommit?: string;
 }

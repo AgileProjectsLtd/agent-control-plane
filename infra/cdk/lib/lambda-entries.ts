@@ -10,7 +10,7 @@ export interface LambdaEntry {
 
 export const LAMBDA_ENTRIES = [
   { name: 'api', entry: 'services/api/src/index.ts', description: 'The API: account, workspaces, register, decisions, activity, reports and audit' },
-  { name: 'ops', entry: 'services/api/src/ops.ts', description: 'Operator actions on workspaces (list, suspend, restore, delete, purge); invoked with AWS credentials only' },
+  { name: 'ops', entry: 'services/api/src/ops.ts', description: 'Actions for whoever holds the AWS account (status, invite an administrator, purge); invoked with AWS credentials only' },
   { name: 'housekeeping', entry: 'services/api/src/housekeeping.ts', description: 'Erases the contents of deleted workspaces (scheduled)' },
 ] as const satisfies readonly LambdaEntry[];
 

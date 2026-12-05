@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Another new customer on the local server: they load a first list of use cases from a spreadsheet, then add
+// Another new organisation on the local server: they load a first list of use cases from a spreadsheet, then add
 // one by hand and let the five questions suggest how risky it is. The tests share the server's state, so they
 // run in this order and stop at the first failure.
 import { expect, test } from '@playwright/test';
@@ -12,7 +12,7 @@ const FIT_FOR_WORK = 'Fit-for-work summaries,AI feature inside an application,Ex
 
 test.describe.configure({ mode: 'serial' });
 
-test('a new customer loads a first list from a spreadsheet: problems are shown beside each row and nothing is added until they say so', async ({ page }) => {
+test('a new organisation loads a first list from a spreadsheet: problems are shown beside each row and nothing is added until they say so', async ({ page }) => {
   await signInAs(page, 'jordan', PEOPLE.jordan);
   await page.getByLabel('Name of your organisation').fill(ORGANISATION);
   await page.getByTestId('create-workspace').click();

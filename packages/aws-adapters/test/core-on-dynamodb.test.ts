@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Runs the workspace flows (sign-up, membership, isolation, deletion) through DynamoDbTableStore against the
+// Runs the workspace flows (setting up, membership, isolation, deletion) through DynamoDbTableStore against the
 // strict command emulator: the same router and services as production, with DynamoDB expressions really built.
 // In-process only: nothing here is AWS evidence.
 import { describe, expect, it } from 'vitest';

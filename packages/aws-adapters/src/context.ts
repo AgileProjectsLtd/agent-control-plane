@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // Builds the AWS application context for a Lambda from LAMBDA_ENV variables. Each service
 // requests only the adapters it is permitted to use (IAM grants mirror these choices).
-import { LAMBDA_ENV } from '@acp/contracts';
+import { EMAIL_REGEX, LAMBDA_ENV } from '@acp/contracts';
 import { consoleLogger, systemClock, type AppContext, type InstallationInfo } from '@acp/core';
 import { DynamoDbTableStore } from './dynamodb-store';
 import { S3BlobStore } from './s3-blob-store';
 import { CognitoDirectory } from './cognito';
 
 export interface AwsContextOptions {
-  /** Cognito lookups of a person's verified email address (needed wherever workspaces are created or joined). */
+  /** The Cognito user pool: a person's verified email address, and the account made for someone who is invited. */
   directory?: boolean;
 }
 
@@ -26,10 +26,21 @@ function required(env: Env, key: string): string {
   return v;
 }
 
+/**
+ * Every installation is one organisation's own: it must say who its first administrator is. Without that nobody
+ * could be told apart from a stranger, so a function that is not told refuses to start.
+ */
+function adminEmail(env: Env): string {
+  const email = required(env, LAMBDA_ENV.adminEmail).trim().toLowerCase();
+  if (email.length > 254 || !EMAIL_REGEX.test(email)) throw new Error(`${LAMBDA_ENV.adminEmail} is not an email address`);
+  return email;
+}
+
 export function installationFromEnv(env: Env, invokedFunctionArn?: string): InstallationInfo {
   const parsed = parseFunctionArn(invokedFunctionArn);
   const installationName = required(env, LAMBDA_ENV.installationName);
   return {
+    singleOrganisation: { adminEmail: adminEmail(env) },
     installationName,
     region: parsed?.region ?? env.AWS_REGION ?? 'us-east-1',
     accountId: parsed?.accountId ?? env.ACP_ACCOUNT_ID ?? '000000000000',

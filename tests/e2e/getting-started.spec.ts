@@ -17,9 +17,8 @@ const primary = (page: Page) => page.getByTestId('primary-action');
 
 test('a first person sets up their organisation and records its first use case', async ({ page }) => {
   await signInAs(page, 'alex', PEOPLE.alex);
-  // Nobody has invited Alex and they belong to nothing yet: the welcome page offers to set one up.
+  // Alex belongs to nothing yet: the welcome page offers to set an organisation up.
   await expect(page.getByTestId('welcome')).toBeVisible();
-  await expect(page.getByTestId('no-invitations')).toBeVisible();
   await page.getByLabel('Name of your organisation').fill(ORGANISATION);
   await page.getByLabel('Currency you keep costs in').selectOption('NZD');
   await page.getByTestId('create-workspace').click();
@@ -102,8 +101,9 @@ test('a colleague is invited, accepts as themselves, signs off, and the use case
   await page.getByTestId('send-invitation').click();
   await expect(page.getByTestId('invited')).toBeVisible();
   await expect(page.getByTestId(`invitation-${PEOPLE.sam}`)).toBeVisible();
-  // Nothing is emailed: the person inviting is told to pass the word on themselves.
+  // The local test server emails nobody, and says so (an installation emails a temporary password: installation.spec.ts).
   await expect(page.getByTestId('no-email-sent')).toBeVisible();
+  await expect(page.getByTestId('invited')).toContainText('no email goes out');
 
   // Sam finds the invitation waiting, with the organisation's name and the roles offered.
   await signInAs(page, 'sam', PEOPLE.sam);
@@ -213,7 +213,7 @@ test('pausing records the pause and says plainly that the tool itself has not be
 });
 
 test('someone whose address is not confirmed cannot set up an organisation, and is told why', async ({ page }) => {
-  // Until the address is confirmed the service does not vouch for it, so the page shows the sign-in name only.
+  // Until the address is confirmed the sign-in service does not vouch for it, so the page shows the sign-in name only.
   await signInAs(page, 'casey', 'casey');
   await expect(page.getByTestId('welcome')).toBeVisible();
   await page.getByLabel('Name of your organisation').fill('Casey’s Clinic');

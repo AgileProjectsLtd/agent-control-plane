@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // LOCAL DEVELOPMENT SERVER ONLY. Runs the product in-process on in-memory storage and serves the built console.
-// It has two modes:
-//   - the hosted-style service (default): many workspaces, people sign up, create a workspace, invite each other.
-//     Who is signed in is taken from the `x-acp-dev-user` header. This is NOT authentication and is never deployed;
+// It has three modes:
+//   - the test harness (default): several test organisations side by side, which an installation never has. Who
+//     is signed in is taken from the `x-acp-dev-user` header. This is NOT authentication and is never deployed;
 //     in AWS identity comes only from the API Gateway authoriser. `--demo` adds a ready-made workspace.
+//   - as an installation (`--installed`): one organisation, set up only by the administrator named at install
+//     (Alex), joined only by invitation. The same header sign-in; no email is really sent.
 //   - the interactive demo (`--interactive-demo`): the same entry point the demo installation deploys.
 // See scripts/local/README.md.
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -12,10 +14,11 @@ import { extname, join, normalize, resolve } from 'node:path';
 import { DEMO_CSRF_HEADER, EMAIL_REGEX, WORKSPACE_HEADER } from '@acp/contracts';
 import { InMemoryBlobStore, InMemoryTableStore, consoleLogger, type HttpRequest } from '@acp/core';
 import { createDemoApp, type DemoApp } from '@acp/demo';
-import { createHarness, REPO_ROOT, type Harness, type LocalPerson } from './harness';
+import { createHarness, INSTALLED_ADMIN, REPO_ROOT, type Harness, type LocalPerson } from './harness';
 import { releaseInfo, wattlebrookContent, seedWattlebrook } from './scenario';
 
 export const LOCAL_LABEL = 'LOCAL SERVER — in-memory storage, sign-in by header (not authentication). Never use in production.';
+export const LOCAL_INSTALLED_LABEL = `${LOCAL_LABEL} Behaves as an installation: one organisation, set up by ${INSTALLED_ADMIN}; invitations are recorded but no email is really sent.`;
 export const LOCAL_DEMO_LABEL = `${LOCAL_LABEL} Includes Wattlebrook Veterinary Group, a made-up organisation with synthetic figures.`;
 
 const STATIC_ROOT = join(REPO_ROOT, 'apps', 'console', 'dist');
@@ -35,8 +38,10 @@ const CSP =
 
 export interface DevServerOptions {
   port: number;
-  /** Hosted-style server only: add the made-up organisation from config/demo as a ready-made workspace. */
+  /** Test harness only: add the made-up organisation from config/demo as a ready-made workspace. */
   demo: boolean;
+  /** Behave as an installation: one organisation, set up by the administrator named at install. Not with `demo`. */
+  installed?: boolean;
   /** Anonymous interactive demo (a private workspace per visitor). Mutually exclusive with `demo`. */
   interactiveDemo?: boolean;
   /**
@@ -215,11 +220,12 @@ export async function startDevServer(opts: DevServerOptions) {
   return opts.interactiveDemo ? startInteractiveDemo(opts) : startLocalServer(opts);
 }
 
-/** The hosted-style service on in-memory storage, with sign-in by the `x-acp-dev-user` header. */
+/** The product on in-memory storage, with sign-in by the `x-acp-dev-user` header. */
 export async function startLocalServer(opts: DevServerOptions) {
-  const h = createHarness();
+  if (opts.installed && opts.demo) throw new Error('--installed and --demo cannot be combined: an installation holds one organisation');
+  const h = createHarness(opts.installed ? { adminEmail: INSTALLED_ADMIN } : {});
   const seeded = opts.demo ? await seedWattlebrook(h) : undefined;
-  const label = opts.demo ? LOCAL_DEMO_LABEL : LOCAL_LABEL;
+  const label = opts.demo ? LOCAL_DEMO_LABEL : opts.installed ? LOCAL_INSTALLED_LABEL : LOCAL_LABEL;
   const log = (msg: string) => {
     if (!opts.quiet) console.log(`[acp-local] ${msg}`);
   };
@@ -229,7 +235,7 @@ export async function startLocalServer(opts: DevServerOptions) {
       const url = new URL(req.url ?? '/', 'http://localhost');
       const path = url.pathname;
       if (path === '/local/info') {
-        json(res, 200, { data: { local: true, label, demo: opts.demo, demoWorkspaceId: seeded?.workspaceId ?? null } });
+        json(res, 200, { data: { local: true, label, demo: opts.demo, installed: Boolean(opts.installed), demoWorkspaceId: seeded?.workspaceId ?? null } });
         return;
       }
       if (path === '/local/users') {
@@ -283,7 +289,7 @@ export async function startLocalServer(opts: DevServerOptions) {
 
   await new Promise<void>((r) => server.listen(opts.port, opts.host ?? '127.0.0.1', r));
   log(label);
-  log(`listening on http://${opts.host ?? '127.0.0.1'}:${opts.port}${opts.demo ? ' (with the Wattlebrook Veterinary Group workspace)' : ' (no workspaces yet)'}`);
+  log(`listening on http://${opts.host ?? '127.0.0.1'}:${opts.port}${opts.demo ? ' (with the Wattlebrook Veterinary Group workspace)' : opts.installed ? ' (as an installation: no organisation yet)' : ' (no workspaces yet)'}`);
   log(`sign in as: ${h.people.map((p) => p.userId).join(', ')}`);
   return { server, harness: h, seeded, close: () => new Promise<void>((r) => server.close(() => r())) };
 }

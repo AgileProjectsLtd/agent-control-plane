@@ -21,9 +21,9 @@ const PEOPLE_FIXED = 'Not available in the demo: its people are fixed, one for e
  * inside the visitor's own copy of the workspace.
  */
 export const DEMO_REFUSED: Readonly<Record<string, string>> = {
-  'POST /api/v1/workspaces': 'Not available in the demo: a demo has one workspace. Sign up to create your own.',
+  'POST /api/v1/workspaces': 'Not available in the demo: a demo has one workspace. Install the register in your own AWS account to set up your organisation.',
   'DELETE /api/v1/workspace': 'Not available in the demo. Use "Start fresh" to put the demo back as it was.',
-  'POST /api/v1/invitations': 'Not available in the demo: nobody can be invited to it. Sign up to invite your colleagues.',
+  'POST /api/v1/invitations': 'Not available in the demo: nobody can be invited to it. Install the register in your own AWS account to invite your colleagues.',
   'DELETE /api/v1/invitations/{id}': PEOPLE_FIXED,
   'POST /api/v1/invitations/{id}/accept': PEOPLE_FIXED,
   'POST /api/v1/invitations/{id}/decline': PEOPLE_FIXED,

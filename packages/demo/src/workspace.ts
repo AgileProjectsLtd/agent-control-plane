@@ -17,6 +17,10 @@ export class DemoDirectory implements IdentityDirectory {
     const u = this.byId.get(userId);
     return u ? { ...u } : undefined;
   }
+  /** The demo has no accounts to make and emails nobody. */
+  async ensureAccount(): Promise<never> {
+    throw new Error('the demo has no sign-in accounts');
+  }
 }
 
 export const DEMO_ACCOUNT = '000000000000';
