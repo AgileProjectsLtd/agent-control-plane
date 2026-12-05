@@ -5,7 +5,7 @@ Decisions that future changes must respect, each with its reason. Add a section 
 ## Register first: nothing in the path of an AI tool
 ACP is a register. Most AI in an organisation is bought, not built, so it does not sit between a person and a
 tool, and it prevents nothing at a provider. An earlier design that sat in the path of each model call was removed.
-Control at a provider returns only through connections, one at a time, when a customer needs one.
+Control at a provider returns only through connections, one at a time, when an organisation needs one.
 
 ## ACP records and reports; it never runs an AI tool
 No agent runner or hosting, no job queue or workflow engine, no arbitrary code execution, and no function with
@@ -18,7 +18,7 @@ card per use case. The card describes; it configures nothing. Where a technical 
 links to it.
 
 **Owners are identified by email address.** An owner need not have an account, so a register can be filled in before
-everyone has signed up.
+everyone has been invited.
 
 ## One lifecycle, and a use case can start in the middle
 `idea → assessed → approved → live ⇄ paused → retired`. Organisations arrive with AI already in use, so a use case can
@@ -67,12 +67,40 @@ already narrowed to that workspace. No handler chooses a workspace, takes a work
 shared storage.
 
 Membership and roles live in the product's own table, not in the sign-in service. Limits (`LIMITS`) cap what one
-workspace or person can create, because sign-up is open.
+workspace can hold.
 
-## Sign-up is self-service; invitations send no email
-People create their own account. The first person in a workspace gets every role and hands roles on. An invitation is
-a record, not a message: a service with open sign-up that emails addresses typed by strangers is a channel for
-abuse. Microsoft sign-in is a later option.
+An installation holds one workspace (next section). The boundary stays, with its tests, because the demo holds many
+workspaces at once and because it is what keeps a signed-in non-member out.
+
+## You run it yourself: one organisation per installation, and no hosted service
+ACP is a tool an organisation installs in its own AWS account. There is no service run by the maintainers and none is
+planned. This reverses an earlier decision to host one service that anyone could sign up to. The reasons: an
+organisation's record of its AI, with its owners' names and its costs, belongs in an account the organisation
+controls; and a free tool should not depend on someone else paying to host it.
+
+What follows from it, and must stay true:
+
+- **One organisation.** An AWS installation holds exactly one workspace. A record written with the workspace
+  (`INSTALLATION`/`ORGANISATION` in the registry table) makes a second one fail, even if two people try at once.
+- **The first administrator is named at install** (`adminEmail`, required). Only that verified address can set the
+  organisation up. The functions refuse to start without it.
+- **No public sign-up.** The user pool will not register anyone. The product makes an account for the administrator
+  named at install and for each person an administrator invites (`AdminCreateUser`), and the sign-in service emails
+  them a temporary password. A pre-sign-up check was considered and rejected: switching registration off is one
+  setting with nothing to get wrong. An invitation that cannot be emailed is not recorded.
+- **No service operator.** The cross-workspace actions (list, suspend, restore and delete workspaces) are gone from
+  the `ops` function. What remains is for whoever holds the AWS account: status, naming an administrator when none
+  is left, and running the clean-up. Naming an administrator is audited as done from the AWS account.
+- **Installed from a checkout.** `./install.sh` and `pnpm ac install | upgrade | uninstall` deploy the CDK app from
+  the code the organisation cloned. Nothing is published for it and nothing is sent to the maintainers. Uninstalling
+  keeps the data unless the person asks twice for it to be erased.
+- **The demo is the exception.** It is hosted by the maintainers, holds only made-up data, and keeps many temporary
+  workspaces apart.
+
+The local server keeps several organisations and test people by default, for development; `--installed` runs it as
+an installation does.
+
+Microsoft sign-in is a later option.
 
 ## Roles are fixed; a workspace assigns them
 Six roles defined in code (`ROLE_DEFINITIONS`). Everyone in a workspace can read the whole register: hiding one
@@ -112,11 +140,12 @@ route table. A visitor's copy is built by the same services a person would use (
 
 ## Release candidates are built here and published nowhere
 Every merge to `main` builds a candidate (`<version>-rc.<run number>`) and attests which commit and workflow produced
-it. Deployments take a candidate, never a branch. Public CI holds no cloud credentials.
+it. The maintainers' demo is deployed from a candidate, never a branch. An organisation installs from its own
+checkout. Public CI holds no cloud credentials.
 
 ## Code comes from the maintainers only, and there is no sign-off
-The code is public so that anyone can read what it does. It is a free tool run by one company, not a community
-project: pull requests are limited to collaborators and ideas come in as issues. If outside contributions are ever
+The code is public so that anyone can read what it does and run it. It is a free tool maintained by one company, not
+a community project: pull requests are limited to collaborators and ideas come in as issues. If outside contributions are ever
 accepted, bring a sign-off or a contributor agreement back first.
 
 ## Toolchain

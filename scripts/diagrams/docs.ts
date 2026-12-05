@@ -35,11 +35,11 @@ function tileCard(t: Theme, x: number, y: number, w: number, h: number, it: Item
 // ---------- What's inside: one installation ----------
 
 const ENTRIES: Item[] = [
-  { icon: 'browser', title: 'Console', sub: 'CloudFront · S3', body: 'Sign-up and sign-in with Amazon Cognito; the register, approvals, rules, budgets and four role views' },
+  { icon: 'browser', title: 'Console', sub: 'CloudFront · S3', body: 'Sign-in with Amazon Cognito, by invitation; the register, approvals, rules, budgets and four role views' },
   { icon: 'code', title: 'API', sub: '/api/v1 · JWT', body: 'The routes the console uses; each request is checked against the caller’s role in a workspace' },
 ];
 const SERVICES: Item[] = [
-  { icon: 'lock', title: 'Workspaces', body: 'one per organisation, kept apart from the rest' },
+  { icon: 'lock', title: 'Workspace', body: 'your organisation: one per installation' },
   { icon: 'users', title: 'People', body: 'members, roles and invitations' },
   { icon: 'card', title: 'Register', body: 'use cases with named owners, purpose and risk' },
   { icon: 'play', title: 'Lifecycle', body: 'idea to live, paused, retired: recorded decisions' },
@@ -61,8 +61,8 @@ export const whatsInside: Diagram = {
   name: 'whats-inside',
   title: 'What is inside Agent Control Plane',
   desc:
-    'One installation in one AWS account, serving many organisations, each in its own workspace. Two entry points: the console (CloudFront and S3, sign-up and sign-in with Amazon Cognito) and the API (/api/v1, JWT). ' +
-    'Twelve services: workspaces, people, register, lifecycle, rules, approvals, usage and cost, budgets, benefits, reporting, settings and audit. ' +
+    'One installation in your own AWS account, for one organisation. Two entry points: the console (CloudFront and S3, sign-in with Amazon Cognito, by invitation) and the API (/api/v1, JWT). ' +
+    'Twelve services: workspace, people, register, lifecycle, rules, approvals, usage and cost, budgets, benefits, reporting, settings and audit. ' +
     'Storage in four DynamoDB tables and an S3 bucket of use-case cards and settings. Nothing here connects to, calls or runs an AI tool: every entry is declared by its owner.',
   width: 960,
   height: 804,

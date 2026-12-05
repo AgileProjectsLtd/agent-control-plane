@@ -4,6 +4,9 @@ The demo lets anyone use the **real** console and API as the people of a made-up
 private copy that expires. It is live at [agentcontrolplane.app/demo](https://agentcontrolplane.app/demo/), deployed
 from an attested release candidate. Nothing in the product itself enables it.
 
+The demo is the only thing the maintainers host. To use the register for your own organisation,
+[install it](install.md) in your own AWS account.
+
 The organisation is **Wattlebrook Veterinary Group**, a made-up group of animal hospitals and clinics. Its register
 holds 15 AI use cases at every stage from idea to retired, with approvals signed and waiting, budgets, up to two
 years of monthly figures, and benefits claimed and validated.

@@ -9,10 +9,14 @@ public tools staff found for themselves, agents, and things made in-house.
 **ACP records and reports; it never runs an AI tool.** It calls no model and is not connected to any provider.
 Everything in it is entered by the people who own each use case.
 
+**You run it yourself.** It is installed in your organisation's own AWS account, one installation for one
+organisation. Nobody hosts it for you, and your data goes nowhere else (see [Install](install.md)).
+
 ## How it is used
 
-1. **Sign up and name your organisation.** That creates your workspace. You hold every role until you invite
-   colleagues.
+1. **Install it and name your organisation.** Someone with access to your AWS account [installs it](install.md) and
+   names the first administrator. That person signs in, names the organisation and holds every role until they
+   invite colleagues. Nobody can create their own account: everyone else joins by invitation.
 2. **List what you use.** Each use case gets a card: what it is, who provides it, who owns it, what it is for, the
    kinds of information it handles and how risky it is. Type them in, or import a spreadsheet.
 3. **Decide.** An idea is assessed, then approved. The rules you switch on decide who must sign.
@@ -48,39 +52,42 @@ What that means:
 - **Cost and usage are what people recorded.** They are not read from a provider or checked against a bill.
 - **ACP does not find AI that nobody has listed.**
 
-Also not built: connections to Microsoft 365, AWS or any other provider; Microsoft sign-in; email of any kind (an
-invitation is shown to a colleague when they sign in, and nothing notifies an approver); reading Excel workbook
-files (the import takes CSV, or rows pasted from a spreadsheet).
+Also not built: connections to Microsoft 365, AWS or any other provider; Microsoft sign-in; email beyond the one
+that gives an invited colleague a temporary password (nothing notifies an approver); reading Excel workbook files
+(the import takes CSV, or rows pasted from a spreadsheet).
 
 ## Architecture
 
-![Inside Agent Control Plane: a console and an API in front of the register, approvals, rules, cost and usage, benefits, reporting and audit, each organisation in its own workspace, stored in DynamoDB and S3. Nothing in it calls, hosts or switches off an AI tool.](images/whats-inside.svg)
+![Inside Agent Control Plane: a console and an API in front of the register, approvals, rules, cost and usage, benefits, reporting and audit, for one organisation, stored in DynamoDB and S3 in its own AWS account. Nothing in it calls, hosts or switches off an AI tool.](images/whats-inside.svg)
 
-People use the console. The console uses one API, `/api/v1`, and every caller is a signed-in person (Amazon Cognito:
-email and password, with an authenticator app as an option).
+Everything runs in your own AWS account, in one region. People use the console. The console uses one API,
+`/api/v1`, and every caller is a signed-in person (Amazon Cognito: email and password, with an authenticator app as
+an option). Accounts are made by invitation only.
 
-One service holds many organisations. Each has a workspace, and everything it owns is stored under that workspace's
-own key prefix. On every request the service checks that the caller is a member, then gives the code that answers
-storage that can reach nothing else (see [tenant isolation](security.md#tenant-isolation)).
+An installation holds one organisation, in one workspace. Everything the organisation owns is stored under that
+workspace's own key prefix. On every request the API checks that the caller is a member, then gives the code that
+answers storage that can reach nothing else (see [how the register is protected](security.md#tenant-isolation)).
 
-Everything is serverless and pay-per-use: API Gateway, three Lambda functions (the API, operator actions and a daily
-clean-up), four DynamoDB tables, S3, Cognito and a console served by CloudFront. No function has permission
-to call a model. The views are computed when asked for.
+Everything is serverless and almost all of it is priced by use: API Gateway, three Lambda functions (the API, the
+actions for your AWS administrator and a daily clean-up), four DynamoDB tables, S3, Cognito and a console served by
+CloudFront. No function has permission to call a model. The views are computed when asked for.
 
 The code layout is in [`AGENTS.md`](../AGENTS.md).
 
 ## Status
 
-Pre-release (0.1.0). Free: there is no paid plan.
+Pre-release (0.1.0). Free: there is no paid plan and no hosted service. AWS bills your own account for what your
+installation uses.
 
 | Item | State |
 |---|---|
 | Tests (unit, integration, security, browser) | Run on every change |
 | Local server | Works, on in-memory storage |
 | Demo | Live at [agentcontrolplane.app/demo](https://agentcontrolplane.app/demo/). It runs this code on AWS (the console, the services and the DynamoDB and S3 storage code) from an attested release candidate. Not load-tested |
-| Service to sign up to | **Not open.** Its stacks (foundation, application, console) build, and have not been deployed |
-| Sign-up and sign-in (Cognito), the operator actions and the daily clean-up | Not yet run on AWS: the demo does not use them |
-| Installing it yourself | Not supported: there is no upgrade, backup or restore command |
+| Installing in your own AWS account | Built: [install, upgrade and uninstall](install.md) commands. **Not yet run in a real AWS account.** Its stacks (foundation, console, application) build and are checked as templates, and the commands are tested against a stand-in for AWS |
+| Sign-in (Cognito) with accounts made by invitation, the invitation email, the AWS administrator's actions and the daily clean-up | Not yet run on AWS: the demo does not use them |
+| Upgrading | Deploys newer code onto the same data. There is no data migration |
+| Backup and restore | Export from the console, and AWS's own 35-day recovery of the tables. No restore command |
 | Independent security review | None yet |
 
 ## Compatibility

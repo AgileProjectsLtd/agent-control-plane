@@ -169,12 +169,14 @@ A figure that cannot be worked out is shown as N/A, never as zero.
 
 ## Workspaces, people and invitations
 
-A person can create a workspace (name and currency), invite colleagues by email address and role, change roles,
-export everything and delete the workspace by typing its name.
+An installation holds one organisation, in one workspace. The administrator named at install sets it up (name and
+currency). Administrators invite colleagues by email address and role, change roles, export everything and can
+delete the organisation by typing its name.
 
-An invitation is not emailed: the colleague sees it after signing in with that address. It lapses after 30 days. The
-currency (USD, AUD, NZD, GBP, EUR or CAD) cannot be changed once costs or benefits are recorded. Limits: 1,000 use
-cases, 200 members and 100 open invitations per workspace; a person can create or administer 3 workspaces.
+Nobody can create their own account. An invited colleague is emailed a temporary password, which works for 7 days,
+and sees the invitation after signing in ([the steps](install.md#signing-in-and-inviting-colleagues)). An invitation
+lapses after 30 days. The currency (USD, AUD, NZD, GBP, EUR or CAD) cannot be changed once costs or benefits are
+recorded. Limits: 1,000 use cases, 200 members and 100 open invitations.
 
 ## Audit
 

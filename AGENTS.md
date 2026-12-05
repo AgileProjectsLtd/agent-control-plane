@@ -1,13 +1,16 @@
 # Notes for coding agents working in this repository
 
 ## Non-negotiable
+- **ACP is a tool an organisation installs in its own AWS account.** There is no hosted service: do not add one, a
+  public sign-up, a call home, telemetry or anything that sends an installation's data elsewhere. One installation
+  holds one organisation. The demo is the only thing the maintainers host.
 - **ACP records and reports; it never runs an AI tool.** Never add an agent runner, agent job queue, workflow
   interpreter, arbitrary code execution, agent hosting or a function that can invoke a model.
 - **Never overstate coverage.** Every entry is `declared` until a real connection to its provider exists. Do not word
   a recorded decision (pausing, a rule, a budget) as if it were applied to the tool, and never raise a coverage label on
   fixtures, demo data or anything a person typed.
 - Never present fixtures or fictional demo data as an organisation's own data or as evidence from AWS.
-- Do not create paid AWS resources, publish packages, push to GitHub or change DNS without explicit operator approval.
+- Do not create paid AWS resources, publish packages, push to GitHub or change DNS without the maintainer's explicit approval.
 - Never persist or log prompts, model output, credentials or secrets.
 
 ## Layout
@@ -19,7 +22,8 @@
   (`src/scope.ts`, `src/tenancy.ts`, `src/services/workspaces.ts`), HTTP router and handlers (`src/api`).
 - `packages/aws-adapters` — AWS implementations of the ports. `services/*` — Lambda entry points.
 - `packages/demo`, `config/demo`, `services/demo-api` — the opt-in interactive demo (a fictional organisation).
-- `packages/ui`, `apps/console` — the console. `infra/cdk` — the stacks. `scripts/ac.ts` — operator CLI.
+- `packages/ui`, `apps/console` — the console. `infra/cdk` — the stacks. `scripts/ac.ts` and `install.sh` — install,
+  upgrade and uninstall for an organisation's AWS administrator (`scripts/install.ts`), and the maintainers' release checks.
 - `scripts/diagrams` — the docs diagrams (`pnpm diagrams` after a change). `scripts/security` — secret/privacy scan,
   licence policy. `docs/` — product documentation (`docs/overview.md` first).
 
@@ -30,6 +34,9 @@
 - Anything stored for a workspace goes through the scoped stores. New shared (root) records need a key that cannot
   collide with `WS#` and a reason to exist.
 - A change to routing, scoping, membership or deletion needs an adversarial test next to the existing ones.
+- An AWS installation holds one workspace, set up only by the administrator named at install, and nobody can make
+  their own account (`packages/core/test/installation.test.ts`). The demo and the local server keep several
+  workspaces; the isolation tests rely on that.
 
 ## Words
 The people using this are not engineers. In anything a person reads (console, API messages, docs): "use case",
@@ -46,6 +53,6 @@ tool already holds something, link to it.
 
 ## Workflow
 `pnpm lint && pnpm typecheck && pnpm test` before committing. Record decisions in `docs/decisions.md`. Keep the status
-statements in `README.md` and `docs/overview.md` honest: say plainly what is not built and what has not been verified
-on AWS.
+statements in `README.md`, `docs/overview.md` and `docs/install.md` honest: say plainly what is not built and what has
+not been verified on AWS. A change to what installing creates, asks or keeps changes `docs/install.md` too.
 Maintainer rules are in `.github/CONTRIBUTING.md`. Every merge to `main` builds an attested release candidate.
