@@ -1,31 +1,33 @@
 # Contributing
 
-Thank you for helping improve Agent Control Plane. The project is maintained by Agile Projects Limited
-(hello@agentcontrolplane.app); maintainers review and merge changes, triage reports and approve releases.
+Agent Control Plane is maintained by Agile Projects Limited (hello@agentcontrolplane.app). The code is public under
+the Apache License 2.0 so that anyone can read it, check what it does and reuse it.
 
-## Ground rules
-- **ACP controls agents; it never runs agents.** Changes that add an agent runner, agent scheduling, workflow
-  interpretation, arbitrary code execution or agent hosting will not be accepted.
-- No fabricated metrics, claims or fixtures presented as live data. Unknown values are shown as N/A; examples use
-  synthetic data. Say plainly what has not been verified on AWS.
+## Code changes are not being accepted
+**The project is not taking pull requests from outside the maintainers at present**, and pull requests on this
+repository are limited to its collaborators. Please do not prepare a change expecting it to be merged. You are free to
+fork the code under the licence.
+
+What helps:
+- **Something is wrong or unclear:** open an issue with what you did, what you expected and what happened. Never
+  include secrets, account identifiers or an organisation's own records.
+- **An idea:** open an issue describing the problem you have, not the code you would write.
+- **A security problem:** do not open a public issue; follow [SECURITY.md](SECURITY.md).
+
+There is no contributor agreement and no sign-off requirement: only the maintainers commit here.
+
+## For maintainers
+- **ACP records and reports; it never runs an AI tool.** No agent runner, scheduling, workflow interpretation,
+  arbitrary code execution, agent hosting or call to a model.
+- No fabricated metrics, claims or fixtures presented as live data. Say plainly what has not been verified on AWS.
 - Security boundaries ([docs/security.md](../docs/security.md)) and the tests in `tests/` are contracts: changes need
   tests, including negative tests for security controls.
 - Never commit secrets, `.env` files, credentials, account identifiers or customer data. CI runs a secret scan.
-- Changes to the non-negotiable rule above, security boundaries, public APIs, configuration schemas or the licence need
-  a section in [docs/decisions.md](../docs/decisions.md) and maintainer agreement.
+- A change to the rule above, security boundaries, public APIs, configuration schemas or the licence needs a section
+  in [docs/decisions.md](../docs/decisions.md).
+- Source files carry `SPDX-License-Identifier: Apache-2.0` where the format allows comments. Pin exact dependency
+  versions; shipped dependencies must pass `scripts/security/licence-check.mjs`.
 
-## Developer Certificate of Origin (DCO)
-Every commit must be signed off under the [Developer Certificate of Origin 1.1](https://developercertificate.org/) with
-your real name:
-
-```bash
-git commit -s -m "Describe the change"
-```
-
-This adds `Signed-off-by: Your Name <you@example.com>`, certifying that you wrote the change or otherwise have the right
-to submit it under the project licence. Unsigned commits cannot be merged, and nobody adds a sign-off on your behalf.
-
-## Development
 ```bash
 corepack enable
 pnpm install --frozen-lockfile
@@ -37,21 +39,10 @@ pnpm generate       # regenerate schemas, types and OpenAPI after editing packag
 node scripts/security/secret-scan.mjs
 ```
 
-## Pull requests
-- Keep changes focused, with tests and documentation; fill in the pull request template.
-- Source files carry `SPDX-License-Identifier: Apache-2.0` where the format allows comments.
-- Pin exact dependency versions and explain any new dependency (purpose, licence, maintenance). Shipped dependencies
-  must pass `scripts/security/licence-check.mjs`.
-- CI must pass; pull-request CI runs with a read-only token and no cloud credentials. A maintainer other than the author
-  approves.
-
-## Security issues
-Do not open public issues for vulnerabilities; follow [SECURITY.md](SECURITY.md).
+Every merge to `main` builds an attested release candidate (`build-candidate`); deployments use only those.
 
 ## Names and logo
 The Apache-2.0 licence does not grant use of the project's names or logo. You may refer to the project truthfully
 ("works with Agent Control Plane", "a fork of Agent Control Plane"), but forks and hosted services must use a different
 name and must not use the logo (`brand/`, a mark of Agile Projects Limited). AWS and Amazon Bedrock are trademarks of
 Amazon.com, Inc. or its affiliates; this project is not affiliated with or endorsed by AWS.
-
-By contributing you agree that your contributions are licensed under the Apache License 2.0.

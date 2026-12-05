@@ -83,12 +83,14 @@ this project (model permits, policy and approvals for self-built agents), not th
 
 Pre-release (0.1.0). The first version was a self-hosted control plane in the path of each agent's model calls. That
 was removed; this version is the register described above, reshaped for many organisations on one hosted service. The
-source builds and its tests pass, and the stacks synthesise, but **nothing in this version has been deployed to or
-verified on AWS**: there is no hosted service to sign up to yet, and no supported way to install it yourself. Use it
-to evaluate the idea, not to hold real records.
+source builds and its tests pass, and the public demo at [agentcontrolplane.app/demo](https://agentcontrolplane.app/demo/)
+runs this code on AWS. **The product itself (sign-up, workspaces, sign-in) has not been deployed to or verified on
+AWS**: there is no hosted service to sign up to yet, and no supported way to install it yourself. Use it to evaluate
+the idea, not to hold real records.
 
-Planned next, in order, and not yet built: the hosted service and a new public demo; Microsoft sign-in as an option;
-then connections to providers, one at a time, which is when an entry can become connected or enforced.
+It is a free tool: there is no paid plan. Planned next, in order, and not yet built: the hosted service, free to sign
+up to; Microsoft sign-in as an option; then connections to providers, one at a time, which is when an entry can become
+connected or enforced.
 
 ## Documentation
 
@@ -97,7 +99,8 @@ then connections to providers, one at a time, which is when an entry can become 
 
 ## Contributing, security and licence
 
-Contributions are welcome under the DCO: see [CONTRIBUTING](.github/CONTRIBUTING.md). Report vulnerabilities
+The code is public to read, check and reuse. Code changes from outside the maintainers are not being accepted at
+present; problems and ideas are welcome as issues: see [CONTRIBUTING](.github/CONTRIBUTING.md). Report vulnerabilities
 privately: see [SECURITY](.github/SECURITY.md).
 
 Apache License 2.0, © 2026 Agile Projects Limited. Free for personal and commercial use. The licence does not cover the
