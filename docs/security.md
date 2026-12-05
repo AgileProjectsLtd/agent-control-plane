@@ -141,5 +141,5 @@ integration and security tests and by tests on the generated templates.
 
 ## Reporting a vulnerability
 
-Report suspected vulnerabilities privately, as described in [SECURITY.md](../.github/SECURITY.md). Do not open a
+Report suspected vulnerabilities privately, as described in the [security policy](../.github/SECURITY.md). Do not open a
 public issue.

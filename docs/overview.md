@@ -113,7 +113,7 @@ switch an agent. It can reach none of your records. The API and the daily check 
 list, read usage, read state, switch off, switch on ([what it may do](security.md#the-connection-to-aws-agents)).
 Installed with `--agent-control off`, neither function exists.
 
-The code layout is in [`AGENTS.md`](../AGENTS.md).
+The code layout is in the [notes for coding agents](../AGENTS.md).
 
 ## Status
 
