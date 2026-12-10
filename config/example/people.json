@@ -1,0 +1,13 @@
+[
+  { "userId": "demo-ceo", "displayName": "Helen Marsh", "title": "Chief Executive", "email": "helen.marsh@wattlebrook.example", "roles": ["ceo"] },
+  { "userId": "demo-cfo", "displayName": "Marcus Oyelaran", "title": "Chief Financial Officer", "email": "marcus.oyelaran@wattlebrook.example", "roles": ["cfo"] },
+  { "userId": "demo-cto", "displayName": "Priya Raman", "title": "Chief Information Officer", "email": "priya.raman@wattlebrook.example", "roles": ["cto"] },
+  { "userId": "demo-compliance", "displayName": "Tom Ashby", "title": "Head of Risk and Compliance", "email": "tom.ashby@wattlebrook.example", "roles": ["compliance"] },
+  { "userId": "demo-owner", "displayName": "Sarah Lindqvist", "title": "Head of Veterinary Services", "email": "sarah.lindqvist@wattlebrook.example", "roles": ["owner"] },
+  { "userId": "demo-administrator", "displayName": "Jo Petrakis", "title": "IT Service Manager", "email": "jo.petrakis@wattlebrook.example", "roles": ["administrator"] },
+  { "userId": "grace-nakamura", "displayName": "Grace Nakamura", "title": "General Manager, Clinics", "email": "grace.nakamura@wattlebrook.example", "roles": ["owner"] },
+  { "userId": "daniel-okafor", "displayName": "Daniel Okafor", "title": "Laboratory Manager", "email": "daniel.okafor@wattlebrook.example", "roles": ["owner"] },
+  { "userId": "leila-haddad", "displayName": "Leila Haddad", "title": "Head of People and Corporate Services", "email": "leila.haddad@wattlebrook.example", "roles": ["owner"] },
+  { "userId": "ben-whitlock", "displayName": "Ben Whitlock", "title": "Finance Operations Manager", "email": "ben.whitlock@wattlebrook.example", "roles": ["owner"] },
+  { "userId": "amir-soltani", "displayName": "Amir Soltani", "title": "Head of Diagnostic Imaging", "email": "amir.soltani@wattlebrook.example", "roles": ["owner"] }
+]

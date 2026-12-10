@@ -1,0 +1,13 @@
+{
+  "name": "@acp/config",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "@acp/contracts": "workspace:*",
+    "ajv": "8.20.0",
+    "yaml": "2.9.1"
+  }
+}

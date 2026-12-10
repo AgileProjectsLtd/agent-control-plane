@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentcontrolplane.app/schemas/v1/UseCaseCard.schema.json",
+  "title": "UseCaseCard",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "const": "UseCaseCard"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,62}$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "assistant",
+        "embedded_feature",
+        "agent",
+        "custom_solution",
+        "public_tool"
+      ]
+    },
+    "provider": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "product": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "businessUnitId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,62}$"
+    },
+    "ownerName": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "ownerEmail": {
+      "type": "string",
+      "maxLength": 320,
+      "pattern": "^[^@\\s]{1,64}@[^@\\s]{1,255}\\.[^@\\s]{2,}$"
+    },
+    "technicalContact": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "risk": {
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high",
+        "critical"
+      ]
+    },
+    "purpose": {
+      "type": "string",
+      "maxLength": 2000
+    },
+    "usedBy": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "dataCategories": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "public",
+          "internal",
+          "confidential",
+          "financial",
+          "personal",
+          "health",
+          "children"
+        ]
+      },
+      "maxItems": 7,
+      "uniqueItems": true
+    },
+    "limitations": {
+      "type": "string",
+      "maxLength": 2000
+    },
+    "benefitMethod": {
+      "type": "string",
+      "enum": [
+        "realised_cost_saving",
+        "capacity_released",
+        "revenue_uplift",
+        "avoided_cost",
+        "working_capital",
+        "quality",
+        "risk"
+      ]
+    },
+    "recordUrl": {
+      "type": "string",
+      "maxLength": 500,
+      "pattern": "^https://"
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9:_-]{0,62}$"
+      },
+      "maxItems": 20
+    }
+  },
+  "required": [
+    "kind",
+    "schemaVersion",
+    "id",
+    "name",
+    "type",
+    "provider",
+    "businessUnitId",
+    "risk",
+    "purpose",
+    "dataCategories"
+  ]
+}

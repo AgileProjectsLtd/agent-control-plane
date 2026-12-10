@@ -1,0 +1,11 @@
+node_modules/
+dist/
+cdk.out/
+coverage/
+*.tsbuildinfo
+.env
+.env.*
+test-results/
+playwright-report/
+.acp/
+*.log

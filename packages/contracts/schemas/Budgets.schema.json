@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentcontrolplane.app/schemas/v1/Budgets.schema.json",
+  "title": "Budgets",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "const": "Budgets"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "organisationMonthlyLimitMicros": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000000000000000
+    },
+    "defaultUseCaseMonthlyLimitMicros": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000000000000000
+    },
+    "alertThresholdPercent": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    },
+    "useCases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "useCaseId": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+          },
+          "monthlyLimitMicros": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000000000
+          }
+        },
+        "required": [
+          "useCaseId",
+          "monthlyLimitMicros"
+        ]
+      },
+      "maxItems": 1000
+    }
+  },
+  "required": [
+    "kind",
+    "schemaVersion",
+    "organisationMonthlyLimitMicros",
+    "defaultUseCaseMonthlyLimitMicros"
+  ]
+}

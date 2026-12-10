@@ -1,0 +1,73 @@
+# Builds an immutable release CANDIDATE from a reviewed commit on main, attests its
+# provenance and uploads it as a workflow artifact. It does NOT publish a release, and nothing
+# else here does: a candidate is what a deployment verifies before using it.
+# Runs on every push to main, numbering the candidate <package version>-rc.<run number>, so a deployment
+# can take "the candidate built from this commit" with nothing copied by hand. It can also be run by hand
+# with a chosen version.
+name: build-candidate
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Candidate version (SemVer, e.g. 0.1.0-rc.1). Leave empty for <package version>-rc.<run number>'
+        required: false
+        type: string
+concurrency:
+  group: build-candidate-${{ github.sha }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # Only reviewed commits: refuse anything other than the protected main branch.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write       # OIDC token for the provenance attestation only
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Choose and validate the version
+        env:
+          REQUESTED: ${{ inputs.version }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          VERSION="$REQUESTED"
+          if [[ -z "$VERSION" ]]; then VERSION="$(node -p 'require("./package.json").version')-rc.${RUN_NUMBER}"; fi
+          echo "$VERSION" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$' || { echo "invalid version"; exit 1; }
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "Candidate version: $VERSION" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - name: Full verification before building the candidate
+        run: |
+          pnpm lint
+          pnpm typecheck
+          pnpm test
+      - name: Build candidate (bundles, templates, SBOM, manifest)
+        run: pnpm ac release --version "$VERSION"
+      - name: Self-verify candidate
+        run: pnpm ac verify-release --dir "dist/release/$VERSION" --expect-commit "$GITHUB_SHA" --expect-version "$VERSION"
+      - name: Attest build provenance (every file, including release-manifest.json and SHA256SUMS)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/release/${{ env.VERSION }}/*
+      # ONE artifact named `release-candidate` whose root holds release-manifest.json, SHA256SUMS
+      # and every listed artifact. Independent validation consumes exactly this artifact.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-candidate
+          path: dist/release/${{ env.VERSION }}/
+          if-no-files-found: error
+          retention-days: 90

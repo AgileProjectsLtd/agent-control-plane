@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentcontrolplane.app/schemas/v1/Rules.schema.json",
+  "title": "Rules",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "const": "Rules"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "enum": [
+              "owner_required",
+              "approval_before_live",
+              "independent_approval",
+              "compliance_signs_high_risk",
+              "compliance_signs_sensitive_data",
+              "chief_executive_signs_critical",
+              "finance_signs_off",
+              "independent_benefit_validation",
+              "review_every_six_months",
+              "no_sensitive_data_in_public_tools"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "enabled"
+        ]
+      },
+      "maxItems": 10
+    }
+  },
+  "required": [
+    "kind",
+    "schemaVersion",
+    "rules"
+  ]
+}

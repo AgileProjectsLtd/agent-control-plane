@@ -1,0 +1,48 @@
+{
+  "name": "agent-control-plane",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A list and control desk for the AI an organisation uses: who owns each tool, whether it is in use, what it costs and what it delivers. ACP records and reports; it never runs an AI tool.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "ac": "tsx scripts/ac.ts",
+    "diagrams": "tsx scripts/diagrams/build.ts",
+    "lint": "eslint .",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test --config tests/e2e/playwright.config.ts --trace off",
+    "generate": "tsx packages/contracts/scripts/generate-types.ts",
+    "build": "pnpm run build:lambdas && pnpm --filter @acp/console build",
+    "build:lambdas": "tsx scripts/build-lambdas.ts",
+    "synth": "pnpm run build:lambdas && pnpm --filter @acp/infra-cdk synth",
+    "dev": "tsx scripts/dev-server.ts",
+    "validate-config": "tsx scripts/ac.ts validate config/example",
+    "test:coverage": "vitest run --coverage",
+    "badges": "node scripts/badges/coverage-badge.mjs coverage/coverage-summary.json dist/badges"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.65.2",
+    "@types/node": "26.6.11",
+    "@vitest/coverage-v8": "5.1.2",
+    "esbuild": "0.28.2",
+    "eslint": "10.16.0",
+    "fast-check": "4.11.0",
+    "globals": "17.15.0",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0",
+    "vitest": "5.1.2"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
+}

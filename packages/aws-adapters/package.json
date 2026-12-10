@@ -1,0 +1,26 @@
+{
+  "name": "@acp/aws-adapters",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@acp/contracts": "workspace:*",
+    "@acp/core": "workspace:*",
+    "@aws-sdk/client-bedrock-agent": "3.1185.0",
+    "@aws-sdk/client-bedrock-agentcore-control": "3.1185.0",
+    "@aws-sdk/client-cloudwatch": "3.1185.0",
+    "@aws-sdk/client-cognito-identity-provider": "3.1185.0",
+    "@aws-sdk/client-dynamodb": "3.1185.0",
+    "@aws-sdk/client-lambda": "3.1185.0",
+    "@aws-sdk/client-pricing": "3.1185.0",
+    "@aws-sdk/client-s3": "3.1185.0",
+    "@aws-sdk/lib-dynamodb": "3.1185.0"
+  },
+  "devDependencies": {
+    "dynalite": "4.0.0"
+  }
+}

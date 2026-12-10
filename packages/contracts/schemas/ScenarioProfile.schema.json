@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentcontrolplane.app/schemas/v1/ScenarioProfile.schema.json",
+  "title": "ScenarioProfile",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "const": "ScenarioProfile"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,62}$"
+    },
+    "useCaseId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,62}$"
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 2000
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647
+    },
+    "months": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 24
+    },
+    "usesPerMonth": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 1000000
+      },
+      "maxItems": 2,
+      "minItems": 2
+    },
+    "activeUsers": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 100000
+      },
+      "maxItems": 2,
+      "minItems": 2
+    },
+    "monthlyCostMicros": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 1000000000000
+      },
+      "maxItems": 2,
+      "minItems": 2
+    },
+    "growthPercent": {
+      "type": "integer",
+      "minimum": -50,
+      "maximum": 100
+    }
+  },
+  "required": [
+    "kind",
+    "schemaVersion",
+    "id",
+    "useCaseId",
+    "seed",
+    "months",
+    "usesPerMonth",
+    "activeUsers",
+    "monthlyCostMicros"
+  ]
+}

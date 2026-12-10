@@ -1,0 +1,14 @@
+{
+  "name": "@acp/example",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "description": "The made-up example organisation (Wattlebrook Veterinary Group), built by the real product services from config/example: for the local server, the tests, and any demo built on the product.",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "@acp/contracts": "workspace:*",
+    "@acp/config": "workspace:*",
+    "@acp/core": "workspace:*"
+  }
+}

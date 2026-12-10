@@ -1,0 +1,13 @@
+{
+  "name": "Agent Control Plane",
+  "short_name": "ACP",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ],
+  "start_url": "./",
+  "scope": "./",
+  "theme_color": "#0b1538",
+  "background_color": "#f5f7fd",
+  "display": "standalone"
+}

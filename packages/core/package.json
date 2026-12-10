@@ -1,0 +1,15 @@
+{
+  "name": "@acp/core",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@acp/contracts": "workspace:*",
+    "@acp/config": "workspace:*",
+    "@acp/metrics": "workspace:*"
+  }
+}
